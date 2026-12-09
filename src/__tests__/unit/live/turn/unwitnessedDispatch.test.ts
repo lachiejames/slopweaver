@@ -20,8 +20,10 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { type DispatchSweepDeps, sweepDispatchedAsks } from "../../../../cli/commands/turn/dispatchSweep.js";
+import { sweepDispatchedAsks } from "../../../../cli/commands/turn/dispatchSweep.js";
+import type { DispatchSweepDeps } from "../../../../cli/commands/turn/sweepOne.js";
 import { CMUX_SUBMITTED_MESSAGE_MAX_CHARS } from "../../../../cmux/sendEvidence.js";
+import { ok, unwrap } from "../../../../lib/result.js";
 import { activeAsks } from "../../../../live/ask/burst.js";
 import type { AskIdentity } from "../../../../live/ask/identity.js";
 import type { AppendableAskLifecycleEvent, AppendableDispatchedEvent } from "../../../../live/ask/lifecycle.js";
@@ -34,8 +36,9 @@ import {
   freshSessionPickupPrompt,
   unwitnessedPickupCorroboration,
 } from "../../../../live/turn/dispatch.js";
-import { writeDispatchRecord } from "../../../../live/turn/dispatchStore.js";
+import type { TurnStores } from "../../../../live/turn/ports.js";
 import { quietReviewerSweepDeps } from "../../../reviewerSweepFakes.js";
+import { inMemoryTurnStores } from "../../../turnStoresFake.js";
 
 /** The instant every active-ask read in this file is judged at — inside the fixtures' own window. */
 const NOW_ISO = "2026-08-28T01:03:00.000Z";
@@ -102,25 +105,41 @@ const RECORD: FreshDispatchRecord = {
   },
 };
 
-/** A temp state home with one ask captured, dispatched, its pickup unwitnessed, and its record written. */
-function unwitnessedHome(): string {
+/** A temp home and in-memory stores with one ask captured, dispatched, its pickup unwitnessed, and its record written. */
+async function unwitnessedWorld(): Promise<{ home: string; stores: TurnStores }> {
   const home = mkdtempSync(join(tmpdir(), "unwitnessed-dispatch-"));
   fixtureDirs.push(home);
-  appendAskLifecycleEvent({
-    event: { ...ASK, kind: "captured", surface: "channel", tsIso: "2026-08-28T01:01:00.000Z", userId: ASKER },
-    home,
-  });
-  appendAskLifecycleEvent({ event: DISPATCHED, home });
-  appendAskLifecycleEvent({ event: UNWITNESSED, home });
-  writeDispatchRecord({ home, record: { ...RECORD, briefPath: join(home, "brief.json") } });
-  return home;
+  const { stores } = inMemoryTurnStores({ now: () => new Date(NOW_ISO) });
+  const asks = stores.askLedgers.asks;
+  const captured: AppendableAskLifecycleEvent = {
+    ...ASK,
+    kind: "captured",
+    surface: "channel",
+    tsIso: "2026-08-28T01:01:00.000Z",
+    userId: ASKER,
+  };
+  for (const event of [captured, DISPATCHED, UNWITNESSED]) {
+    unwrap(await appendAskLifecycleEvent({ asks, event, home }));
+  }
+  unwrap(
+    await stores.turnRecords.dispatches.write({ home, record: { ...RECORD, briefPath: join(home, "brief.json") } }),
+  );
+  return { home, stores };
+}
+
+/** The ask's folded lifecycle as the stores hold it. */
+async function entryOf({ home, stores }: { home: string; stores: TurnStores }) {
+  const text = unwrap(await readAskLifecycleText({ asks: stores.askLedgers.asks, home }));
+  return foldAskLifecycle({ events: parseAskLifecycleLog({ text }).events }).get(
+    askLifecycleKey({ askIdentity: ASK }),
+  )!;
 }
 
 /** The sweep's effects, with only the two a given case actually exercises supplied. */
 function sweepDeps({ lines, submitted }: { lines: string[]; submitted: string | undefined }): DispatchSweepDeps {
   return {
-    freshScreenRead: ({ entry }) =>
-      Promise.resolve({
+    freshScreenRead: async ({ entry }) =>
+      ok({
         record: { ...RECORD, dispatchId: dispatchIdOf({ askIdentity: entry }) },
         screen: "",
         truth: { kind: "working" },
@@ -258,10 +277,10 @@ describe("unwitnessedPickupCorroboration — the reconciliation decision", () =>
 
 describe("turn dispatch --sweep — an unwitnessed dispatch is swept like a running one", () => {
   it("counts it as still working, which is exactly what dispatch-failed made it invisible to", async () => {
-    const home = unwitnessedHome();
+    const { home, stores } = await unwitnessedWorld();
     const lines: string[] = [];
 
-    await sweepDispatchedAsks({ deps: sweepDeps({ lines, submitted: undefined }), home });
+    await sweepDispatchedAsks({ deps: sweepDeps({ lines, submitted: undefined }), home, stores });
 
     expect(lines[lines.length - 1]).toBe(
       "sweep: 0 ready, 1 still working, 0 in-review, 0 worker-failed, 0 phantom, 0 lease-expired, " +
@@ -270,15 +289,13 @@ describe("turn dispatch --sweep — an unwitnessed dispatch is swept like a runn
   });
 
   it("reconciles it to dispatch-witnessed once cmux's delivery record corroborates the pickup", async () => {
-    const home = unwitnessedHome();
+    const { home, stores } = await unwitnessedWorld();
     const lines: string[] = [];
     const sent = freshSessionPickupPrompt({ dispatchId: DISPATCH_ID });
 
-    await sweepDispatchedAsks({ deps: sweepDeps({ lines, submitted: sent }), home });
+    await sweepDispatchedAsks({ deps: sweepDeps({ lines, submitted: sent }), home, stores });
 
-    const entry = foldAskLifecycle({
-      events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events,
-    }).get(askLifecycleKey({ askIdentity: ASK }))!;
+    const entry = await entryOf({ home, stores });
     expect(entry.state).toBe("dispatch-witnessed");
     expect(entry.activeDispatch).toStrictEqual(DISPATCHED);
     expect(lines[0]).toBe(
@@ -287,35 +304,29 @@ describe("turn dispatch --sweep — an unwitnessed dispatch is swept like a runn
   });
 
   it("leaves it unwitnessed when nothing corroborates — a missing confirmation is never a negative one", async () => {
-    const home = unwitnessedHome();
+    const { home, stores } = await unwitnessedWorld();
     const lines: string[] = [];
 
-    await sweepDispatchedAsks({ deps: sweepDeps({ lines, submitted: undefined }), home });
+    await sweepDispatchedAsks({ deps: sweepDeps({ lines, submitted: undefined }), home, stores });
 
-    const entry = foldAskLifecycle({
-      events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events,
-    }).get(askLifecycleKey({ askIdentity: ASK }))!;
-    expect(entry.state).toBe("dispatch-unwitnessed");
+    expect((await entryOf({ home, stores })).state).toBe("dispatch-unwitnessed");
   });
 
   it("still catches a phantom workspace behind it, so an unwitnessed dispatch cannot hide a dead one", async () => {
-    const home = unwitnessedHome();
+    const { home, stores } = await unwitnessedWorld();
     const lines: string[] = [];
     const deps: DispatchSweepDeps = {
       ...sweepDeps({ lines, submitted: undefined }),
-      freshScreenRead: ({ entry }) =>
-        Promise.resolve({
+      freshScreenRead: async ({ entry }) =>
+        ok({
           record: { ...RECORD, dispatchId: dispatchIdOf({ askIdentity: entry }) },
           screen: "",
           truth: { kind: "phantom", reason: "the workspace this dispatch recorded is gone", sessionId: WORKSPACE_ID },
         }),
     };
 
-    await sweepDispatchedAsks({ deps, home });
+    await sweepDispatchedAsks({ deps, home, stores });
 
-    const entry = foldAskLifecycle({
-      events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events,
-    }).get(askLifecycleKey({ askIdentity: ASK }))!;
-    expect(entry.state).toBe("dispatch-failed");
+    expect((await entryOf({ home, stores })).state).toBe("dispatch-failed");
   });
 });

@@ -29,20 +29,15 @@ import { DEFAULT_GATES } from "../../../admit/door.js";
 import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { throughDoor } from "../../../admit/effects.js";
 import { slackBotToken } from "../../../config.js";
-import { readJsonlLines } from "../../../corpus/corpusStore.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import type { DeleteMessageOutcome } from "../../../corpus/slack/writeTransport.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { type AskIdentity, askIdentityOf } from "../../../live/ask/identity.js";
-import {
-  type AskLifecycleEvent,
-  askLifecycleKey,
-  foldAskLifecycle,
-  parseAskLifecycleLog,
-} from "../../../live/ask/lifecycle.js";
+import { askLifecycleKey, foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
 import { type OrphanedCard, orphanedCardVerdict } from "../../../live/ask/orphanedCard.js";
-import { askLifecyclePath } from "../../../live/ask/store.js";
+import { type AskLifecyclePort, slackAskLedgers } from "../../../live/ask/ports.js";
 import { turnDoorRequest } from "../../../live/turn/poster.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -133,35 +128,19 @@ export function retireCardReport({
 }
 
 /**
- * The lifecycle log's events and its unreadable 1-indexed line numbers, streamed a line at a time, failing
- * CLOSED: an absent log is empty (a home that never captured an ask), and any other read error is `undefined`,
- * never read as empty — an empty log would make every refusal below vanish.
+ * The ask ledger's events and its unreadable 1-indexed line numbers, failing CLOSED: an empty ledger is empty (a home
+ * that never captured an ask), and a ledger the store cannot read is the refusal, never read as empty — an empty log
+ * would make every refusal below vanish.
  */
-function lifecycleEventsOrUnreadable({ home }: { home: string }): ReturnType<typeof parseAskLifecycleLog> | undefined {
-  const events: AskLifecycleEvent[] = [];
-  const unreadable: number[] = [];
-  try {
-    readJsonlLines({
-      onLine: ({ line, index, undecodable }) => {
-        // A byte that is not UTF-8 would otherwise be repaired to U+FFFD and could still decode as an event.
-        if (undecodable) {
-          unreadable.push(index + 1);
-          return;
-        }
-        const parsed = parseAskLifecycleLog({ text: line });
-        events.push(...parsed.events);
-        if (parsed.unreadable.length > 0) {
-          unreadable.push(index + 1);
-        }
-      },
-      path: askLifecyclePath({ home }),
-      strictUtf8: true,
-    });
-  } catch (error: unknown) {
-    const absent = error instanceof Error && "code" in error && error.code === "ENOENT";
-    return absent ? { events: [], unreadable: [] } : undefined;
-  }
-  return { events, unreadable };
+async function lifecycleEventsOrUnreadable({
+  asks,
+  home,
+}: {
+  asks: AskLifecyclePort;
+  home: string;
+}): Promise<Result<ReturnType<typeof parseAskLifecycleLog>, AskLedgerError>> {
+  const text = await asks.readAll({ home });
+  return text.map((value) => parseAskLifecycleLog({ text: value }));
 }
 
 /**
@@ -193,7 +172,8 @@ export async function runTurnRetireCard(argv: readonly string[]): Promise<number
     return EXIT_USAGE;
   }
   const home = resolveHome({ named: str({ key: "home", values: parsed.value.values }) });
-  return retire({ home, inputs: read.inputs });
+  // The composition root: this verb reads only the ask ledger.
+  return retire({ asks: slackAskLedgers().asks, home, inputs: read.inputs });
 }
 
 /** One judgement of the named card over a fresh read of the log: the orphan, or the exit a refusal earns. */
@@ -205,20 +185,27 @@ type CardJudgement =
  * Read the log afresh and judge the named card over it, logging any refusal. Every call re-reads, so a second
  * call sees whatever a writer appended since the first.
  *
+ * @param asks the ask lifecycle port
  * @param home the resolved state home
  * @param inputs the ask and the card the caller named
  * @returns the orphan with its ask, or the exit code the refusal earns
  */
-function judgeCard({ home, inputs }: { home: string; inputs: RetireCardInputs }): CardJudgement {
+async function judgeCard({
+  asks,
+  home,
+  inputs,
+}: {
+  asks: AskLifecyclePort;
+  home: string;
+  inputs: RetireCardInputs;
+}): Promise<CardJudgement> {
   const { channel, messageTs, workingTs } = inputs;
-  const log = lifecycleEventsOrUnreadable({ home });
-  if (log === undefined) {
-    logger.error({
-      msg: `turn retire-card: the ask lifecycle log at ${askLifecyclePath({ home })} cannot be read, so no card is judged orphaned`,
-    });
+  const log = await lifecycleEventsOrUnreadable({ asks, home });
+  if (log.isErr()) {
+    logger.error({ msg: `turn retire-card: no card is judged orphaned — ${log.error.message}` });
     return { exit: EXIT_ERROR, kind: "refused" };
   }
-  const { events, unreadable } = log;
+  const { events, unreadable } = log.value;
   if (unreadable.length > 0) {
     // Any skipped line could be the very event that reopened this ask, or another holder's ride of the card.
     logger.error({
@@ -252,13 +239,22 @@ type RetireAttempt = DeleteMessageOutcome | { readonly kind: "refused-on-recheck
  * AGAIN inside the door's effect, immediately before the delete, so a writer that appended while the door
  * recorded its decision is seen.
  *
+ * @param asks the ask lifecycle port
  * @param home the resolved state home
  * @param inputs the ask and the card the caller named
  * @returns the process exit code
  */
-async function retire({ home, inputs }: { home: string; inputs: RetireCardInputs }): Promise<number> {
+async function retire({
+  asks,
+  home,
+  inputs,
+}: {
+  asks: AskLifecyclePort;
+  home: string;
+  inputs: RetireCardInputs;
+}): Promise<number> {
   const { channel, workingTs } = inputs;
-  const judged = judgeCard({ home, inputs });
+  const judged = await judgeCard({ asks, home, inputs });
   if (judged.kind === "refused") {
     return judged.exit;
   }
@@ -273,7 +269,7 @@ async function retire({ home, inputs }: { home: string; inputs: RetireCardInputs
     home,
     ledger: doorLedgerPort(),
     perform: async (): Promise<RetireAttempt> => {
-      const again = judgeCard({ home, inputs });
+      const again = await judgeCard({ asks, home, inputs });
       if (again.kind === "refused") {
         return { exit: again.exit, kind: "refused-on-recheck" };
       }
@@ -301,7 +297,16 @@ async function retire({ home, inputs }: { home: string; inputs: RetireCardInputs
     });
     return outcome.result.exit;
   }
-  const report = retireCardReport({ card: judged.card, channel, outcome: outcome.result });
+  return printRetireReport({ report: retireCardReport({ card: judged.card, channel, outcome: outcome.result }) });
+}
+
+/**
+ * Print a retire report on the stream it names.
+ *
+ * @param report the judged report: its line, its stream and its exit code
+ * @returns the report's exit code
+ */
+function printRetireReport({ report }: { report: ReturnType<typeof retireCardReport> }): number {
   if (report.stream === "out") {
     logger.out({ line: report.line });
   } else {

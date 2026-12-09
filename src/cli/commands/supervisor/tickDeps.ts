@@ -4,6 +4,7 @@
  */
 import type { Result } from "#lib/result.js";
 
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import type { LaneShapeRead } from "../../../plans/laneShape.js";
 import type { ApprovedDraftRead } from "../../../supervisor/approvedDraftGate.js";
 import type { EscalationRead } from "../../../supervisor/fleetHealthGate.js";
@@ -78,6 +79,8 @@ export interface SupervisorTickDeps {
   readonly contractPath: () => string;
   /** The state home when `--home` named none. */
   readonly defaultHome: () => string;
+  /** Every recipe register's port, which the open's bump-drive selection reads — `recipeStorePorts()` in production. */
+  readonly recipe: RecipeStorePorts;
   /** The declared main checkout of the repository this process runs from, which a stopped set's repair is cut from. */
   readonly repairCheckout: (args: { home: string }) => Result<string>;
 }

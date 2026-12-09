@@ -32,6 +32,6 @@ opened — a Slack answer is waiting on it`. It is a `work` card, the tier the Q
 ## What it cannot see
 
 An ask-lifecycle line that does not decode and could have been a block or its lift (an older-schema
-`dispatched` row cannot, and is not counted), an unreadable `live/slack/asks.jsonl` or an unreadable hand register
+`dispatched` row cannot, and is not counted), an unreadable `slack-asks` ledger (a store outage reads unmeasurable, never clear) or an unreadable hand register
 is a blind spot on the reading, never a clear. Declared in `src/monitor/turnSignedOutDefinition.ts`; the pure
 evaluator is `src/monitor/turnSignedOut.ts`, the reader `src/monitor/turnSignedOutSource.ts`.

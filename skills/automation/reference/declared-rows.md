@@ -22,7 +22,7 @@ can carry a real workspace id, an identifier the hygiene gate refuses in a track
   each carrying the definition exactly as it should stand plus a `why`: what stops happening while it is gone, in
   the words a reader needs to judge the gap. A team repository's rows are not compiled in: `teamStandingRows`
   (`src/live/automation/teamStandingRows.ts`) builds them from a registration in
-  `$SLOPWEAVER_HOME/live/recipe/team-repositories.json` ([team repository rows](team-repository-rows.md)). Nor are
+  the store's `recipe-team-repositories` register ([team repository rows](team-repository-rows.md)). Nor are
   the two on this repository, derived from the declared checkout's `origin` ([own-repository rows](own-repository-rows.md)). `declaredStandingRows` resolves
   the whole declaration.
 - **`automation due` compares rather than lists.** `absentStandingRows` (`src/live/automation/standingRowAbsence.ts`) subtracts what the store parsed from what

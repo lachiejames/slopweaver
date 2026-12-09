@@ -5,23 +5,25 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { RecipeCommandErrors } from "../../../../../cli/commands/automation/errors.js";
 import {
-  corpusSyncToPropagate,
   parseRecipeResyncArgs,
   type RecipeResyncDeps,
   resyncRosterLine,
   runRecipeResync,
 } from "../../../../../cli/commands/automation/resync.js";
+import { corpusSyncToPropagate } from "../../../../../cli/commands/automation/resyncRecord.js";
 import { EXIT_DEFERRED } from "../../../../../cli/exitCodes.js";
 import type { ChatgptArchiveDeps } from "../../../../../corpus/chatgpt/archive.js";
 import { ChatgptExportErrors } from "../../../../../corpus/chatgpt/errors.js";
 import { importChatgptExport } from "../../../../../corpus/chatgpt/exportStore.js";
 import { err, unwrap, unwrapErr } from "../../../../../lib/result.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import type { ResyncDemandRead } from "../../../../../live/resync/demand.js";
-import { readResyncState } from "../../../../../live/resync/outcomeStore.js";
 import { buildResyncPolicies } from "../../../../../live/resync/policy.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { FUTURE, syntheticExportAt } from "../../../../chatgptFixture.js";
 import { UNPROTECTED } from "../../../../noProtection.js";
+import { memoryResyncStatePort, memoryResyncStateRegister } from "../../../../recipeStore/resyncStateFake.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
 
 const HOME = "/tmp/home";
@@ -69,10 +71,19 @@ const declaredHome = ({ slug }: { readonly slug: string | null }): string => {
 };
 
 /** The verb's edges, with both sinks collected — the types are INHERITED from the contract, never restated. */
-const deps = ({ out, diagnostics }: { out: string[]; diagnostics: string[] }): RecipeResyncDeps => ({
+const deps = ({
+  out,
+  diagnostics,
+  recipe = memoryRecipeStorePorts(),
+}: {
+  out: string[];
+  diagnostics: string[];
+  recipe?: RecipeStorePorts;
+}): RecipeResyncDeps => ({
   now: () => "2026-09-12T04:00:00.000Z",
   propagateCorpus: () => Promise.resolve(),
   readDemand: () => Promise.resolve({ kind: "ungated" }),
+  recipe,
   runVerb: () => Promise.resolve(0),
   writeDiagnostic: (line) => diagnostics.push(line),
   writeOut: (line) => out.push(line),
@@ -305,15 +316,23 @@ describe("runRecipeResync — the demand gate", () => {
     demand,
   }: {
     readonly demand: ResyncDemandRead;
-  }): Promise<{ code: number; home: string; ran: string[]; asked: (string | null)[]; out: string[] }> => {
+  }): Promise<{
+    code: number;
+    home: string;
+    ran: string[];
+    asked: (string | null)[];
+    out: string[];
+    recipe: RecipeStorePorts;
+  }> => {
     const sinks = sink();
+    const recipe = memoryRecipeStorePorts();
     const home = declaredHome({ slug: "lachiejames/slopweaver" });
     const ran: string[] = [];
     const asked: (string | null)[] = [];
     const code = await runRecipeResync({
       argv: [...AETHER, "--home", home],
       deps: {
-        ...deps(sinks),
+        ...deps({ ...sinks, recipe }),
         readDemand: ({ sinceIso }) => {
           asked.push(sinceIso);
           return Promise.resolve(demand);
@@ -324,7 +343,7 @@ describe("runRecipeResync — the demand gate", () => {
         },
       },
     });
-    return { asked, code, home, out: sinks.out, ran };
+    return { asked, code, home, out: sinks.out, ran, recipe };
   };
 
   it("walks nothing, writes no record and exits 3 when no person asked", async () => {
@@ -333,8 +352,9 @@ describe("runRecipeResync — the demand gate", () => {
     expect(run.ran).toEqual([]);
     expect(run.asked).toEqual([null]);
     expect(run.out.at(-1)).toContain("atlas aether · NOTHING TO DO · no person has named aether or dvuln");
-    const stateDir = stateHomePaths({ home: run.home }).live.recipe.resyncStateDir;
-    expect(unwrap(readResyncState({ recipeId: "resync-atlas-aether", stateDir }))).toBe(null);
+    expect(unwrap(await run.recipe.resyncState.read({ home: run.home, recipeId: "resync-atlas-aether" }))).toBe(
+      undefined,
+    );
   });
 
   it("walks nothing and gives the slot back when the check could not read", async () => {
@@ -350,9 +370,40 @@ describe("runRecipeResync — the demand gate", () => {
     expect(run.out).toContain(
       `automation resync · atlas aether · WANTED by Tobias Wren in slack at 2026-10-06T22:03:01Z — ${TOBIAS.url}`,
     );
-    const stateDir = stateHomePaths({ home: run.home }).live.recipe.resyncStateDir;
-    const stored = unwrap(readResyncState({ recipeId: "resync-atlas-aether", stateDir }))!;
-    expect(stored.lastAttempt!.demand).toEqual(TOBIAS);
+    const stored = unwrap(await run.recipe.resyncState.read({ home: run.home, recipeId: "resync-atlas-aether" }))!;
+    expect(stored.document.lastAttempt!.demand).toEqual(TOBIAS);
+  });
+});
+
+describe("runRecipeResync — the resync record in the store", () => {
+  afterEach(() => {
+    dirs.splice(0).forEach((dir) => {
+      rmSync(dir, { force: true, recursive: true });
+    });
+  });
+
+  it("refuses before any step runs when the store cannot read the target's record", async () => {
+    const sinks = sink();
+    const register = memoryResyncStateRegister();
+    register.failNext({ code: "storeUnavailable" });
+    const ran: string[] = [];
+    const home = declaredHome({ slug: null });
+    const code = await runRecipeResync({
+      argv: ["node", "slopweaver", "recipe", "resync", "--source", "slack", "--home", home],
+      deps: {
+        ...deps({
+          ...sinks,
+          recipe: memoryRecipeStorePorts({ overrides: { resyncState: memoryResyncStatePort({ register }) } }),
+        }),
+        runVerb: (argv) => {
+          ran.push(argv.join(" "));
+          return Promise.resolve(0);
+        },
+      },
+    });
+    expect(code).toBe(1);
+    expect(ran).toEqual([]);
+    expect(sinks.diagnostics.at(-1)).toContain("automation resync: the store could not be opened for the resync-state");
   });
 });
 
@@ -386,12 +437,13 @@ describe("runRecipeResync — propagation", () => {
   // MEASURED: `resync-corpus-slack` exited 1 and was held while another process refreshed slack.
   it("gives the slot back when the refresh found its source's slot held, recording the step and propagating nothing", async () => {
     const sinks = sink();
+    const recipe = memoryRecipeStorePorts();
     const propagated: string[] = [];
     const home = declaredHome({ slug: null });
     const code = await runRecipeResync({
       argv: ["node", "slopweaver", "recipe", "resync", "--source", "slack", "--home", home],
       deps: {
-        ...deps(sinks),
+        ...deps({ ...sinks, recipe }),
         propagateCorpus: (sync) => {
           propagated.push(sync.recipeId);
           return Promise.resolve();
@@ -404,13 +456,8 @@ describe("runRecipeResync — propagation", () => {
       "automation resync · corpus slack · DEFERRED · `slopweaver refresh --source slack --store` exited 4: " +
         "another process holds the source's refresh slot — the slot is given back for the next pass, not cooled",
     );
-    const stored = unwrap(
-      readResyncState({
-        recipeId: "resync-corpus-slack",
-        stateDir: stateHomePaths({ home }).live.recipe.resyncStateDir,
-      }),
-    );
-    expect(stored!.lastAttempt!.stepDeferred).toBe("slopweaver refresh --source slack --store");
+    const stored = unwrap(await recipe.resyncState.read({ home, recipeId: "resync-corpus-slack" }));
+    expect(stored!.document.lastAttempt!.stepDeferred).toBe("slopweaver refresh --source slack --store");
     expect(propagated).toEqual([]);
   });
 });

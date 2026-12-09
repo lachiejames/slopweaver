@@ -8,6 +8,7 @@
 import { logger } from "../../../lib/logger.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { reviewPollClosure, reviewPollLines } from "../../../live/turn/reviewPoll.js";
+import type { ReviewStores } from "../../../live/turn/reviewStore.js";
 import { sessionWhere } from "../../../live/turn/tier.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { turnCommandErrorLines } from "./errors.js";
@@ -23,10 +24,19 @@ import { releaseReviewerWorkspace } from "./reviewReap.js";
  *
  * @param askIdentity which ask's reviewer to close
  * @param home the state home the review lives under
+ * @param turnRecords the review port the record and verdict are read through, and the release stamped through
  * @returns the exit code: OK once released, ERROR when the closure gate refuses
  */
-export async function runClose({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): Promise<number> {
-  const read = await readReviewTruth({ askIdentity, home });
+export async function runClose({
+  askIdentity,
+  home,
+  turnRecords,
+}: {
+  askIdentity: AskIdentity;
+  home: string;
+  turnRecords: ReviewStores;
+}): Promise<number> {
+  const read = await readReviewTruth({ askIdentity, home, turnRecords });
   if (read.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: read.error }) });
   }
@@ -44,7 +54,12 @@ export async function runClose({ askIdentity, home }: { askIdentity: AskIdentity
       ],
     });
   }
-  const failure = await releaseReviewerWorkspace({ closeWorkspace: closure.closeWorkspace, home, record });
+  const failure = await releaseReviewerWorkspace({
+    closeWorkspace: closure.closeWorkspace,
+    home,
+    record,
+    turnRecords,
+  });
   if (failure !== undefined) {
     logger.error({
       msg: `the reviewer ${sessionWhere({ session: record.reviewer })} could not be closed: ${failure}`,

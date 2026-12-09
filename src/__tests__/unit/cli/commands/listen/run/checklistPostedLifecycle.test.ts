@@ -1,20 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { withChecklistPostedLifecycle } from "../../../../../../cli/commands/listen/run.js";
-import { readAskLifecycleText } from "../../../../../../live/ask/store.js";
 import type { Mention } from "../../../../../../live/listen/mention.js";
-
-// Every fixture directory this file has minted, so `afterEach` can remove them.
-const fixtureDirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of fixtureDirs.splice(0)) {
-    rmSync(dir, { force: true, recursive: true });
-  }
-});
+import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 
 /**
  * The durable half of the checklist-freeze fix: `turn brief` can only recover a `started` ref it never
@@ -38,20 +26,15 @@ describe("withChecklistPostedLifecycle", () => {
     threadTs: "1785114000.000100",
     userId: "U_ASKER",
   };
-
-  function tempHome(): string {
-    const dir = mkdtempSync(join(tmpdir(), "slopweaver-listen-checklist-posted-"));
-    fixtureDirs.push(dir);
-    return dir;
-  }
+  const HOME = "/synthetic/home";
 
   it("appends a checklist-posted event carrying the turnId/workingTs, before the wrapped handler runs", async () => {
-    const home = tempHome();
+    const { ledgers } = inMemoryAskLedgers();
     let logAtHandlerTime = "";
     await withChecklistPostedLifecycle({
-      deps: { home, log: () => {} },
+      deps: { askLedgers: ledgers, home: HOME, log: () => {} },
       handler: async () => {
-        logAtHandlerTime = readAskLifecycleText({ home });
+        logAtHandlerTime = (await ledgers.asks.readAll({ home: HOME }))._unsafeUnwrap();
       },
     })(WITH_STARTED);
 
@@ -64,27 +47,26 @@ describe("withChecklistPostedLifecycle", () => {
   });
 
   it("appends nothing when the checklist was never posted — no `started` to record", async () => {
-    const home = tempHome();
+    const { ledgers } = inMemoryAskLedgers();
     let handled = 0;
     await withChecklistPostedLifecycle({
-      deps: { home, log: () => {} },
+      deps: { askLedgers: ledgers, home: HOME, log: () => {} },
       handler: async () => {
         handled++;
       },
     })(WITHOUT_STARTED);
 
     expect(handled).toBe(1);
-    expect(readAskLifecycleText({ home })).toBe("");
+    expect((await ledgers.asks.readAll({ home: HOME }))._unsafeUnwrap()).toBe("");
   });
 
-  it("still calls the handler when the append fails — a full disk must not block the turn", async () => {
-    const dir = tempHome();
-    const blockedHome = join(dir, "not-a-directory-because-this-is-a-file", "deeper");
-    writeFileSync(join(dir, "not-a-directory-because-this-is-a-file"), "x");
+  it("still calls the handler when the ledger refuses the append — an outage must not block the turn", async () => {
+    const fake = inMemoryAskLedgers();
+    fake.asks.failNext({ code: "storeUnavailable" });
     const lines: string[] = [];
     let handled = 0;
     await withChecklistPostedLifecycle({
-      deps: { home: blockedHome, log: ({ line }) => lines.push(line) },
+      deps: { askLedgers: fake.ledgers, home: HOME, log: ({ line }) => lines.push(line) },
       handler: async () => {
         handled++;
       },

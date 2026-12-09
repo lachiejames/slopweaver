@@ -11,9 +11,15 @@ import {
   ownRepositoryUnresolvedLine,
   resolveOwnRepository,
 } from "../../../../live/automation/ownRepository.js";
-import { readOwnRepositories, recordOwnRepository } from "../../../../live/automation/ownRepositoryStore.js";
+import {
+  OwnRepositoryStoreErrors,
+  readOwnRepositories,
+  recordOwnRepository,
+} from "../../../../live/automation/ownRepositoryStore.js";
 import { stateHomePaths } from "../../../../stateHome.js";
 import { checkoutWithOrigin, declareMainCheckouts, originsAt, plainCheckout } from "../../../ownRepositoryFixture.js";
+import { memoryOwnRepositoryPort, unavailableOwnRepositoryPort } from "../../../recipeStore/ownRepositoryFake.js";
+import { FIXTURE_OUTAGE_REASON, memorySingletonStore } from "../../../singletonRegisterFixture.js";
 import { REAL_GIT_TIMEOUT_MS } from "../../../tempGitRepo.js";
 
 let home = "";
@@ -96,18 +102,21 @@ describe("resolveOwnRepository", () => {
 });
 
 describe("ownRepositoryDeclaration", () => {
-  it("offers the compiled-in address and every recorded one as earlier shapes, and the origin as current", () => {
+  it("offers the compiled-in address and every recorded one as earlier shapes, and the origin as current", async () => {
     const originOf = declareOrigins({ slugs: ["acme/slopweaver"] });
-    expect(recordOwnRepository({ home, repository: "widgets/slopweaver" }).isOk()).toBe(true);
-    expect(unwrap(ownRepositoryDeclaration({ home, originOf }))).toEqual({
+    const ownRepositories = memoryOwnRepositoryPort();
+    unwrap(await recordOwnRepository({ home, ownRepositories, repository: "widgets/slopweaver" }));
+    expect(unwrap(await ownRepositoryDeclaration({ home, originOf, ownRepositories }))).toEqual({
       kind: "resolved",
       repository: "acme/slopweaver",
       supersededRepositories: ["lachiejames/slopweaver", "widgets/slopweaver"],
     });
   });
 
-  it("carries an unresolved home as a state, with the line a report prints", () => {
-    const declaration = unwrap(ownRepositoryDeclaration({ home, originOf: () => undefined }));
+  it("carries an unresolved home as a state, with the line a report prints", async () => {
+    const declaration = unwrap(
+      await ownRepositoryDeclaration({ home, originOf: () => undefined, ownRepositories: memoryOwnRepositoryPort() }),
+    );
     const state = ownRepositoryStateOf({ ownRepository: declaration });
     expect(state.kind).toBe("unresolved");
     expect(ownRepositoryUnresolvedLine({ state: state as Extract<typeof state, { kind: "unresolved" }> })).toBe(
@@ -118,29 +127,51 @@ describe("ownRepositoryDeclaration", () => {
     );
   });
 
-  it("refuses a history it cannot read on a resolved home, rather than leaving a moved row reading as somebody's edit", () => {
+  it("refuses a history it cannot read on a resolved home, rather than leaving a moved row reading as somebody's edit", async () => {
     const originOf = declareOrigins({ slugs: ["acme/slopweaver"] });
     const path = writeHistory({ text: "not json" });
-    expect(unwrapErr(ownRepositoryDeclaration({ home, originOf })).code).toBe("OWN_REPOSITORIES_MALFORMED");
-    expect(unwrapErr(ownRepositoryDeclaration({ home, originOf })).message).toContain(path);
+    const refused = unwrapErr(
+      await ownRepositoryDeclaration({ home, originOf, ownRepositories: memoryOwnRepositoryPort() }),
+    );
+    expect(refused.code).toBe("OWN_REPOSITORIES_MALFORMED");
+    expect(refused.message).toContain(path);
   });
 
-  it("reads an unresolved home as unresolved whatever its history, so a bad one cannot hide that warning", () => {
+  it("reads an unresolved home as unresolved whatever its history, so a bad one cannot hide that warning", async () => {
     writeHistory({ text: "not json" });
-    expect(unwrap(ownRepositoryDeclaration({ home, originOf: () => undefined })).kind).toBe("unresolved");
+    const declared = await ownRepositoryDeclaration({
+      home,
+      originOf: () => undefined,
+      ownRepositories: memoryOwnRepositoryPort(),
+    });
+    expect(unwrap(declared).kind).toBe("unresolved");
   });
 });
 
 describe("the own-repository history", () => {
-  it("reads as empty with no file", () => {
-    expect(unwrap(readOwnRepositories({ home }))).toEqual([]);
+  it("reads as empty with no row and no file", async () => {
+    expect(unwrap(await readOwnRepositories({ home, ownRepositories: memoryOwnRepositoryPort() }))).toEqual([]);
   });
 
-  it("appends, keeps every earlier address, and writes nothing on a repeat", () => {
-    expect(recordOwnRepository({ home, repository: "acme/slopweaver" }).isOk()).toBe(true);
-    expect(recordOwnRepository({ home, repository: "widgets/slopweaver" }).isOk()).toBe(true);
-    expect(recordOwnRepository({ home, repository: "acme/slopweaver" }).isOk()).toBe(true);
-    expect(unwrap(readOwnRepositories({ home }))).toEqual(["acme/slopweaver", "widgets/slopweaver"]);
+  it("appends in order, keeps every earlier address, and writes nothing on a repeat", async () => {
+    const store = memorySingletonStore();
+    const ownRepositories = memoryOwnRepositoryPort({ store });
+    unwrap(await recordOwnRepository({ home, ownRepositories, repository: "acme/slopweaver" }));
+    unwrap(await recordOwnRepository({ home, ownRepositories, repository: "widgets/slopweaver" }));
+    unwrap(await recordOwnRepository({ home, ownRepositories, repository: "acme/slopweaver" }));
+    expect(unwrap(await readOwnRepositories({ home, ownRepositories }))).toEqual([
+      "acme/slopweaver",
+      "widgets/slopweaver",
+    ]);
+    expect(store.rows.get(home)!.revision).toBe(2);
+  });
+
+  it("imports the retired file once, and never reads it again", async () => {
+    writeHistory({ text: '{"schemaVersion":1,"repositories":["acme/slopweaver"]}' });
+    const ownRepositories = memoryOwnRepositoryPort();
+    expect(unwrap(await readOwnRepositories({ home, ownRepositories }))).toEqual(["acme/slopweaver"]);
+    writeHistory({ text: '{"schemaVersion":1,"repositories":["widgets/slopweaver"]}' });
+    expect(unwrap(await readOwnRepositories({ home, ownRepositories }))).toEqual(["acme/slopweaver"]);
   });
 
   it.each([
@@ -148,16 +179,46 @@ describe("the own-repository history", () => {
     ["an unknown key", '{"schemaVersion":1,"repositories":[],"extra":true}'],
     ["a slug with no owner", '{"schemaVersion":1,"repositories":["slopweaver"]}'],
     ["a slug that is not canonical", '{"schemaVersion":1,"repositories":["Acme/slopweaver"]}'],
-  ])("refuses %s", (_label, text) => {
+  ])("refuses to import %s", async (_label, text) => {
     writeHistory({ text });
-    expect(unwrapErr(readOwnRepositories({ home })).code).toBe("OWN_REPOSITORIES_MALFORMED");
+    const read = await readOwnRepositories({ home, ownRepositories: memoryOwnRepositoryPort() });
+    expect(unwrapErr(read).code).toBe("OWN_REPOSITORIES_MALFORMED");
   });
 
-  it("refuses a directory where the file belongs, and does not record over it", () => {
+  it("refuses a directory where the file belongs, and does not record over it", async () => {
     mkdirSync(stateHomePaths({ home }).live.recipe.ownRepositoriesJson, { recursive: true });
-    expect(unwrapErr(readOwnRepositories({ home })).code).toBe("OWN_REPOSITORIES_UNREADABLE");
-    expect(unwrapErr(recordOwnRepository({ home, repository: "acme/slopweaver" })).code).toBe(
+    const ownRepositories = memoryOwnRepositoryPort();
+    expect(unwrapErr(await readOwnRepositories({ home, ownRepositories })).code).toBe("OWN_REPOSITORIES_UNREADABLE");
+    expect(unwrapErr(await recordOwnRepository({ home, ownRepositories, repository: "acme/slopweaver" })).code).toBe(
       "OWN_REPOSITORIES_UNREADABLE",
     );
+  });
+
+  it("refuses with the outage on a store that is down, never reading the retired file", async () => {
+    writeHistory({ text: "not json" });
+    const read = await readOwnRepositories({ home, ownRepositories: unavailableOwnRepositoryPort() });
+    expect(unwrapErr(read)).toEqual(
+      OwnRepositoryStoreErrors.storeUnavailable({ doing: "be opened", reason: FIXTURE_OUTAGE_REASON }),
+    );
+  });
+
+  it("refuses an append a racing pass beat, once, so neither address is dropped", async () => {
+    const store = memorySingletonStore();
+    const ownRepositories = memoryOwnRepositoryPort({ store });
+    unwrap(await recordOwnRepository({ home, ownRepositories, repository: "acme/slopweaver" }));
+    const racing: typeof ownRepositories = {
+      read: ownRepositories.read,
+      replace: async (request) => {
+        unwrap(await recordOwnRepository({ home, ownRepositories, repository: "widgets/slopweaver" }));
+        return ownRepositories.replace(request);
+      },
+    };
+    expect(
+      unwrapErr(await recordOwnRepository({ home, ownRepositories: racing, repository: "other/slopweaver" })),
+    ).toEqual(OwnRepositoryStoreErrors.revisionConflict({ expectedRevision: 1 }));
+    expect(unwrap(await readOwnRepositories({ home, ownRepositories }))).toEqual([
+      "acme/slopweaver",
+      "widgets/slopweaver",
+    ]);
   });
 });

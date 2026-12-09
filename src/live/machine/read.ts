@@ -33,7 +33,6 @@ import {
   type VolumeReading,
 } from "./diskFootprint.js";
 import { type DiskLimitSettingRead, type DiskLimitsResolution, limitsOf, resolveDiskLimits } from "./diskLimits.js";
-import { diskLimitSettingRead } from "./diskLimitsStore.js";
 import type { CulpritChair } from "./fleetCulprit.js";
 import { type ProcessElapsed, parseElapsedRows } from "./fleetLoad.js";
 import { type ProcessStatRow, parseProcessStatRows } from "./hiddenCpu.js";
@@ -106,6 +105,16 @@ export interface MachineCapacityDeps {
   readonly disk: () => DiskReading | undefined;
 }
 
+/**
+ * What builds the read seams for a resolved `topN`, state home and the owner's disk limits setting read for it —
+ * {@link productionMachineCapacityDeps}, or a test's fixed text.
+ */
+export type MachineCapacityDepsFor = (args: {
+  topN: number;
+  home: string;
+  setting: DiskLimitSettingRead;
+}) => MachineCapacityDeps;
+
 /** One `sysctl` invocation's stdout, or `undefined` when it failed — the shape every gauge read here shares. */
 function sysctlText({ args }: { args: readonly string[] }): string | undefined {
   try {
@@ -177,7 +186,10 @@ export interface DiskReadSeams {
     chance: PruneChanceReading;
     limits: DiskLimitsResolution;
   }) => void;
-  /** The owner's disk limits setting, read after `df` — `./diskLimitsStore.ts`. */
+  /**
+   * The owner's disk limits setting — read from the store BEFORE this synchronous reading began
+   * (`./diskLimitsStore.ts`, {@link productionMachineCapacityDeps}) and handed in, an outage as `unreadable`.
+   */
   readonly readSetting: () => DiskLimitSettingRead;
   /** One checkout's registration count, or `null` when its list could not be read. */
   readonly countRepo: (args: { repoRoot: string }) => number | null;
@@ -218,7 +230,7 @@ export function readDiskInOrder({ seams }: { seams: DiskReadSeams }): DiskReadin
 }
 
 /** The production disk reading under `home`, launching the threshold prune through the real trigger. */
-function readDisk({ home }: { home: string }): DiskReading {
+function readDisk({ home, setting }: { home: string; setting: DiskLimitSettingRead }): DiskReading {
   return readDiskInOrder({
     seams: {
       checkouts: mainCheckoutsFromProfile({ home }).map((checkout) => checkout.path),
@@ -227,7 +239,7 @@ function readDisk({ home }: { home: string }): DiskReading {
         return listed === null ? null : listed.length;
       },
       readPruneChance: () => readPruneChance({ home }),
-      readSetting: () => diskLimitSettingRead({ home }),
+      readSetting: () => setting,
       readVolume: () => parseDfKib({ text: dfText({ path: home }) }),
       requestPrune: ({ availableKib, chance, limits }) => {
         const resolved = limitsOf({ resolution: limits });
@@ -265,15 +277,52 @@ function readDisk({ home }: { home: string }): DiskReading {
  * @param topN how many processes `top` is asked to report — bounds `-n`, so the subprocess itself does the
  *   ranking rather than this process sorting a system-wide table
  * @param home the state home, which names the volume to measure and holds the declared main checkouts
+ * @param setting the owner's disk limits setting, read from the store before this synchronous reading
+ *   (`./diskLimitsStore.ts`'s `diskLimitSettingRead`) — the disk reading is memoised, so it is judged once anyway
  * @returns the production {@link MachineCapacityDeps}
  */
-export function productionMachineCapacityDeps({ topN, home }: { topN: number; home: string }): MachineCapacityDeps {
+export function productionMachineCapacityDeps({
+  topN,
+  home,
+  setting,
+}: {
+  topN: number;
+  home: string;
+  setting: DiskLimitSettingRead;
+}): MachineCapacityDeps {
   // Read at most once per process, per the seam’s own contract: a `--wait` loop polls every few seconds and
   // neither the volume’s fill nor a repository’s worktree count can move meaningfully between two polls. The
   // flag rather than a null check on `cached` is what memoises an UNREADABLE reading too — a `df` that
   // refuses is not a reason to shell out again on every poll of the same loop.
   let diskRead = false;
   let cached: DiskReading | undefined;
+  return {
+    ...productionDisklessCapacityDeps({ home, topN }),
+    disk: () => {
+      if (!diskRead) {
+        diskRead = true;
+        cached = readDisk({ home, setting });
+      }
+      return cached;
+    },
+  };
+}
+
+/**
+ * Every real seam but the disk — for a caller that paces on processes, boots and sessions and never judges the
+ * volume, so it has no owner's disk-limit setting to read from the store first.
+ *
+ * @param topN how many processes `top` is asked to report
+ * @param home the state home whose supervisor pin names the chair session
+ * @returns every production capacity seam except the disk reading
+ */
+export function productionDisklessCapacityDeps({
+  topN,
+  home,
+}: {
+  topN: number;
+  home: string;
+}): Omit<MachineCapacityDeps, "disk"> {
   return {
     ...processTableSeams(),
     ...topSeams({ topN }),
@@ -294,13 +343,6 @@ export function productionMachineCapacityDeps({ topN, home }: { topN: number; ho
       const count = cpus().length;
       return count > 0 ? count : undefined;
     },
-    disk: () => {
-      if (!diskRead) {
-        diskRead = true;
-        cached = readDisk({ home });
-      }
-      return cached;
-    },
     sessions: () =>
       scanSessions({ sessionsDir: defaultSessionsDir() }).records.map((record): ClaudeSession => ({
         cwd: record.cwd,
@@ -310,6 +352,24 @@ export function productionMachineCapacityDeps({ topN, home }: { topN: number; ho
     swapUsage: () => sysctlText({ args: ["vm.swapusage"] }),
     swapfileCount: readSwapfileCount,
   };
+}
+
+/**
+ * The process-table and `top` seams alone — for a caller that reads processes and never the disk, so it has no
+ * owner's setting to read first.
+ *
+ * @param topN how many processes the ranked `top` read reports
+ * @returns the `ps` and `top` seams of {@link productionMachineCapacityDeps}
+ */
+export function productionProcessSeams({
+  topN,
+}: {
+  topN: number;
+}): Pick<
+  MachineCapacityDeps,
+  "comms" | "cpuSample" | "elapsed" | "processes" | "statRows" | "topReport" | "watchedTopReport"
+> {
+  return { ...processTableSeams(), ...topSeams({ topN }) };
 }
 
 /** The four `ps` listings, each decoded by its own parser and each answering EMPTY rather than throwing. */

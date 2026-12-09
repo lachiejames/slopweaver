@@ -452,10 +452,10 @@ describe("runGithubLap", () => {
     ]);
   });
 
-  it("never takes a hold over a hold document it could not read", async () => {
+  it("never takes a hold over a hold register it could not read", async () => {
     const observed = observe();
     const deps = depsFor({
-      holder: { kind: "unreadable", path: "/h/live/github/merge-hold.json", why: "EACCES" },
+      holder: { kind: "unreadable", path: "store:github-merge-holds", why: "the store could not be opened" },
       observed,
     });
     const args = {
@@ -480,7 +480,7 @@ describe("runGithubLap", () => {
     expect(await land({ reportEarnedLap: true, session })).toBe(1);
     expect(observed.landing).toEqual([]);
     expect(observed.diagnostic).toEqual([
-      "github lap: not landing — the merge hold at /h/live/github/merge-hold.json could not be read (EACCES), so a hold already standing there cannot be ruled out; repair or remove that file, then land",
+      "github lap: not landing — the merge hold register (store:github-merge-holds) could not be read (the store could not be opened), so a hold already standing there cannot be ruled out; land once it reads",
     ]);
   });
 

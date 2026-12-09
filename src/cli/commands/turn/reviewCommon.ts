@@ -12,8 +12,9 @@ import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import type { ReviewRecord } from "../../../live/turn/review.js";
+import { materialiseCurrentVerdict } from "../../../live/turn/reviewMaterialise.js";
 import { type ReviewPollTruth, reviewPollTruth } from "../../../live/turn/reviewPoll.js";
-import { readReviewRecordState, readVerdictFile } from "../../../live/turn/reviewStore.js";
+import { type ReviewStores, readReviewRecordState, readVerdictFile } from "../../../live/turn/reviewStore.js";
 import { type TurnCommandError, TurnCommandErrors } from "./errors.js";
 import { readReviewerSurface } from "./reviewSurface.js";
 import { realVisibleSessionTruthCheck } from "./turnSessionHost.js";
@@ -50,16 +51,20 @@ export function refuse({ code, errors }: { code: number; errors: readonly string
  *
  * @param askIdentity which ask's review to read
  * @param home the state home the review lives under
+ * @param turnRecords the review port the record and verdict are read through
  * @returns the record and its truth, or why it cannot be read: no review opened, or a record that will not read
+ *   (a store that cannot be reached among them)
  */
 export async function readReviewTruth({
   askIdentity,
   home,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   home: string;
+  turnRecords: ReviewStores;
 }): Promise<Result<{ readonly record: ReviewRecord; readonly truth: ReviewPollTruth }, TurnCommandError>> {
-  const state = readReviewRecordState({ askIdentity, home });
+  const state = await readReviewRecordState({ askIdentity, home, turnRecords });
   if (state.kind === "absent") {
     return err(TurnCommandErrors.reviewNotOpen({ channel: askIdentity.channel, messageTs: askIdentity.messageTs }));
   }
@@ -68,12 +73,19 @@ export async function readReviewTruth({
     return err(TurnCommandErrors.reviewRecordUnreadable({ path: state.path, reason: state.reason }));
   }
   const { record } = state;
-  const verdictRead = readVerdictFile({ record });
+  const verdictRead = await readVerdictFile({ home, record, turnRecords });
   if (verdictRead.kind === "present") {
+    // The reviewer's file was ingested into the store and is gone from the drop, so the path `turn answer --verdict`
+    // is handed is a working copy of the stored row.
+    const copy = await materialiseCurrentVerdict({ askIdentity, home, turnRecords });
+    if (copy.isErr()) {
+      return err(TurnCommandErrors.reviewRecordUnreadable({ path: record.verdictPath, reason: copy.error.message }));
+    }
+    const recordAtCopy = copy.value === undefined ? record : { ...record, verdictPath: copy.value };
     const liveness = { kind: "unknown" as const, reason: "not consulted — this reviewer's own verdict spoke" };
     const delivery = { kind: "confirmed" as const, submittedAtIso: undefined };
     const nowIso = new Date().toISOString();
-    const truth = reviewPollTruth({ delivery, liveness, nowIso, record, screen: undefined, verdictRead });
+    const truth = reviewPollTruth({ delivery, liveness, nowIso, record: recordAtCopy, screen: undefined, verdictRead });
     return ok({ record, truth });
   }
   const liveness = await realVisibleSessionTruthCheck()({ session: record.reviewer });

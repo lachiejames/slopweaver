@@ -1,14 +1,15 @@
 /**
  * Admitting the SEATED run of a firing a seat already took: the compare-and-set that stamps `runStartedAtIso`
  * and the run's own pid under the ledger mutex. Split out of `./slotLedger.ts` on size alone, so that module
- * keeps the keys, the row read and write, the one `recipe-slot-attempts` mutex, the takes and the give-backs;
- * this takes that same mutex through its `acquireLedgerLock` and writes through its `writeSlotAttempt`.
+ * keeps the row read and write, the one `recipe-slot-attempts` mutex, the takes and the give-backs; this takes that
+ * same mutex through its `underLedgerLock` and writes through its `writeSlotRow`, pinned to the revision it read.
  */
 import { err, ok, type Result } from "#lib/result.js";
 
 import { judgeSlotAttempt, type RecipeSlotAttempt, settleableAttempt } from "./slotAttempt.js";
-import { type RecipeSlotAttemptError, RecipeSlotAttemptErrors } from "./slotAttemptErrors.js";
-import { acquireLedgerLock, readSlotAttempt, type SlotAttemptTake, writeSlotAttempt } from "./slotLedger.js";
+import type { RecipeSlotAttemptError } from "./slotAttemptErrors.js";
+import type { RecipeSlotAttemptPort } from "./slotAttemptPort.js";
+import { readSlotRow, type SlotAttemptTake, underLedgerLock, writeSlotRow } from "./slotLedger.js";
 
 /**
  * Take the SEATED run of a firing a seat already holds — the compare-and-set the seat path was missing.
@@ -20,8 +21,8 @@ import { acquireLedgerLock, readSlotAttempt, type SlotAttemptTake, writeSlotAtte
  * A review of this lane's own diff found that case, the counterexample this
  * function exists to refuse.
  *
- * So admission WRITES: it stamps `runStartedAtIso` under the ledger mutex, and a second caller finds it
- * already set and is refused. One firing, one run, whichever path took it.
+ * So admission WRITES: it stamps `runStartedAtIso` under the ledger mutex, as one compare-and-set on the row it
+ * read, and a second caller finds it already set and is refused. One firing, one run, whichever path took it.
  *
  * It is deliberately not `beginSlotAttempt`: that mints a NEW attempt, and a seated run is not a new attempt
  * — it is the one the seat already opened, finally being performed.
@@ -32,7 +33,8 @@ import { acquireLedgerLock, readSlotAttempt, type SlotAttemptTake, writeSlotAtte
  * signal handler can catch. Its attempt still carried `holderPid: null`, so it read HELD until its
  * lease ran out and neither a seat nor a retry could retire it.
  *
- * @param home the state home the ledger lives under
+ * @param slotAttempts the slot ledger's port
+ * @param home the state home the ledger belongs to
  * @param recipeId the row being run
  * @param slotIso the firing this run covers
  * @param holderToken the token the seat handed this session
@@ -40,7 +42,8 @@ import { acquireLedgerLock, readSlotAttempt, type SlotAttemptTake, writeSlotAtte
  * @param nowIso the reference instant
  * @returns the attempt this process now holds, or why it may not run
  */
-export function startSeatedRun({
+export async function startSeatedRun({
+  slotAttempts,
   home,
   recipeId,
   slotIso,
@@ -48,38 +51,40 @@ export function startSeatedRun({
   holderPid,
   nowIso,
 }: {
+  readonly slotAttempts: RecipeSlotAttemptPort;
   readonly home: string;
   readonly recipeId: string;
   readonly slotIso: string;
   readonly holderToken: string;
   readonly holderPid: number;
   readonly nowIso: string;
-}): Result<SlotAttemptTake, RecipeSlotAttemptError> {
-  const lock = acquireLedgerLock({ home, nowIso });
-  if (lock.isErr()) {
-    return err(RecipeSlotAttemptErrors.notWritten({ reason: lock.error, recipeId, slotIso }));
-  }
-  try {
-    const stored = readSlotAttempt({ home, recipeId, slotIso });
-    if (stored.isErr()) {
-      return err(stored.error);
-    }
-    const held = settleableAttempt({ holderToken, recipeId, slotIso, stored: stored.value });
-    if (held.isErr()) {
-      return err(held.error);
-    }
-    // Nothing to probe yet: the seat's take recorded no pid, and this call is what writes one.
-    const verdict = judgeSlotAttempt({ holderAlive: null, nowIso, stored: held.value });
-    if (verdict.kind !== "held" || held.value.runStartedAtIso !== null) {
-      return ok({ kind: "refused", verdict });
-    }
-    const running: RecipeSlotAttempt = { ...held.value, holderPid, runStartedAtIso: nowIso };
-    const written = writeSlotAttempt({ attempt: running, home });
-    if (written.isErr()) {
-      return err(written.error);
-    }
-    return ok({ attempt: running, kind: "taken" });
-  } finally {
-    lock.value.release();
-  }
+}): Promise<Result<SlotAttemptTake, RecipeSlotAttemptError>> {
+  return underLedgerLock({
+    body: async (): Promise<Result<SlotAttemptTake, RecipeSlotAttemptError>> => {
+      const stored = await readSlotRow({ home, recipeId, slotAttempts, slotIso });
+      if (stored.isErr()) {
+        return err(stored.error);
+      }
+      const current = stored.value === undefined ? null : stored.value.document;
+      const held = settleableAttempt({ holderToken, recipeId, slotIso, stored: current });
+      if (held.isErr()) {
+        return err(held.error);
+      }
+      // Nothing to probe yet: the seat's take recorded no pid, and this call is what writes one.
+      const verdict = judgeSlotAttempt({ holderAlive: null, nowIso, stored: held.value });
+      if (verdict.kind !== "held" || held.value.runStartedAtIso !== null) {
+        return ok({ kind: "refused", verdict });
+      }
+      const running: RecipeSlotAttempt = { ...held.value, holderPid, runStartedAtIso: nowIso };
+      const written = await writeSlotRow({ attempt: running, home, read: stored.value, slotAttempts });
+      if (written.isErr()) {
+        return err(written.error);
+      }
+      return ok({ attempt: written.value, kind: "taken" });
+    },
+    home,
+    nowIso,
+    recipeId,
+    slotIso,
+  });
 }

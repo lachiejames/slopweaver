@@ -66,6 +66,7 @@ import {
   THREAD_CHASE_KIND,
 } from "../../../live/automation/kinds.js";
 import { METRICS_PUSH_KIND } from "../../../live/automation/metricsPush.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { refuseVerbRunPostTargets } from "../../../live/automation/postTarget.js";
 import { appendVerbFailureWhy } from "../../../live/automation/verbFailureWhy.js";
 import { planVerbRun, VERB_RUN_KIND, verbRunArgv } from "../../../live/automation/verbRun.js";
@@ -87,7 +88,7 @@ import {
 import { runFleetCeilingRow } from "./fleetCeilingRowRunner.js";
 import { productionGithubLandingRead, runHygieneSweepRow } from "./hygieneRowRunner.js";
 import { runInvestigateRow } from "./investigateRowRunner.js";
-import { runMetricsPushRow } from "./metricsPushRowRunner.js";
+import { type MetricsPushHandoff, productionMetricsPushHandoff, runMetricsPushRow } from "./metricsPushRowRunner.js";
 import { postTargetRefusedLine } from "./postTargetLeg.js";
 import { productionRunDueSignalTrap } from "./runDueSignal.js";
 import { currentCliLaunch, runVerbInChild, verbChildEnv } from "./runDueVerbProcess.js";
@@ -212,6 +213,10 @@ export interface RecipeRunDueDeps {
   readonly promptChannel: (args: { readonly home: string }) => string | undefined;
   /** Whether a stored slot attempt's holder pid still runs — `recipeHolderAlive` in production. */
   readonly processAlive: ProcessAlive;
+  /** Every recipe register's port (`../../../live/automation/ports.ts`), built once at the verb. */
+  readonly recipe: RecipeStorePorts;
+  /** Where a `metrics-push` firing's payload is handed between its legs, and how it is read back to record it. */
+  readonly metricsPushHandoff: MetricsPushHandoff;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
 }
@@ -278,6 +283,8 @@ export function productionRecipeRunDueDeps(): RecipeRunDueDeps {
       }),
     runVerbKeepingDiagnostics: runVerbInChildKeepingStderr,
     processAlive: recipeHolderAlive,
+    recipe: recipeStorePorts(),
+    metricsPushHandoff: productionMetricsPushHandoff(),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
     writeOut: (line) => {
       logger.out({ line });

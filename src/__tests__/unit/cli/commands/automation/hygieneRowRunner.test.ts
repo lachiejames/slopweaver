@@ -20,6 +20,7 @@ import { ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../../live/automation/definition.js";
 import { HYGIENE_SWEEP_KIND } from "../../../../../live/automation/kinds.js";
 import { UNREACHED_FLEET_CEILING_SEAMS } from "../../../../fleetCeilingSeamsFake.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 const homes: string[] = [];
 
@@ -84,12 +85,15 @@ function deps({
     checkoutFor: () => ok("/checkouts/slopweaver"),
     dispatched,
     doorEnv: () => ({}),
+    // No metrics-push row reaches this runner, so a handoff that names a path and reads nothing back is enough.
+    metricsPushHandoff: { pathFor: () => ok("/handoff/unused.json"), read: () => ok({}) },
     mintId: () => "tok",
     now: () => "2026-09-26T07:15:00.000Z",
     out,
     promptChannel: () => "D0PROMPT",
     processAlive: () => true,
     reads,
+    recipe: memoryRecipeStorePorts(),
     register: () => Promise.resolve(EXIT_ERROR),
     runAlertDigestRead: unused,
     runAlertSummaryRead: unused,

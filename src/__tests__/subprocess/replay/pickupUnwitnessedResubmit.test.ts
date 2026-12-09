@@ -32,6 +32,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { absentAsNumber } from "#lib/absent.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -74,8 +75,17 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
 }
 
 describe("replay: pickup-unwitnessed-2sep", () => {
-  it("keeps a dispatch the spawn gave up witnessing as a live, NAMED worker", { timeout: 60_000 }, () => {
+  const lane = replayStoreLane({ prefix: "pickup_unwitnessed" });
+
+  /** Materialise the fixture and select a fresh store for its home, which imports the frozen files on first use. */
+  const materialise = async (): Promise<ReturnType<typeof materialiseFixture>> => {
     const manifest = materialiseFixture({ into: home, slug: "pickup-unwitnessed-2sep" });
+    await lane.select({ home });
+    return manifest;
+  };
+
+  it("keeps a dispatch the spawn gave up witnessing as a live, NAMED worker", { timeout: 60_000 }, async () => {
+    const manifest = await materialise();
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
     });
@@ -89,30 +99,36 @@ describe("replay: pickup-unwitnessed-2sep", () => {
     );
   });
 
-  it("finalises nothing and posts nothing over an ask whose pickup went unwitnessed", { timeout: 60_000 }, () => {
-    const manifest = materialiseFixture({ into: home, slug: "pickup-unwitnessed-2sep" });
+  it("finalises nothing and posts nothing over an ask whose pickup went unwitnessed", { timeout: 60_000 }, async () => {
+    const manifest = await materialise();
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
     });
 
     const output = `${result.stdout}${result.stderr}`;
+    // The sweep RAN — the absences below are evidence only over a sweep that judged the ask.
+    expect(result.status).toBe(0);
     expect(output).not.toContain("could not finalise its indicators");
     expect(output).not.toContain("phantom (nothing running");
     expect(output).not.toContain("lease-expired (re-judgement candidate)");
   });
 
-  it("proves that witness can fire, by running the SAME replay past the dispatch's lease", { timeout: 60_000 }, () => {
-    // The absence asserted above is only evidence if the line is reachable at all. Same fixture, same verb,
-    // one field changed — a clock past `leaseExpiresAt` — and both the terminal finding and the finalisation
-    // attempt appear. Without this, "nothing was posted" would be an assertion about silence.
-    materialiseFixture({ into: home, slug: "pickup-unwitnessed-2sep" });
-    const result = runSlopweaver({
-      args: ["turn", "dispatch", "--sweep", "--home", home, "--now", "2026-09-02T09:00:00.000Z"],
-    });
+  it(
+    "proves that witness can fire, by running the SAME replay past the dispatch's lease",
+    { timeout: 60_000 },
+    async () => {
+      // The absence asserted above is only evidence if the line is reachable at all. Same fixture, same verb,
+      // one field changed — a clock past `leaseExpiresAt` — and both the terminal finding and the finalisation
+      // attempt appear. Without this, "nothing was posted" would be an assertion about silence.
+      await materialise();
+      const result = runSlopweaver({
+        args: ["turn", "dispatch", "--sweep", "--home", home, "--now", "2026-09-02T09:00:00.000Z"],
+      });
 
-    expect(result.stdout).toContain("lease-expired (re-judgement candidate)");
-    expect(result.stderr).toContain("could not finalise its indicators — no Slack bot token is configured");
-  });
+      expect(result.stdout).toContain("lease-expired (re-judgement candidate)");
+      expect(result.stderr).toContain("could not finalise its indicators — no Slack bot token is configured");
+    },
+  );
 
   it("is frozen AT the give-up, and names the reconciliation it withheld", () => {
     const manifest = materialiseFixture({ into: home, slug: "pickup-unwitnessed-2sep" });

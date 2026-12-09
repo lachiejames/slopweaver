@@ -193,7 +193,7 @@ export const TALK_GLOSSARY: readonly GlossaryEntry[] = [
   {
     means:
       "An automation, what the Automations page lists and what was once called a scheduled ask: a cadence plus " +
-      "a command or a session to seat, kept under ~/.slopweaver/live/recipe; `automation seat` opens a visible " +
+      "a command or a session to seat, kept in the local store's recipe registers; `automation seat` opens a visible " +
       "session for the due ones.",
     notOwners: [],
     term: "automation / recipe",

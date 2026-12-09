@@ -90,9 +90,12 @@ export interface SwitchFieldBlankError {
   readonly field: "words" | "why";
 }
 
-/** The definition file, or the journal beside it, could not be read or written. */
+/**
+ * The definition, or the journal beside it, could not be read or written — the journal's store refusing an append
+ * included — or the retired journal file the one-time import consults would not read.
+ */
 export interface SwitchStoreError {
-  readonly code: "SWITCH_DEFINITION_NOT_WRITTEN" | "SWITCH_JOURNAL_UNWRITABLE";
+  readonly code: "SWITCH_DEFINITION_NOT_WRITTEN" | "SWITCH_JOURNAL_UNWRITABLE" | "SWITCH_JOURNAL_IMPORT_UNREADABLE";
   readonly message: string;
   readonly path: string;
   readonly detail: string;
@@ -117,6 +120,14 @@ export const AutomationSwitchRuleErrors = {
     detail,
     message: `could not switch ${path}: ${detail}; nothing changed`,
     path,
+  }),
+  journalImportUnreadable: ({ source, detail }: { source: string; detail: string }): SwitchStoreError => ({
+    code: "SWITCH_JOURNAL_IMPORT_UNREADABLE",
+    detail,
+    message:
+      `the retired switch journal ${source} could not be imported into the store (${detail}), so this switch's line ` +
+      "was not journalled — repair or move the file aside, then switch again",
+    path: source,
   }),
   journalUnwritable: ({ path, detail }: { path: string; detail: string }): SwitchStoreError => ({
     code: "SWITCH_JOURNAL_UNWRITABLE",

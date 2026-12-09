@@ -48,7 +48,7 @@ export const TURN_SIGNED_OUT: MonitorDefinition = {
   resolves:
     "no waiting turn names that origin — the session holding it ran `turn unblock`; a card the owner pressed Done on is held until then",
   source:
-    "$SLOPWEAVER_HOME/live/slack/asks.jsonl (each `blocked-on-human` sign-in's origin), the hand register, and $SLOPWEAVER_HOME/chrome-pin.sh",
+    "the store's `slack-asks` ledger (each `blocked-on-human` sign-in's origin), the hand register, and $SLOPWEAVER_HOME/chrome-pin.sh",
   unblocks: ({ subject }) =>
     fitLine({
       cap: UNBLOCKS_CAP,

@@ -4,7 +4,7 @@
  * The EFFECTFUL SHELL of `../../../live/turn/ledger.ts`, which holds every join and every sum. This file
  * reads four things and renders: the ask-lifecycle log, the completion ledger, and — only for the asks the
  * window actually kept — each one's validated drafts and review rounds. That order is the point: `--since`
- * narrows before any checkpoint directory is walked, so a one-day read does not pay for a whole home.
+ * narrows before any checkpoint set is read, so a one-day read does not pay for a whole home.
  *
  * Diagnostic and read-only, exactly like `./blockedList.ts` next door: no door, no write, no model, and no
  * clock beyond comparing `--since`.
@@ -13,7 +13,7 @@
 import { parseIsoMs } from "../../../lib/date.js";
 import { logger } from "../../../lib/logger.js";
 import { humanDuration } from "../../../lib/progressRender.js";
-import type { Result } from "../../../lib/result.js";
+import { err, ok, type Result } from "../../../lib/result.js";
 import { parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
 import { readAskLifecycleText } from "../../../live/ask/store.js";
 import { readCheckpointSet } from "../../../live/turn/checkpointStore.js";
@@ -31,8 +31,9 @@ import {
   turnLedgerStats,
 } from "../../../live/turn/ledger.js";
 import { turnLedgerCompletions, turnLedgerGroups, turnLedgerWindow } from "../../../live/turn/ledgerWindow.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { cardEditHome, refuseWith } from "./cardGates.js";
 import { TURN_LEDGER_FLAG_SPEC, TURN_LEDGER_USAGE } from "./ledgerUsage.js";
@@ -221,15 +222,29 @@ function completionsFor({
 }
 
 /**
- * The IO edge: both logs, the window, and one checkpoint directory per SURVIVING ask. The narrowing runs
- * before any directory is walked, which is the whole reason a one-day `--since` costs a one-day read.
+ * The IO edge: the ask log, the completion log, the window, and one checkpoint set per SURVIVING ask. The narrowing
+ * runs before any checkpoint is read, which is the whole reason a one-day `--since` costs a one-day read. A store
+ * that cannot be read refuses rather than reading as an empty ledger.
+ *
+ * @param values the parsed flags
+ * @param stores the turn stores
+ * @returns the rows and the unreadable-line counts, or the store's refusal message
  */
-function readLedger({ values }: { values: ParsedFlags["values"] }): {
-  readonly rows: readonly TurnLedgerRow[];
-  readonly unreadable: { readonly asks: number; readonly completions: number };
-} {
+async function readLedger({ values, stores }: { values: ParsedFlags["values"]; stores: TurnStores }): Promise<
+  Result<
+    {
+      readonly rows: readonly TurnLedgerRow[];
+      readonly unreadable: { readonly asks: number; readonly completions: number };
+    },
+    string
+  >
+> {
   const home = cardEditHome({ values });
-  const asks = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
+  const askText = await readAskLifecycleText({ asks: stores.askLedgers.asks, home });
+  if (askText.isErr()) {
+    return err(askText.error.message);
+  }
+  const asks = parseAskLifecycleLog({ text: askText.value });
   const completionLog = parseTurnCompletionLog({ text: readTurnCompletionText({ home }) });
   const completions = turnLedgerCompletions({ events: completionLog.events });
   const window = turnLedgerWindow({
@@ -239,8 +254,16 @@ function readLedger({ values }: { values: ParsedFlags["values"] }): {
   });
   const rows: TurnLedgerRow[] = [];
   for (const group of window) {
+    const checkpoint = await readCheckpointSet({
+      askIdentity: group.askIdentity,
+      home,
+      turnRecords: stores.turnRecords,
+    });
+    if (checkpoint.isErr()) {
+      return err(checkpoint.error.message);
+    }
     const row = turnLedgerRow({
-      checkpoint: readCheckpointSet({ askIdentity: group.askIdentity, home }),
+      checkpoint: checkpoint.value,
       completions: completionsFor({ byKey: completions, key: group.key }),
       events: group.events,
     });
@@ -248,10 +271,10 @@ function readLedger({ values }: { values: ParsedFlags["values"] }): {
       rows.push(row);
     }
   }
-  return {
+  return ok({
     rows,
     unreadable: { asks: asks.unreadable.length, completions: completionLog.unreadable.length },
-  };
+  });
 }
 
 /** The rows `--limit` lets onto the page. The footer is computed over every row, never over this. */
@@ -270,12 +293,29 @@ function pageOf({
 }
 
 /**
- * Run the ledger verb.
+ * Run the ledger verb: the composition root, which builds the turn stores once.
  *
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export function runTurnLedger(argv: readonly string[]): number {
+export async function runTurnLedger(argv: readonly string[]): Promise<number> {
+  return runTurnLedgerWith({ argv, stores: turnStores() });
+}
+
+/**
+ * Run the ledger verb over the stores it is handed.
+ *
+ * @param argv the FULL process argv — the tail starts at {@link VERB_ARG_OFFSET}
+ * @param stores the turn stores the ask log and the checkpoint sets are read from
+ * @returns the process exit code
+ */
+export async function runTurnLedgerWith({
+  argv,
+  stores,
+}: {
+  argv: readonly string[];
+  stores: TurnStores;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_LEDGER_USAGE });
@@ -290,7 +330,11 @@ export function runTurnLedger(argv: readonly string[]): number {
   if (rejections.length > 0) {
     return refuseWith({ code: EXIT_USAGE, errors: rejections, usage: TURN_LEDGER_USAGE });
   }
-  const { rows, unreadable } = readLedger({ values });
+  const read = await readLedger({ stores, values });
+  if (read.isErr()) {
+    return refuseWith({ code: EXIT_ERROR, errors: [read.error], usage: TURN_LEDGER_USAGE });
+  }
+  const { rows, unreadable } = read.value;
   const stats = turnLedgerStats({ rows });
   const page = pageOf({ rows, values });
   if (values["json"] === true) {

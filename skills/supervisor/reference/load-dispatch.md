@@ -57,9 +57,9 @@ background task of its own visible session is still that session's process, not 
 
 ## 2 · The register — an obligation, not a log line
 
-Every anomalous reading writes a row to `$SLOPWEAVER_HOME/live/machine/dispatches.jsonl`, carrying the
-triggers, the culprit, **the culprit's process tree**, and either the seat it opened or the reason in words
-that it opened none.
+Every anomalous reading appends a row to the store's `machine-dispatches` ledger, carrying the triggers, the
+culprit, **the culprit's process tree**, and the seat it opened or why it opened none. A store that will not
+answer is a refusal, never an empty register, so the gate below refuses the tick as unreadable.
 
 ```bash
 slopweaver machine dispatches                    # the open rows and their trees; exit 3 when there are none
@@ -69,8 +69,8 @@ slopweaver machine dispatches settle <id> --witness "<what you actually found>"
 
 `settle` is the ONLY way a row stops being open. `--witness` is mandatory and is a free-text observation,
 because a settlement with no witness is exactly the silent close this register exists to prevent. A
-settlement is an APPEND of the same id, never an edit, so a reader can never catch the file mid-rewrite —
-this register's whole job is to be readable at the moment the machine is least healthy.
+settlement is an APPEND of the same id, never an edit, so no later line re-opens a settled row — this
+register's whole job is to be readable at the moment the machine is least healthy.
 
 Rows carry LABELS from `comm`, never an argv: they reach the fleet briefing, and an argv can carry a token in
 a flag value.

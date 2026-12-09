@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { refuseUnlessConsolePress } from "../../../../lib/consolePress";
 import { appendConsoleSyncFailure } from "../../../../lib/consoleSyncFailureAppend";
+import { insertConsoleSyncFailureLine } from "../../../../lib/consoleSyncFailureStore";
 import { spawnVerb } from "../../../../lib/spawnVerb";
 import { autoAttemptRefusedUntil, FOR_READING_PARAM } from "../../../../lib/syncFreshness";
 import { type SyncVerb, syncVerbFor } from "../../../../lib/syncVerbs";
@@ -51,9 +52,10 @@ async function runSync({ verb }: { verb: SyncVerb }): Promise<SyncResult> {
   const startedAtIso = new Date().toISOString();
   const ran = await spawnVerb({ argv: verb.argv, timeoutMs: verb.timeoutMs, title: verb.title });
   if (!ran.ok) {
-    // Recorded for the `console-sync-failed` monitor, so a failure is not visible only in the tab that pressed. A row
-    // the ledger refused goes to its fallback, and the reply says where it went, or that neither would take it.
-    const recorded = appendConsoleSyncFailure({
+    // Recorded in the store for the `console-sync-failed` monitor, so a failure is not visible only in the tab that
+    // pressed. A row the store refused goes to its fallback file, and the reply says where it went, or that neither
+    // would take it.
+    const recorded = await appendConsoleSyncFailure({
       failure: {
         failureId: randomUUID(),
         slug: verb.slug,
@@ -62,6 +64,7 @@ async function runSync({ verb }: { verb: SyncVerb }): Promise<SyncResult> {
         tookMs: ran.tookMs,
         why: ran.notMeasured,
       },
+      insert: insertConsoleSyncFailureLine,
     });
     let notMeasured = ran.notMeasured;
     if (recorded.kind !== "recorded") {

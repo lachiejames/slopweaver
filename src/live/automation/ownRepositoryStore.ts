@@ -1,27 +1,34 @@
 /**
- * Every address `automation register-standing` has written into this install's own-repository rows —
- * `$SLOPWEAVER_HOME/live/recipe/own-repositories.json`.
+ * Every address `automation register-standing` has written into this install's own-repository rows — the
+ * `recipe-own-repositories` row of `singleton_register`, read through {@link OwnRepositoryPort}
+ * (`./ownRepositoryPort.ts`). The retired `$SLOPWEAVER_HOME/live/recipe/own-repositories.json` is imported ONCE when
+ * no row exists (`./ownRepositoryHomeImport.ts`) and never read again.
  *
  * **Why a history.** `./standingRowSupersession.ts` brings a row forward only when it is EXACTLY a shape an earlier
  * build or pass wrote, which is the proof nobody edited it. A repository's address moves, so once a row is derived
  * from `origin` the earlier shape is not in this build. Reading it off the stored row would make every hand edit look
- * like the build's own write; this file holds only slugs a pass resolved and wrote. **Append-only**: a pass that died
- * between this write and its row write, or two moves between passes, still leaves each address recognisable.
+ * like the build's own write; this history holds only slugs a pass resolved and wrote. **Append-only, in order**: a
+ * pass that died between this write and its row write, or two moves between passes, still leaves each address
+ * recognisable. An append is one compare-and-set at the revision read, so two passes racing cannot drop one
+ * another's address: the loser is `OWN_REPOSITORIES_REVISION_CONFLICT`, refused and never retried.
  *
- * **Absent is valid; unreadable never reads as absent.** A fresh home has no file. One that will not read or parse is a
- * typed error, because read as empty it would leave a moved row reading as somebody's edit.
+ * **Absent is valid; unreadable never reads as absent.** A fresh home has no row and no file. A document that will not
+ * decode, or a store that cannot be reached, is a typed error, because read as empty it would leave a moved row
+ * reading as somebody's edit.
  */
-import { lstatSync, readFileSync, statSync } from "node:fs";
-
 import { z } from "zod";
 
 import { errorMessage } from "../../lib/errorMessage.js";
 import { err, ok, type Result } from "../../lib/result.js";
-import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
-import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
+import type { RecipeDocumentPort } from "./recipeDocumentPort.js";
 
-/** The file is there and could not be read. */
+/** The history's stored document. */
+export interface OwnRepositoryDocument {
+  readonly schemaVersion: 1;
+  readonly repositories: readonly string[];
+}
+
+/** The retired file is there and could not be read. */
 interface OwnRepositoriesUnreadableError {
   readonly code: "OWN_REPOSITORIES_UNREADABLE";
   readonly message: string;
@@ -29,31 +36,57 @@ interface OwnRepositoriesUnreadableError {
   readonly cause: unknown;
 }
 
-/** The file read, and is not a history this build accepts. */
+/** The retired file, or the stored row, is not a history this build accepts. */
 interface OwnRepositoriesMalformedError {
   readonly code: "OWN_REPOSITORIES_MALFORMED";
   readonly message: string;
   readonly path: string;
 }
 
-/** The history could not be written. */
-interface OwnRepositoriesWriteFailedError {
-  readonly code: "OWN_REPOSITORIES_WRITE_FAILED";
+/** The store holding the history could not be opened or queried; the retired file was not read instead. */
+interface OwnRepositoriesStoreUnavailableError {
+  readonly code: "OWN_REPOSITORIES_STORE_UNAVAILABLE";
   readonly message: string;
-  readonly path: string;
-  readonly cause: unknown;
+  readonly reason: string;
+}
+
+/** Another writer appended first; nothing was written and nothing is retried. */
+interface OwnRepositoriesRevisionConflictError {
+  readonly code: "OWN_REPOSITORIES_REVISION_CONFLICT";
+  readonly message: string;
+  readonly expectedRevision: number;
 }
 
 /** Every way reading or extending the history can fail. */
 export type OwnRepositoryStoreError =
-  OwnRepositoriesUnreadableError | OwnRepositoriesMalformedError | OwnRepositoriesWriteFailedError;
+  | OwnRepositoriesUnreadableError
+  | OwnRepositoriesMalformedError
+  | OwnRepositoriesStoreUnavailableError
+  | OwnRepositoriesRevisionConflictError;
+
+/** Where a stored row's refusal says it came from, in place of a file path. */
+export const OWN_REPOSITORIES_STORE_SOURCE = "the store's recipe-own-repositories row";
 
 /** Build one {@link OwnRepositoryStoreError}. */
-const OwnRepositoryStoreErrors = {
+export const OwnRepositoryStoreErrors = {
   malformed: ({ path, why }: { path: string; why: string }): OwnRepositoriesMalformedError => ({
     code: "OWN_REPOSITORIES_MALFORMED",
     message: `the own-repository history at ${path} is malformed: ${why}`,
     path,
+  }),
+  revisionConflict: ({ expectedRevision }: { expectedRevision: number }): OwnRepositoriesRevisionConflictError => ({
+    code: "OWN_REPOSITORIES_REVISION_CONFLICT",
+    expectedRevision,
+    message:
+      `the own-repository history moved under this write (expected revision ${String(expectedRevision)}); nothing ` +
+      "was written — run the verb again to re-read it",
+  }),
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): OwnRepositoriesStoreUnavailableError => ({
+    code: "OWN_REPOSITORIES_STORE_UNAVAILABLE",
+    message:
+      `the store could not ${doing} for the own-repository history: ${reason} — nothing was read from or written ` +
+      "to the retired file; run `slopweaver store status`",
+    reason,
   }),
   unreadable: ({ path, cause }: { path: string; cause: unknown }): OwnRepositoriesUnreadableError => ({
     cause,
@@ -61,95 +94,91 @@ const OwnRepositoryStoreErrors = {
     message: `cannot read the own-repository history at ${path}: ${errorMessage({ error: cause })}`,
     path,
   }),
-  writeFailed: ({ path, cause }: { path: string; cause: unknown }): OwnRepositoriesWriteFailedError => ({
-    cause,
-    code: "OWN_REPOSITORIES_WRITE_FAILED",
-    message: `cannot write the own-repository history at ${path}: ${errorMessage({ error: cause })}`,
-    path,
-  }),
 } as const;
 
-const fileSchema = z.strictObject({
+/** The port the history is read and replaced through (`./ownRepositoryPort.ts` builds it). */
+export type OwnRepositoryPort = RecipeDocumentPort<OwnRepositoryDocument, OwnRepositoryStoreError>;
+
+const documentSchema = z.strictObject({
   repositories: z.array(z.string().regex(/^[^\s/A-Z]+\/[^\s/A-Z]+$/u, "one lower-case `owner/name` pair")),
   schemaVersion: z.literal(1),
 });
 
-/** Whether anything, a dangling symlink included, sits at the path itself. */
-function pathEntryExists({ path }: { readonly path: string }): boolean {
-  try {
-    lstatSync(path);
-    return true;
-  } catch {
-    return false;
+/**
+ * Decode one history document — the retired file's parsed JSON or a stored row.
+ *
+ * @param source where the value came from, named in a refusal
+ * @param value the parsed JSON
+ * @returns the document, or why it is not a history this build accepts
+ */
+export function decodeOwnRepositoryDocument({
+  source,
+  value,
+}: {
+  source: string;
+  value: unknown;
+}): Result<OwnRepositoryDocument, OwnRepositoryStoreError> {
+  const parsed = documentSchema.safeParse(value);
+  if (!parsed.success) {
+    const why = parsed.error.issues.map((issue) => `${issue.path.map(String).join(".")}: ${issue.message}`).join("; ");
+    return err(OwnRepositoryStoreErrors.malformed({ path: source, why }));
   }
+  return ok(parsed.data);
 }
 
 /**
  * Read the history under one home.
  *
- * @param home the state home to resolve it under
- * @returns every address recorded, oldest first and empty when no file exists, or why it could not be read
+ * @param home the state home whose store row is read
+ * @param ownRepositories the history's port
+ * @returns every address recorded, oldest first and empty when there is none, or why it could not be read
  */
-export function readOwnRepositories({
+export async function readOwnRepositories({
   home,
+  ownRepositories,
 }: {
   readonly home: string;
-}): Result<readonly string[], OwnRepositoryStoreError> {
-  const path = stateHomePaths({ home }).live.recipe.ownRepositoriesJson;
-  let text: string;
-  try {
-    // A FIFO or a device would block or stream forever under readFileSync, so only a regular file is read.
-    const entry = statSync(path, { throwIfNoEntry: false });
-    if (entry !== undefined && !entry.isFile()) {
-      return err(OwnRepositoryStoreErrors.unreadable({ cause: new Error("not a regular file"), path }));
-    }
-    text = readFileSync(path, "utf8");
-  } catch (cause) {
-    // A dangling symlink also reads as ENOENT, but its path exists: that is a history that cannot be read.
-    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT" && !pathEntryExists({ path })) {
-      return ok([]);
-    }
-    return err(OwnRepositoryStoreErrors.unreadable({ cause, path }));
+  readonly ownRepositories: OwnRepositoryPort;
+}): Promise<Result<readonly string[], OwnRepositoryStoreError>> {
+  const read = await ownRepositories.read({ home });
+  if (read.isErr()) {
+    return err(read.error);
   }
-  let decoded: unknown;
-  try {
-    decoded = safeJsonParse({ label: "own repositories", text });
-  } catch (cause) {
-    return err(OwnRepositoryStoreErrors.malformed({ path, why: errorMessage({ error: cause }) }));
+  if (read.value.document === undefined) {
+    return ok([]);
   }
-  const parsed = fileSchema.safeParse(decoded);
-  if (!parsed.success) {
-    const why = parsed.error.issues.map((issue) => `${issue.path.map(String).join(".")}: ${issue.message}`).join("; ");
-    return err(OwnRepositoryStoreErrors.malformed({ path, why }));
-  }
-  return ok(parsed.data.repositories);
+  return ok(read.value.document.repositories);
 }
 
 /**
- * Append one address to the history, writing nothing when it is already recorded.
+ * Append one address to the history, writing nothing when it is already recorded: one read, one compare-and-set at
+ * the revision read, never retried.
  *
- * @param home the state home to write it under
+ * @param home the state home whose store row is written
  * @param repository the canonical lower-case `owner/name` a pass is about to write into the rows
+ * @param ownRepositories the history's port
  * @returns nothing on success, or why the history could not be read or written
  */
-export function recordOwnRepository({
+export async function recordOwnRepository({
   home,
   repository,
+  ownRepositories,
 }: {
   readonly home: string;
   readonly repository: string;
-}): Result<void, OwnRepositoryStoreError> {
-  return readOwnRepositories({ home }).andThen((recorded) => {
-    if (recorded.includes(repository)) {
-      return ok(undefined);
-    }
-    const path = stateHomePaths({ home }).live.recipe.ownRepositoriesJson;
-    const value = { schemaVersion: 1, repositories: [...recorded, repository] };
-    try {
-      writeFileAtomic({ contents: `${safeJsonStringify({ label: "own repositories", space: 2, value })}\n`, path });
-    } catch (cause) {
-      return err(OwnRepositoryStoreErrors.writeFailed({ cause, path }));
-    }
+  readonly ownRepositories: OwnRepositoryPort;
+}): Promise<Result<void, OwnRepositoryStoreError>> {
+  const read = await ownRepositories.read({ home });
+  if (read.isErr()) {
+    return err(read.error);
+  }
+  const recorded = read.value.document === undefined ? [] : read.value.document.repositories;
+  if (recorded.includes(repository)) {
     return ok(undefined);
+  }
+  return ownRepositories.replace({
+    document: { repositories: [...recorded, repository], schemaVersion: 1 },
+    expectedRevision: read.value.revision,
+    home,
   });
 }

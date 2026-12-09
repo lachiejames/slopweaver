@@ -4,15 +4,16 @@
  *
  * The companion to `automation due`'s absent-row line: that report is how a vanished standing row becomes
  * visible at the next supervisor pass, and this is the one command that answers it. Neither is a scheduler
- * — there is no clock here, and this verb writes the team repository registry and
- * definition files and nothing else.
+ * — there is no clock here, and this verb writes the team repository registry, the own-repository history and the
+ * definitions and nothing else.
  *
  * **What is declared is resolved from the home** (`live/automation/declaredStandingRows.ts`): the generic rows
  * every install carries, plus the two rows on the declared `slopweaver` checkout's `origin`, plus each registered
  * team repository's rows, minus each row `automation retire` retired on this install — so a retired row is never
- * written back. A pass writing either of the two appends that `origin` to `live/recipe/own-repositories.json`, so a
- * later move still recognises what it wrote. `--repo <owner/name>` adds one registration to
- * `$SLOPWEAVER_HOME/live/recipe/team-repositories.json` first, so no team repository is compiled into this build.
+ * written back. A pass writing either of the two appends that `origin` to the store's own-repository history
+ * (`recipe-own-repositories`), so a later move still recognises what it wrote. `--repo <owner/name>` adds one
+ * registration to the store's team repository registry (`recipe-team-repositories`) first, so no team repository is
+ * compiled into this build.
  * The registry is written
  * BEFORE the definitions: a crash between the two leaves loud missing rows a repeat run converges on, never
  * team definitions whose declaration is gone.
@@ -32,6 +33,7 @@ import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../live/automation/failureHoldStore.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
 import { parseTeamRepositoryRegistration } from "../../../live/automation/teamRepositoryStore.js";
 import { acquireWaitingLock } from "../../../live/automation/waitingLock.js";
 import { originSlugOf } from "../../../live/checkout/checkoutForRepo.js";
@@ -53,6 +55,7 @@ const VERB_ARG_OFFSET = 4;
 export function productionRegisterStandingDeps(): RegisterStandingDeps {
   return {
     originOf: originSlugOf,
+    recipe: recipeStorePorts(),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
     writeOut: (line) => {
       logger.out({ line });
@@ -124,13 +127,13 @@ export function parseRegisterStandingArgs({
  * @param options the resolved invocation
  * @returns the process exit code
  */
-export function registerStandingRows({
+export async function registerStandingRows({
   deps,
   options,
 }: {
   readonly deps: RegisterStandingDeps;
   readonly options: RegisterStandingOptions;
-}): number {
+}): Promise<number> {
   if (options.dryRun) {
     return registerPass({ deps, options });
   }
@@ -149,7 +152,7 @@ export function registerStandingRows({
     return EXIT_ERROR;
   }
   try {
-    return registerPass({ deps, options });
+    return await registerPass({ deps, options });
   } finally {
     lock.value.release();
   }
@@ -162,13 +165,13 @@ export function registerStandingRows({
  * @param deps the injected edges; omitted takes the production ones
  * @returns the process exit code
  */
-export function runRecipeRegisterStanding({
+export async function runRecipeRegisterStanding({
   argv,
   deps = productionRegisterStandingDeps(),
 }: {
   readonly argv: readonly string[];
   readonly deps?: RegisterStandingDeps;
-}): number {
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(RECIPE_REGISTER_STANDING_USAGE);

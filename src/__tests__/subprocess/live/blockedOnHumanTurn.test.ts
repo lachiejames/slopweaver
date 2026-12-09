@@ -1,5 +1,6 @@
 /**
- * BLOCKED ON THE OWNER, end to end against the SHIPPED binary — the whole state, in one throwaway home.
+ * BLOCKED ON THE OWNER, end to end against the SHIPPED binary — the whole state, in one throwaway home and one
+ * throwaway migrated store (`../proofDatabase.ts`), where the ask ledger and every turn record live.
  *
  * The design is five surfaces and one feature, and four of them are
  * exercised here by the real verbs rather than restated: the ask goes NOT DONE and stays that way, the live
@@ -21,12 +22,18 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { asc, eq } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { absentAsNumber } from "#lib/absent.js";
+
+import { openStore } from "../../../store/client.js";
+import { STORE_URL_ENV } from "../../../store/config.js";
+import { ledgerLineTable } from "../../../store/schema/ledgerLine.js";
+import { openProofTemplate, type ProofDatabase, type ProofTemplate, requiredProofAdminUrl } from "../proofDatabase.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -40,6 +47,8 @@ const WHAT = "sign in to Google Cloud locally so the monitor can deploy";
 let workspace: string;
 let home: string;
 let briefPath: string;
+/** This case's own migrated store: the ask ledger, the dispatch records and the block all live there. */
+let database: ProofDatabase;
 
 beforeEach(() => {
   workspace = mkdtempSync(join(tmpdir(), "slop-blocked-on-human-"));
@@ -75,6 +84,7 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
       HOME: workspace,
       SLOPWEAVER_CLI_DIR: repoRoot,
       SLOPWEAVER_HOME: home,
+      [STORE_URL_ENV]: database.storeUrl,
     },
   });
   return {
@@ -84,16 +94,19 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   };
 }
 
-/** Every ask-lifecycle line this home has recorded, decoded. */
-function lifecycleKinds(): readonly string[] {
-  const path = join(home, "live", "slack", "asks.jsonl");
-  if (!existsSync(path)) {
-    return [];
+/** Every ask-lifecycle line this case's store has recorded, in order, decoded to its kind. */
+async function lifecycleKinds(): Promise<readonly string[]> {
+  const client = openStore({ url: database.storeUrl });
+  try {
+    const rows = await client.db
+      .select({ line: ledgerLineTable.line })
+      .from(ledgerLineTable)
+      .where(eq(ledgerLineTable.ledger, "slack-asks"))
+      .orderBy(asc(ledgerLineTable.seq));
+    return rows.map((row) => String((JSON.parse(Buffer.from(row.line).toString("utf8")) as { kind: unknown }).kind));
+  } finally {
+    await client.close();
   }
-  return readFileSync(path, "utf8")
-    .split("\n")
-    .filter((line) => line.trim().length > 0)
-    .map((line) => String((JSON.parse(line) as { kind: unknown }).kind));
 }
 
 /** Write the brief a real `turn brief` run produced, and open the ask's lifecycle with a `captured` event. */
@@ -125,7 +138,26 @@ function briefTheAsk(): void {
 }
 
 describe("a bot turn blocked on the owner, driven by the real verbs", () => {
-  it("records the block, shows what it could not post, and leaves the ask NOT done", () => {
+  // Built in the hooks, never at collection.
+  let template: ProofTemplate;
+
+  beforeAll(async () => {
+    template = await openProofTemplate({ adminUrl: requiredProofAdminUrl(), prefix: "blocked_on_human_proof" });
+  }, 120_000);
+
+  afterAll(async () => {
+    await template.drop();
+  });
+
+  beforeEach(async () => {
+    database = await template.open();
+  }, 60_000);
+
+  afterEach(async () => {
+    await database.drop();
+  });
+
+  it("records the block, shows what it could not post, and leaves the ask NOT done", async () => {
     briefTheAsk();
     const blocked = runSlopweaver({
       args: ["turn", "block", "--brief", briefPath, "--need", "sign-in", "--what", WHAT],
@@ -135,16 +167,19 @@ describe("a bot turn blocked on the owner, driven by the real verbs", () => {
     // Both witnesses fire: the arms ran and reached the point of needing a token.
     expect(blocked.stderr).toContain("the card was not advanced — no Slack bot token is configured");
     expect(blocked.stderr).toContain("the in-thread tag was not posted — no Slack bot token is configured");
-    expect(lifecycleKinds()).toContain("blocked-on-human");
+    const kinds = await lifecycleKinds();
+    expect(kinds).toContain("blocked-on-human");
     // The three terminal kinds, none of which this ask may have reached.
     for (const terminal of ["answered", "triaged-no-response", "withheld"]) {
-      expect(lifecycleKinds()).not.toContain(terminal);
+      expect(kinds).not.toContain(terminal);
     }
   });
 
-  it("dry-runs the hourglass frame without recording or attempting anything", () => {
+  it("dry-runs the hourglass frame without recording or attempting anything", async () => {
     briefTheAsk();
-    const before = lifecycleKinds();
+    const before = await lifecycleKinds();
+    // The brief opened the ask, so an unchanged ledger is not an empty one.
+    expect(before.length).toBeGreaterThan(0);
     const dry = runSlopweaver({
       args: ["turn", "block", "--brief", briefPath, "--need", "sign-in", "--what", WHAT, "--dry-run"],
     });
@@ -157,7 +192,7 @@ describe("a bot turn blocked on the owner, driven by the real verbs", () => {
     expect(frame.steps[1]!.children).toEqual(["waiting on the owner to sign in — picking straight back up once it is"]);
     // The witness is absent, which is what makes its presence above evidence rather than noise.
     expect(dry.stderr).not.toContain("no Slack bot token is configured");
-    expect(lifecycleKinds()).toEqual(before);
+    expect(await lifecycleKinds()).toEqual(before);
   });
 
   it("lists it for the fleet briefing, with the permalink token a card has to link", () => {
@@ -173,7 +208,7 @@ describe("a bot turn blocked on the owner, driven by the real verbs", () => {
     expect(rows[0]!["permalinkToken"]).toBe("p1788800000000100");
   });
 
-  it("refuses to post a final answer over it — the ask is not done, and is not ticked off", () => {
+  it("refuses to post a final answer over it — the ask is not done, and is not ticked off", async () => {
     briefTheAsk();
     runSlopweaver({ args: ["turn", "block", "--brief", briefPath, "--need", "sign-in", "--what", WHAT] });
     // The answer and decision files are never read: the refusal is deliberately ahead of both parses,
@@ -188,10 +223,10 @@ describe("a bot turn blocked on the owner, driven by the real verbs", () => {
     expect(answered.status).not.toBe(0);
     expect(answered.stderr).toContain("is still waiting on the owner");
     expect(answered.stderr).toContain("slopweaver turn unblock");
-    expect(lifecycleKinds()).not.toContain("answered");
+    expect(await lifecycleKinds()).not.toContain("answered");
   });
 
-  it("becomes resumable the moment the owner has done it, and says how to resume", () => {
+  it("becomes resumable the moment the owner has done it, and says how to resume", async () => {
     briefTheAsk();
     runSlopweaver({ args: ["turn", "block", "--brief", briefPath, "--need", "sign-in", "--what", WHAT] });
     const unblocked = runSlopweaver({
@@ -200,7 +235,7 @@ describe("a bot turn blocked on the owner, driven by the real verbs", () => {
     expect(unblocked.status).toBe(0);
     expect(unblocked.stdout).toContain("is moving again — signed in");
     expect(unblocked.stdout).toContain("slopweaver turn dispatch --brief");
-    expect(lifecycleKinds()).toContain("unblocked");
+    expect(await lifecycleKinds()).toContain("unblocked");
 
     const listed = runSlopweaver({ args: ["turn", "blocked", "--json"] });
     const rows = JSON.parse(listed.stdout) as readonly Record<string, string>[];
@@ -210,13 +245,13 @@ describe("a bot turn blocked on the owner, driven by the real verbs", () => {
     expect(rows[0]!["what"]).toBe(WHAT);
   });
 
-  it("refuses an unblock for an ask nothing is waiting on", () => {
+  it("refuses an unblock for an ask nothing is waiting on", async () => {
     briefTheAsk();
     const unblocked = runSlopweaver({
       args: ["turn", "unblock", "--channel", CHANNEL, "--message-ts", MESSAGE_TS, "--note", "signed in"],
     });
     expect(unblocked.status).not.toBe(0);
     expect(unblocked.stderr).toContain("is not waiting on the owner");
-    expect(lifecycleKinds()).not.toContain("unblocked");
+    expect(await lifecycleKinds()).not.toContain("unblocked");
   });
 });

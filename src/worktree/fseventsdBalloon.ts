@@ -43,7 +43,7 @@
 import { execFileSync } from "node:child_process";
 
 import { WATCHED_DAEMONS } from "../live/machine/daemonWatch.js";
-import { productionMachineCapacityDeps } from "../live/machine/read.js";
+import { productionProcessSeams } from "../live/machine/read.js";
 import type { FseventsdFootprint } from "../monitor/fseventsdBloated.js";
 import { readFseventsdFootprint } from "../monitor/fseventsdBloatedSource.js";
 import { gaugeTimeoutMs, parsePsRow } from "./fseventsdGauge.js";
@@ -167,13 +167,13 @@ function readFseventsdRss(): FseventsdRss {
 }
 
 /**
- * Whether a ballooned fseventsd stands an apply on this machine down now, both sizes read once.
+ * Whether a ballooned fseventsd stands an apply on this machine down now, both sizes read once off the process
+ * table — no disk read, so no state home.
  *
- * @param home the state home the capacity reads resolve under
  * @returns the one stand-down line, or null to run
  */
-export function readFseventsdBalloonHold({ home }: { home: string }): string | null {
-  const { comms, watchedTopReport } = productionMachineCapacityDeps({ home, topN: 1 });
+export function readFseventsdBalloonHold(): string | null {
+  const { comms, watchedTopReport } = productionProcessSeams({ topN: 1 });
   return fseventsdBalloonHold({
     footprint: readFseventsdFootprint({ seams: { comms, watchedTopReport } }),
     rss: readFseventsdRss(),

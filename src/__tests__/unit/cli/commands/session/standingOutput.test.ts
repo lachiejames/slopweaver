@@ -14,6 +14,7 @@ import { readSupervisorEventsTail } from "../../../../../events/store.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { gradeStandingTree, standingSessionFreshness } from "../../../../../live/standing/freshness.js";
 import { FABLE_CHAIR_REQUIREMENT } from "../../../../../supervisor/chairPolicy.js";
+import { inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
 
 const homes: string[] = [];
 
@@ -70,22 +71,38 @@ function snapshot({ loopFreshness }: { loopFreshness: SessionStandingSnapshot["l
 }
 
 describe("publishTransitions", () => {
-  it("publishes a stale loop once, and not again while it stays stale", () => {
+  it("publishes a stale loop once, and not again while it stays stale", async () => {
     const dir = home();
-    publishTransitions({ home: dir, nowMs: 0, snapshot: snapshot({ loopFreshness: STALE_LOOP }) });
-    publishTransitions({ home: dir, nowMs: 1000, snapshot: snapshot({ loopFreshness: STALE_LOOP }) });
+    const { port } = inMemorySupervisorEvents();
+    await publishTransitions({ events: port, home: dir, nowMs: 0, snapshot: snapshot({ loopFreshness: STALE_LOOP }) });
+    await publishTransitions({
+      events: port,
+      home: dir,
+      nowMs: 1000,
+      snapshot: snapshot({ loopFreshness: STALE_LOOP }),
+    });
 
-    const events = unwrap(readSupervisorEventsTail({ home: dir }));
+    const events = unwrap(await readSupervisorEventsTail({ events: port, home: dir }));
     // Only a standing event carries `session`; narrowing in the callback keeps every other member out of the row.
     expect(events.map((event) => [event.kind, "session" in event ? event.session : "-", event.atIso])).toStrictEqual([
       ["stale", "loop", "1970-01-01T00:00:00.000Z"],
     ]);
   });
 
-  it("publishes nothing when no session's freshness was measured", () => {
+  it("publishes nothing when no session's freshness was measured", async () => {
     const dir = home();
-    publishTransitions({ home: dir, nowMs: 0, snapshot: snapshot({ loopFreshness: undefined }) });
+    const { port } = inMemorySupervisorEvents();
+    await publishTransitions({ events: port, home: dir, nowMs: 0, snapshot: snapshot({ loopFreshness: undefined }) });
 
-    expect(unwrap(readSupervisorEventsTail({ home: dir }))).toStrictEqual([]);
+    expect(unwrap(await readSupervisorEventsTail({ events: port, home: dir }))).toStrictEqual([]);
+  });
+
+  it("publishes nothing when the stream will not read, rather than reading every session as changed", async () => {
+    const dir = home();
+    const { port, ledger } = inMemorySupervisorEvents();
+    ledger.failNext({ code: "storeUnavailable" });
+    await publishTransitions({ events: port, home: dir, nowMs: 0, snapshot: snapshot({ loopFreshness: STALE_LOOP }) });
+
+    expect(unwrap(await readSupervisorEventsTail({ events: port, home: dir }))).toStrictEqual([]);
   });
 });

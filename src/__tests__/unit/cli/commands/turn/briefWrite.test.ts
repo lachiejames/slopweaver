@@ -15,6 +15,8 @@ import { unwrap } from "../../../../../lib/result.js";
 import { readBrief } from "../../../../../live/turn/briefStore.js";
 import type { RoutingJudgementInput } from "../../../../../live/turn/judgement.js";
 import type { SkippedCapability, SourceCapability } from "../../../../../route/profile.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
+import { inMemoryWitnessJournal } from "../../../../witnessJournalFake.js";
 
 const ROUTING_INPUT: RoutingJudgementInput = {
   availableCapabilities: [],
@@ -47,14 +49,15 @@ afterEach(() => {
 });
 
 describe("writeAndRenderBrief", () => {
-  it("writes the brief the target and routing input describe, and exits OK", () => {
+  it("writes the brief the target and routing input describe, and exits OK", async () => {
     const home = mkdtempSync(join(tmpdir(), "slopweaver-brief-write-"));
     dirs.push(home);
     const path = join(home, "brief.json");
     const skippedCapabilities: readonly SkippedCapability[] = [];
     const unavailableCapabilities: readonly SourceCapability[] = [];
 
-    const code = writeAndRenderBrief({
+    const code = await writeAndRenderBrief({
+      askLedgers: inMemoryAskLedgers().ledgers,
       home,
       path,
       ridesOn: undefined,
@@ -63,6 +66,7 @@ describe("writeAndRenderBrief", () => {
       startedRef: undefined,
       target: TARGET,
       unavailableCapabilities,
+      witnessJournal: inMemoryWitnessJournal(),
     });
 
     expect(code).toBe(EXIT_OK);

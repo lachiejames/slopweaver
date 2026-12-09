@@ -106,9 +106,10 @@ export function scheduledPostChannelRefusal({
       "A scheduled post goes to the owner's bot DM and the owner shares it into a channel when " +
       "wanted. A person's direct ask of the bot is the exception, and a direct ask carries no slot key.",
     `Point the row at ${promptChannel}, or ask the owner on the Queue (\`handover register\`, never in the owner's DM) and, ` +
-      "once the owner has said this channel, record it on the row's `channelApprovals` — { channel, runSlug, atIso } " +
-      "for the owner's Queue answer, or { channel, dmChannel, ts, atIso } for a message the owner sent — which a reader can " +
-      "go and read.",
+      "once the owner has said this channel, record it on the row's `channelApprovals` with " +
+      `\`slopweaver automation edit <recipeId> --approve-channel ${channel}\` and the anchor of their word — ` +
+      "`--run-slug <the row they answered>` for the owner's Queue answer, or `--dm-channel <their bot DM> --ts " +
+      "<the message ts>` for a message the owner sent — which a reader can go and read.",
     "There is deliberately NO escape hatch here, and that is not an omission: an override would be a " +
       "documented way to do the thing this refusal exists to prevent.",
   ];

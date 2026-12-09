@@ -1,48 +1,36 @@
 /**
- * Writing a standing row into the definition store — the effectful half of `./declaredStandingRows.ts`. It is
- * handed the declared rows and never reads the team registry itself.
+ * Writing a standing row into the definitions register (`./definitionPort.ts`) — the effectful half of
+ * `./declaredStandingRows.ts`. It is handed the declared rows and never reads the team registry itself.
  *
  * ## Two actions: create what is nowhere, bring forward the build's own untouched write
  *
- * There is no general update path, no retire path and no ownership file here, and their absence is the
+ * There is no general update path, no retire path and no ownership record here, and their absence is the
  * design rather than a stage it has not reached. `live/resync/registrationStore.ts` needs all three because
  * its roster is open and it rewrites rows; each of those paths had to be taught, by a separate Codex pass,
- * not to overwrite somebody's file. This registrar creates into an EMPTY path, and rewrites an occupied one
- * only when the bytes standing there parse to EXACTLY a definition an earlier build declared
- * (`StandingRow.supersedes`) — the one occupant provably its own. A declaration that changes cadence would
- * otherwise never reach an install that already holds the old row: `worktree-prune` read `0 4 * * *` on the
- * install its hourly declaration was written for.
+ * not to overwrite somebody's row. This registrar CREATES a row nobody holds (insert-if-absent, so a row landing
+ * since the read is refused rather than overwritten), and rewrites an occupied one only when the document standing
+ * there is EXACTLY a definition an earlier build declared (`StandingRow.supersedes`) — the one occupant provably
+ * its own. A declaration that changes cadence would otherwise never reach an install that already holds the old row:
+ * `worktree-prune` read `0 4 * * *` on the install its hourly declaration was written for.
  *
- * The comparison is made against the file as read at the moment of writing, never the planner's parse, so an
- * edit landing between `automation due` and this write is seen and left alone. An edit landing between that read
- * and the atomic rename is the residue, the same window the create path has between its ENOENT and its write.
- *
- * ## The occupant is read at the moment of writing, by name
- *
- * The planner's view of the directory can be wrong in ways a `readdir` never shows: a directory that can be
- * written and searched but not LISTED reads as empty, and a file whose embedded recipeId does not match its
- * own filename is indexed under the wrong id. Both were found live in the resync registrar, both times with
- * a create overwriting the operator's file. So the write opens the one path it is about to touch, by its
- * known name, and proceeds only on a definite ENOENT — any other read failure means SOMETHING may be there.
+ * The comparison is made against the row as read at the moment of writing, never the planner's parse, and the
+ * rewrite is ONE compare-and-set on the revision that read returned, so an edit landing between `automation due`
+ * and this write — or between this read and its write — is seen and left alone, never retried over.
  *
  * ## A row this build's own reader refuses is never written
  *
  * Both writes first parse the declared row with `./definition.ts`'s `parseRecipeDefinition`, the reader every
  * verb uses, and refuse one it rejects: a kind this build does not register, an effect past its kind, a
- * malformed shape. Writing it would make the store unreadable WHOLE to every reader, this build's included.
+ * malformed shape. Writing it would make the store unreadable to every reader, this build's included.
  * What this cannot stop is an OLDER build reading a row a newer one wrote, correctly: that is the stale-seat
  * class `src/cli/staleSeat.ts` documents, and the reader's own `UNKNOWN_KIND` message names it.
  */
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
-import { errorMessage } from "../../lib/errorMessage.js";
-import { isRecord } from "../../lib/parsers.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
-import { writeFileAtomic } from "../../lib/writeAtomic.js";
 import { parseRecipeDefinition } from "./definition.js";
-import { type RecipeError, RecipeErrors } from "./errors.js";
+import type { RecipeDefinitionPort } from "./definitionPort.js";
+import type { RecipeError } from "./errors.js";
+import { definitionRowLabel } from "./failureHoldStore.js";
 import type { StandingRow } from "./standingRow.js";
 import { holdsEarlierShape, splitStoreOverlay } from "./standingRowSupersession.js";
 
@@ -52,13 +40,13 @@ import { holdsEarlierShape, splitStoreOverlay } from "./standingRowSupersession.
  * @internal — a field type on {@link StandingRowWriteReport}; nothing outside this file names it.
  */
 export type StandingRowOutcome =
-  /** The path was empty and the row was written there. */
+  /** The register held no such row and it was created. */
   | { readonly kind: "created"; readonly recipeId: string; readonly path: string }
-  /** The path held an earlier build's untouched row, and this build's declaration replaced it. */
+  /** The register held an earlier build's untouched row, and this build's declaration replaced it. */
   | { readonly kind: "brought-forward"; readonly recipeId: string; readonly path: string }
   /** The row was already in the store — nothing to do, and nothing to report as a defect. */
   | { readonly kind: "present"; readonly recipeId: string }
-  /** Something stands at the path that this verb will not write over, and what it is. */
+  /** Something stands in the row that this verb will not write over, and what it is. */
   | { readonly kind: "refused"; readonly recipeId: string; readonly reason: string };
 
 /** What one whole pass did. */
@@ -68,70 +56,32 @@ export interface StandingRowWriteReport {
   readonly dryRun: boolean;
 }
 
-/** The file one row's definition belongs in. */
-function definitionPath({
-  definitionsDir,
-  recipeId,
-}: {
-  readonly definitionsDir: string;
-  readonly recipeId: string;
-}): string {
-  return join(definitionsDir, `${recipeId}.json`);
-}
-
-/** What physically stands at one path: definitely nothing, something unreadable, or bytes. */
-type Occupant = { readonly kind: "absent" } | { readonly kind: "occupied"; readonly detail: string };
-
 /**
- * What is at one path, erring towards "something is".
- *
- * Only a definite `ENOENT` answers absent. A permission error, an I/O error or a directory in the way each
- * means a write would be over something, and reading any of them as "nothing is there" is precisely the move
- * that let a create clobber an operator's file three separate times in the resync registrar.
- *
- * @param path the file this pass would write
- * @returns whether the path is definitely empty, or what stopped it being read
- */
-function occupantAt({ path }: { readonly path: string }): Occupant {
-  try {
-    readFileSync(path, "utf8");
-  } catch (cause) {
-    if (isRecord(cause) && cause["code"] === "ENOENT") {
-      return { kind: "absent" };
-    }
-    return { detail: `it could not be read — ${errorMessage({ error: cause })}`, kind: "occupied" };
-  }
-  return { detail: "a file already stands there", kind: "occupied" };
-}
-
-/**
- * The bytes one declared row is written as, or its refusal when THIS build's own reader would reject them.
+ * The document one declared row is written as, or its refusal when THIS build's own reader would reject it.
  *
  * A row is written into the one store every seat on the machine reads, so a definition this build cannot parse
- * would be written by the verb whose whole job is to make the set readable — and every reader, this build's
- * included, would then refuse the set whole (`automation run-due` exits 1, `supervisor tick close` cannot judge
- * its stopped recipes). Checked before the path is touched, dry run included, so the report says it first. The
- * serialised BYTES are what is parsed, and those same bytes are what a write puts down, so the check and the
- * file cannot differ (an object's `toJSON` could otherwise write what the parse never saw).
+ * would be written by the verb whose whole job is to make the set readable. Checked before the register is touched,
+ * dry run included, so the report says it first. The JSON round trip is what is parsed and what is written, so the
+ * check and the row cannot differ (an object's `toJSON` could otherwise write what the parse never saw).
  *
  * @param row the declared row
- * @param failureHold a failure hold the store placed on the row being replaced, carried onto the new bytes
- * @returns the bytes to write, or the refused outcome naming the parse failure
+ * @param failureHold a failure hold the store placed on the row being replaced, carried onto the new document
+ * @returns the document to write, or the refused outcome naming the parse failure
  */
-function admittedContents({
+function admittedDocument({
   row,
   failureHold,
 }: {
   readonly row: StandingRow;
   readonly failureHold: unknown;
-}): Result<string, StandingRowOutcome> {
+}): Result<unknown, StandingRowOutcome> {
   const recipeId = row.definition.recipeId;
   const label = `standing row ${recipeId}`;
   const value = failureHold === undefined ? row.definition : { ...row.definition, hold: failureHold };
-  const contents = `${safeJsonStringify({ label, value })}\n`;
-  const parsed = parseRecipeDefinition({ value: safeJsonParse({ label, text: contents }) });
+  const document: unknown = safeJsonParse({ label, text: safeJsonStringify({ label, value }) });
+  const parsed = parseRecipeDefinition({ value: document });
   if (parsed.isOk()) {
-    return ok(contents);
+    return ok(document);
   }
   return err({
     kind: "refused",
@@ -146,38 +96,31 @@ function admittedContents({
  *
  * @param rows the rows this build requires
  * @param absentIds the recipe ids a read of the store found nowhere — the only ids this pass may create
- * @param supersededIds the recipe ids a read of the store found in a superseded shape in their one canonical
- *   file — the only ids this pass may rewrite, and only after its own re-read still finds that shape
- * @param ambiguousIds the recipe ids with a superseded shape in some file while the id stands in more than one,
- *   or under another name — refused, never written
- * @param definitionsDir the definition store, from `stateHome.ts`'s `live.recipe.definitionsDir`
+ * @param supersededIds the recipe ids a read of the store found in a superseded shape — the only ids this pass may
+ *   rewrite, and only after its own re-read still finds that shape
+ * @param ambiguousIds the recipe ids with a superseded shape the read could not place cleanly — refused, never written
+ * @param definitions the definitions register's port
+ * @param home the state home whose store is written
  * @param dryRun report what would be written and write nothing
  * @returns one outcome per declared row, or the one reason the pass could not run at all
  */
-export function writeStandingRows({
+export async function writeStandingRows({
   rows,
   absentIds,
   supersededIds,
-  ambiguousIds = [],
-  definitionsDir,
+  ambiguousIds,
+  definitions,
+  home,
   dryRun,
 }: {
   readonly rows: readonly StandingRow[];
   readonly absentIds: readonly string[];
   readonly supersededIds: readonly string[];
-  readonly ambiguousIds?: readonly string[];
-  readonly definitionsDir: string;
+  readonly ambiguousIds: readonly string[];
+  readonly definitions: RecipeDefinitionPort;
+  readonly home: string;
   readonly dryRun: boolean;
-}): Result<StandingRowWriteReport, RecipeError> {
-  if (!dryRun) {
-    try {
-      mkdirSync(definitionsDir, { recursive: true });
-    } catch (cause) {
-      return err(
-        RecipeErrors.definitionStoreUnopenable({ cause, definitionsDir, detail: errorMessage({ error: cause }) }),
-      );
-    }
-  }
+}): Promise<Result<StandingRowWriteReport, RecipeError>> {
   const outcomes: StandingRowOutcome[] = [];
   for (const row of rows) {
     const recipeId = row.definition.recipeId;
@@ -185,146 +128,142 @@ export function writeStandingRows({
       outcomes.push({
         kind: "refused",
         reason:
-          "an earlier build's row stands in a file beside another copy of this id, or under another file's " +
-          `name — left as it is; remove every copy but \`${recipeId}.json\``,
+          "an earlier build's row stands beside another copy of this id, or under another row's name — " +
+          `left as it is; remove every copy but \`${recipeId}\``,
         recipeId,
       });
       continue;
     }
     if (supersededIds.includes(recipeId)) {
-      outcomes.push(bringForward({ definitionsDir, dryRun, row }));
+      const brought = await bringForward({ definitions, dryRun, home, row });
+      if (brought.isErr()) {
+        return err(brought.error);
+      }
+      outcomes.push(brought.value);
       continue;
     }
     if (!absentIds.includes(recipeId)) {
       outcomes.push({ kind: "present", recipeId });
       continue;
     }
-    outcomes.push(writeOne({ definitionsDir, dryRun, row }));
+    const created = await writeOne({ definitions, dryRun, home, row });
+    if (created.isErr()) {
+      return err(created.error);
+    }
+    outcomes.push(created.value);
   }
   return ok({ dryRun, outcomes });
 }
 
 /**
- * Write one absent row, after checking its own path is really empty.
+ * Create one absent row, after checking the register really holds none.
  *
  * @param row the declared row
- * @param definitionsDir the definition store
+ * @param definitions the definitions register's port
+ * @param home the state home
  * @param dryRun report what would be written and write nothing
- * @returns what happened to that row
+ * @returns what happened to that row, or the store's refusal
  */
-function writeOne({
+async function writeOne({
   row,
-  definitionsDir,
+  definitions,
+  home,
   dryRun,
 }: {
   readonly row: StandingRow;
-  readonly definitionsDir: string;
+  readonly definitions: RecipeDefinitionPort;
+  readonly home: string;
   readonly dryRun: boolean;
-}): StandingRowOutcome {
+}): Promise<Result<StandingRowOutcome, RecipeError>> {
   const recipeId = row.definition.recipeId;
-  const admitted = admittedContents({ failureHold: undefined, row });
+  const path = definitionRowLabel({ recipeId });
+  const admitted = admittedDocument({ failureHold: undefined, row });
   if (admitted.isErr()) {
-    return admitted.error;
+    return ok(admitted.error);
   }
-  const path = definitionPath({ definitionsDir, recipeId });
-  const occupant = occupantAt({ path });
-  if (occupant.kind === "occupied") {
-    return {
+  const occupant = await definitions.get({ home, recipeId });
+  if (occupant.isErr()) {
+    return err(occupant.error);
+  }
+  if (occupant.value !== undefined) {
+    return ok({
       kind: "refused",
       reason:
-        `the read of the store found no row \`${recipeId}\` and ${occupant.detail} at ${path} — ` +
-        "left as it is, because a path this verb cannot prove empty is somebody's work",
+        `the read of the store found no row \`${recipeId}\` and one stands at ${path} now — ` +
+        "left as it is, because a row this verb did not see is somebody's work",
       recipeId,
-    };
+    });
   }
   if (dryRun) {
-    return { kind: "created", path, recipeId };
+    return ok({ kind: "created", path, recipeId });
   }
-  try {
-    writeFileAtomic({
-      contents: admitted.value,
-      path,
-    });
-  } catch (cause) {
-    return { kind: "refused", reason: `the write failed — ${errorMessage({ error: cause })}`, recipeId };
+  const created = await definitions.create({ document: admitted.value, home, recipeId });
+  if (created.isErr()) {
+    return created.error.code === "RECIPE_DEFINITION_ALREADY_EXISTS"
+      ? ok({ kind: "refused", reason: `a row landed at ${path} under this write — left as it is`, recipeId })
+      : err(created.error);
   }
-  return { kind: "created", path, recipeId };
-}
-
-/**
- * The file at one path, read NOW, when it is exactly one of a row's superseded definitions apart from a failure hold
- * the store placed — with that hold, so the brought-forward row stays held until its finding settles.
- *
- * @param path the file this pass would rewrite
- * @param row the declared row, carrying the earlier shapes that are provably a build's own write
- * @returns the failure hold to carry (`undefined` when none), or `null` when the bytes there are not an earlier
- *   shape; any read or parse failure is `null`
- */
-function supersededOccupant({
-  path,
-  row,
-}: {
-  readonly path: string;
-  readonly row: StandingRow;
-}): { readonly failureHold: unknown } | null {
-  const { supersedes = [] } = row;
-  let stored: unknown;
-  try {
-    stored = safeJsonParse({ label: `standing row ${row.definition.recipeId}`, text: readFileSync(path, "utf8") });
-  } catch {
-    return null;
-  }
-  if (!holdsEarlierShape({ stored, supersedes })) {
-    return null;
-  }
-  return { failureHold: splitStoreOverlay({ stored }).failureHold };
+  return ok({ kind: "created", path, recipeId });
 }
 
 /**
  * Replace one row an earlier build wrote with this build's declaration, after re-reading it.
  *
  * @param row the declared row
- * @param definitionsDir the definition store
+ * @param definitions the definitions register's port
+ * @param home the state home
  * @param dryRun report what would be written and write nothing
- * @returns what happened to that row
+ * @returns what happened to that row, or the store's refusal
  */
-function bringForward({
+async function bringForward({
   row,
-  definitionsDir,
+  definitions,
+  home,
   dryRun,
 }: {
   readonly row: StandingRow;
-  readonly definitionsDir: string;
+  readonly definitions: RecipeDefinitionPort;
+  readonly home: string;
   readonly dryRun: boolean;
-}): StandingRowOutcome {
+}): Promise<Result<StandingRowOutcome, RecipeError>> {
   const recipeId = row.definition.recipeId;
-  const path = definitionPath({ definitionsDir, recipeId });
-  const occupant = supersededOccupant({ path, row });
-  if (occupant === null) {
-    return {
+  const path = definitionRowLabel({ recipeId });
+  const occupant = await definitions.get({ home, recipeId });
+  if (occupant.isErr()) {
+    return err(occupant.error);
+  }
+  const { supersedes = [] } = row;
+  if (occupant.value === undefined || !holdsEarlierShape({ stored: occupant.value.document, supersedes })) {
+    return ok({
       kind: "refused",
       reason:
         `the read of the store found an earlier build's \`${recipeId}\` and ${path} no longer holds exactly that — ` +
         "left as it is, because a row edited since is somebody's work",
       recipeId,
-    };
+    });
   }
-  const admitted = admittedContents({ failureHold: occupant.failureHold, row });
+  const admitted = admittedDocument({
+    failureHold: splitStoreOverlay({ stored: occupant.value.document }).failureHold,
+    row,
+  });
   if (admitted.isErr()) {
-    return admitted.error;
+    return ok(admitted.error);
   }
   if (dryRun) {
-    return { kind: "brought-forward", path, recipeId };
+    return ok({ kind: "brought-forward", path, recipeId });
   }
-  try {
-    writeFileAtomic({
-      contents: admitted.value,
-      path,
-    });
-  } catch (cause) {
-    return { kind: "refused", reason: `the write failed — ${errorMessage({ error: cause })}`, recipeId };
+  const replaced = await definitions.replace({
+    document: admitted.value,
+    expectedRevision: occupant.value.revision,
+    home,
+    recipeId,
+  });
+  if (replaced.isErr()) {
+    return replaced.error.code === "RECIPE_DEFINITION_REVISION_CONFLICT"
+      ? ok({ kind: "refused", reason: `${path} moved under this write — left as it is`, recipeId })
+      : err(replaced.error);
   }
-  return { kind: "brought-forward", path, recipeId };
+  return ok({ kind: "brought-forward", path, recipeId });
 }
 
 /**

@@ -152,6 +152,15 @@ const batchSchemaV1 = z
 export type PropagationBatch = z.output<typeof batchSchema>;
 
 /**
+ * A batch as the store holds it: the batch, and when it retired — `null` while it is the open pass. The field sits at
+ * the top level because the store's one-open-batch index reads it there.
+ */
+export type StoredPropagationBatch = PropagationBatch & { readonly retiredAtIso: string | null };
+
+/** The field a retired file that was not a JSON object imports under; every propagation decoder rejects it. */
+export const UNPARSEABLE_IMPORT_FIELD = "unparseableImport";
+
+/**
  * Validate one propagation record read off disk.
  *
  * @param value the parsed JSON

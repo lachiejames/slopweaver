@@ -1,14 +1,14 @@
 /**
- * `slopweaver machine watch` — the between-tick watcher's shell, over injected seams and a real throwaway
- * register. The seat is a plain fake function that records what it was asked to open, so the whole verb runs
- * without a cmux workspace.
+ * `slopweaver machine watch` — the between-tick watcher's shell, over injected seams and the in-memory dispatch
+ * register (the real port and import, the database alone swapped). The seat is a plain fake function that records
+ * what it was asked to open, so the whole verb runs without a cmux workspace.
  *
  * Three properties are what this file exists to hold down, and each is a doctrine rule rather than a
  * preference: every anomalous sample WRITES a row whether or not it seats one; `--for-seconds` is clamped
  * HARD, because a watch that could outlive the tick that started it would be a resident daemon (rule 2); and
  * a dispatch exits 1 as a FINDING, so a caller cannot mistake a clear machine for a failed read.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,14 +23,15 @@ import {
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import type { Logger } from "../../../../../lib/logger.js";
 import { unwrap } from "../../../../../lib/result.js";
+import type { DiskLimitSettingRead } from "../../../../../live/machine/diskLimits.js";
+import { MachineDispatchStoreErrors } from "../../../../../live/machine/dispatchErrors.js";
 import type { DispatchRow, DispatchSeat } from "../../../../../live/machine/dispatchRow.js";
-import {
-  appendDispatchRow,
-  dispatchRegisterPath,
-  liveDispatchSignatures,
-  readDispatchRows,
-} from "../../../../../live/machine/dispatchStore.js";
+import { liveDispatchSignatures, readDispatchRows } from "../../../../../live/machine/dispatchStore.js";
 import type { MachineCapacityDeps } from "../../../../../live/machine/read.js";
+import { memoryDiskLimitPort, unavailableDiskLimitPort } from "../../../../diskLimitsFake.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../../ledgerFake.js";
+import { type InMemoryMachineDispatches, inMemoryMachineDispatches } from "../../../../machineDispatchFake.js";
+import { FIXTURE_OUTAGE_REASON } from "../../../../singletonRegisterFixture.js";
 
 /** This device's own core count, which sizes the load hold at `floor(1.5 x 15)` = 22. */
 const CPU_COUNT = 15;
@@ -79,31 +80,47 @@ function fakeCapacityDeps({ topText }: { topText: string }): MachineCapacityDeps
   };
 }
 
-/** What a run recorded: the seats it asked for, and the instants its clock reported. */
+/** What a run recorded: the seats it asked for, the instants its clock slept, and each setting it was handed. */
 interface WatchCapture {
   readonly deps: MachineWatchDeps;
   readonly seated: DispatchRow[];
   readonly sleeps: number[];
+  readonly settings: DiskLimitSettingRead[];
 }
 
-/** Build the injected seams over a fake machine and a fake clock. */
+let home = "";
+let dispatches: InMemoryMachineDispatches;
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "machine-watch-"));
+  dispatches = inMemoryMachineDispatches();
+});
+
+afterEach(() => {
+  rmSync(home, { force: true, recursive: true });
+});
+
+/** Build the injected seams over a fake machine, a fake clock and the shared in-memory register. */
 function capture({
   topText,
   seat = () => ({ kind: "seated", slug: "machine-load-bfs-aaaaaaaa", workspace: "machine-load-bfs-aaaaaaaa" }),
   liveSignatures = () => new Set<string>(),
   idPrefix = "row",
+  limits = memoryDiskLimitPort(),
 }: {
   topText: string;
   seat?: (args: {
     row: DispatchRow;
-    recordRegistered: (args: { slug: string }) => void;
+    recordRegistered: (args: { slug: string }) => Promise<void>;
   }) => DispatchSeat | Promise<DispatchSeat>;
-  liveSignatures?: () => ReadonlySet<string>;
+  liveSignatures?: MachineWatchDeps["liveSignatures"];
   /** Distinguishes two runs in one case, since the register folds by id and this clock never moves. */
   idPrefix?: string;
+  limits?: MachineWatchDeps["limits"];
 }): WatchCapture {
   const seated: DispatchRow[] = [];
   const sleeps: number[] = [];
+  const settings: DiskLimitSettingRead[] = [];
   let nowMs = Date.parse("2026-09-19T09:00:00.000Z");
   let minted = 0;
   return {
@@ -116,7 +133,12 @@ function capture({
           return Promise.resolve();
         },
       },
-      depsFor: () => fakeCapacityDeps({ topText }),
+      depsFor: ({ setting }) => {
+        settings.push(setting);
+        return fakeCapacityDeps({ topText });
+      },
+      dispatches: dispatches.port,
+      limits,
       liveSignatures,
       newId: () => {
         minted += 1;
@@ -129,19 +151,10 @@ function capture({
       },
     },
     seated,
+    settings,
     sleeps,
   };
 }
-
-let home = "";
-
-beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "machine-watch-"));
-});
-
-afterEach(() => {
-  rmSync(home, { force: true, recursive: true });
-});
 
 /** `slopweaver machine watch <tail>` — the tail starts at argv index 4. */
 async function run({
@@ -154,6 +167,11 @@ async function run({
   deps: MachineWatchDeps;
 }): Promise<number> {
   return runMachineWatchWithDeps({ argv: ["node", "slopweaver", "machine", "watch", ...tail], deps, log });
+}
+
+/** Every row the register folds to. */
+async function rows(): Promise<readonly DispatchRow[]> {
+  return unwrap(await readDispatchRows({ dispatches: dispatches.port, home }));
 }
 
 describe("runMachineWatchWithDeps", () => {
@@ -180,7 +198,7 @@ describe("runMachineWatchWithDeps", () => {
 
     expect(await run({ deps: watch.deps, log, tail: ["--home", home] })).toBe(EXIT_OK);
     expect(out[0]!).toContain("machine watch: clear —");
-    expect(unwrap(readDispatchRows({ home }))).toStrictEqual([]);
+    expect(await rows()).toStrictEqual([]);
     expect(watch.seated).toStrictEqual([]);
   });
 
@@ -190,20 +208,43 @@ describe("runMachineWatchWithDeps", () => {
 
     expect(await run({ deps: watch.deps, log, tail: ["--home", home] })).toBe(EXIT_ERROR);
 
-    const rows = unwrap(readDispatchRows({ home }));
+    const listed = await rows();
 
-    expect(rows.length).toBe(1);
-    expect(rows[0]!.id).toBe("row-00000001");
-    expect(rows[0]!.triggers).toStrictEqual(["hold"]);
-    expect(rows[0]!.load1).toBe(45.9);
-    expect(rows[0]!.seated).toStrictEqual({
+    expect(listed.length).toBe(1);
+    expect(listed[0]!.id).toBe("row-00000001");
+    expect(listed[0]!.triggers).toStrictEqual(["hold"]);
+    expect(listed[0]!.load1).toBe(45.9);
+    expect(listed[0]!.seated).toStrictEqual({
       kind: "seated",
       slug: "machine-load-bfs-aaaaaaaa",
       workspace: "machine-load-bfs-aaaaaaaa",
     });
     expect(watch.seated.length).toBe(1);
     expect(out[0]!).toContain("machine watch: DISPATCH");
-    expect(out[1]!).toContain("register: ");
+    expect(out[1]!).toBe("  register: store:machine-dispatches");
+  });
+
+  it("hands each sample the owner's setting read from the store, and an outage as unreadable", async () => {
+    const watch = capture({ limits: unavailableDiskLimitPort(), topText: CLEAR_TOP_TEXT });
+
+    await run({ deps: watch.deps, log: captureLogger().log, tail: ["--home", home] });
+
+    expect(watch.settings).toStrictEqual([
+      { kind: "unreadable", message: `the disk limits setting's store could not be opened: ${FIXTURE_OUTAGE_REASON}` },
+    ]);
+  });
+
+  it("says a register the store will not read, and still writes the row and seats — the safe way to be wrong", async () => {
+    const { errs, log } = captureLogger();
+    const watch = capture({ topText: HOLDING_TOP_TEXT });
+    dispatches.ledger.failNext({ code: "storeUnavailable" });
+
+    expect(await run({ deps: watch.deps, log, tail: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(errs).toStrictEqual([
+      `machine watch: ${MachineDispatchStoreErrors.storeUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON }).message}`,
+    ]);
+    expect(watch.seated.length).toBe(1);
+    expect((await rows()).map((entry) => entry.id)).toStrictEqual(["row-00000001"]);
   });
 
   it("records the reason a spawn failed on the row, rather than dropping the dispatch", async () => {
@@ -214,7 +255,7 @@ describe("runMachineWatchWithDeps", () => {
     });
 
     expect(await run({ deps: watch.deps, log, tail: ["--home", home] })).toBe(EXIT_ERROR);
-    expect(unwrap(readDispatchRows({ home }))[0]!.seated).toStrictEqual({
+    expect((await rows())[0]!.seated).toStrictEqual({
       kind: "none",
       why: "board row registered, but cmux spawn failed: no server",
     });
@@ -224,9 +265,9 @@ describe("runMachineWatchWithDeps", () => {
     // A live shape: the board row is registered, then `timeout 90` kills the process inside
     // `cmux spawn`. A seat that records and then never resolves is that process, frozen at the kill.
     const killed = capture({
-      seat: ({ recordRegistered }) => {
-        recordRegistered({ slug: "machine-load-hold-on-cpu-row-0000" });
-        return Promise.reject(new Error("killed by timeout mid-spawn"));
+      seat: async ({ recordRegistered }) => {
+        await recordRegistered({ slug: "machine-load-hold-on-cpu-row-0000" });
+        throw new Error("killed by timeout mid-spawn");
       },
       topText: HOLDING_TOP_TEXT,
     });
@@ -234,9 +275,8 @@ describe("runMachineWatchWithDeps", () => {
     await expect(run({ deps: killed.deps, log: captureLogger().log, tail: ["--home", home] })).rejects.toThrow(
       "killed by timeout mid-spawn",
     );
-    const orphan = unwrap(readDispatchRows({ home }));
 
-    expect(orphan.map((row) => [row.id, row.seated])).toStrictEqual([
+    expect((await rows()).map((row) => [row.id, row.seated])).toStrictEqual([
       [
         "row-00000001",
         { kind: "registered", sinceIso: "2026-09-19T09:00:00.000Z", slug: "machine-load-hold-on-cpu-row-0000" },
@@ -245,11 +285,8 @@ describe("runMachineWatchWithDeps", () => {
 
     const next = capture({
       idPrefix: "later",
-      liveSignatures: () =>
-        liveDispatchSignatures({
-          nowMs: Date.parse("2026-09-19T09:00:00.000Z"),
-          rows: unwrap(readDispatchRows({ home })),
-        }),
+      liveSignatures: ({ rows: listed }) =>
+        liveDispatchSignatures({ nowMs: Date.parse("2026-09-19T09:00:00.000Z"), rows: listed }),
       topText: HOLDING_TOP_TEXT,
     });
 
@@ -259,15 +296,15 @@ describe("runMachineWatchWithDeps", () => {
 
   it("replaces the registered line with the seat the spawn reported", async () => {
     const watch = capture({
-      seat: ({ recordRegistered }) => {
-        recordRegistered({ slug: "machine-load-bfs-aaaaaaaa" });
+      seat: async ({ recordRegistered }) => {
+        await recordRegistered({ slug: "machine-load-bfs-aaaaaaaa" });
         return { kind: "seated", slug: "machine-load-bfs-aaaaaaaa", workspace: "machine-load-bfs-aaaaaaaa" };
       },
       topText: HOLDING_TOP_TEXT,
     });
 
     expect(await run({ deps: watch.deps, log: captureLogger().log, tail: ["--home", home] })).toBe(EXIT_ERROR);
-    expect(unwrap(readDispatchRows({ home })).map((row) => row.seated)).toStrictEqual([
+    expect((await rows()).map((row) => row.seated)).toStrictEqual([
       { kind: "seated", slug: "machine-load-bfs-aaaaaaaa", workspace: "machine-load-bfs-aaaaaaaa" },
     ]);
   });
@@ -275,27 +312,24 @@ describe("runMachineWatchWithDeps", () => {
   it("re-states a settlement that landed mid-spawn after its final line, so a reader without the registered arm keeps it", async () => {
     const settlement = { atIso: "2026-09-19T09:01:00.000Z", witness: "settled while the spawn was booting" };
     const watch = capture({
-      seat: ({ recordRegistered, row }) => {
-        recordRegistered({ slug: "machine-load-bfs-aaaaaaaa" });
+      seat: async ({ recordRegistered, row }) => {
+        await recordRegistered({ slug: "machine-load-bfs-aaaaaaaa" });
         // Another session settles the row while this one is still inside `cmux spawn`.
-        appendDispatchRow({ home, row: { ...row, settled: settlement } });
+        unwrap(await dispatches.port.append({ home, row: { ...row, settled: settlement } }));
         return { kind: "seated", slug: "machine-load-bfs-aaaaaaaa", workspace: "machine-load-bfs-aaaaaaaa" };
       },
       topText: HOLDING_TOP_TEXT,
     });
 
     await run({ deps: watch.deps, log: captureLogger().log, tail: ["--home", home] });
-    const lines = readFileSync(dispatchRegisterPath({ home }), "utf8").trim().split("\n");
+    const lines = dispatches.ledger.store.lines.map(
+      (stored) => JSON.parse(stored.line.toString("utf8")) as { settled?: unknown; seated: unknown },
+    );
 
     // registered, the other session's settle, the final seat — then the same seat re-stating the settlement,
     // because a reader without the registered arm drops the first two lines and would read the third as open.
-    expect(lines.map((line) => (JSON.parse(line) as { settled?: unknown }).settled)).toStrictEqual([
-      undefined,
-      settlement,
-      undefined,
-      settlement,
-    ]);
-    expect((JSON.parse(lines[3]!) as { seated: unknown }).seated).toStrictEqual({
+    expect(lines.map((line) => line.settled)).toStrictEqual([undefined, settlement, undefined, settlement]);
+    expect(lines[3]!.seated).toStrictEqual({
       kind: "seated",
       slug: "machine-load-bfs-aaaaaaaa",
       workspace: "machine-load-bfs-aaaaaaaa",
@@ -305,7 +339,7 @@ describe("runMachineWatchWithDeps", () => {
   it("still WRITES a row when a live investigation holds the signature, and opens no second seat", async () => {
     const first = capture({ topText: HOLDING_TOP_TEXT });
     await run({ deps: first.deps, log: captureLogger().log, tail: ["--home", home] });
-    const signature = unwrap(readDispatchRows({ home }))[0]!.signature;
+    const signature = (await rows())[0]!.signature;
     const second = capture({
       idPrefix: "later",
       liveSignatures: () => new Set([signature]),
@@ -313,11 +347,11 @@ describe("runMachineWatchWithDeps", () => {
     });
 
     expect(await run({ deps: second.deps, log: captureLogger().log, tail: ["--home", home] })).toBe(EXIT_ERROR);
-    const rows = unwrap(readDispatchRows({ home }));
+    const listed = await rows();
 
-    expect(rows.length).toBe(2);
+    expect(listed.length).toBe(2);
     expect(second.seated).toStrictEqual([]);
-    expect(rows.find((entry) => entry.id === "later-00000001")!.seated).toStrictEqual({
+    expect(listed.find((entry) => entry.id === "later-00000001")!.seated).toStrictEqual({
       kind: "none",
       why: `an investigation is already live on ${signature}`,
     });
@@ -335,11 +369,11 @@ describe("runMachineWatchWithDeps", () => {
       subject: { kill: undefined, label: "hold on cpu", sessionId: undefined, tree: [], why: "load 45.9" },
       triggers: ["hold"],
     };
-    appendDispatchRow({ home, row: earlier });
+    unwrap(await dispatches.port.append({ home, row: earlier }));
 
     expect(await run({ deps: watch.deps, log: captureLogger().log, tail: ["--home", home] })).toBe(EXIT_ERROR);
     expect(watch.seated).toStrictEqual([]);
-    expect(unwrap(readDispatchRows({ home }))[0]!.seated).toMatchObject({
+    expect((await rows())[0]!.seated).toStrictEqual({
       kind: "none",
       why: "backoff: 1 unsettled dispatch(es) on this signature, 300s window, next seat at 2026-09-19T09:03:00.000Z",
     });

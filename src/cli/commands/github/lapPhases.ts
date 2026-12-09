@@ -282,7 +282,7 @@ export async function land({
   reportEarnedLap: boolean;
 }): Promise<number> {
   const { args, deps, home } = session;
-  const standing = deps.standingHold({ args, home });
+  const standing = await deps.standingHold({ args, home });
   if (standing.kind === "held") {
     deps.writeDiagnostic(
       `github lap: not landing — ${args.owner}/${args.repo}'s merge queue is already held by ${standing.holder}, and a hold the lap did not place is never the lap's to release; land once it is released`,
@@ -291,7 +291,7 @@ export async function land({
   }
   if (standing.kind === "unreadable") {
     deps.writeDiagnostic(
-      `github lap: not landing — the merge hold at ${standing.path} could not be read (${standing.why}), so a hold already standing there cannot be ruled out; repair or remove that file, then land`,
+      `github lap: not landing — the merge hold register (${standing.path}) could not be read (${standing.why}), so a hold already standing there cannot be ruled out; land once it reads`,
     );
     return EXIT_ERROR;
   }

@@ -13,6 +13,7 @@ import type { GmailComposeDeps } from "../../../../../../cli/commands/gmail/comp
 import { err, ok } from "../../../../../../lib/result.js";
 import { GmailErrors } from "../../../../../../live/gmail/errors.js";
 import type { GmailDraftPlan, GmailSendPlan } from "../../../../../../live/gmail/outbox.js";
+import { memoryBoardDraftPort } from "../../../../../boardDraftFixture.js";
 import { memoryDoorLedger } from "../../../../../doorLedgerFixture.js";
 
 export const DIGEST = "3f9a2c7e1b4d5006";
@@ -110,6 +111,7 @@ export function depsFor({
             threadId: "t-1",
           });
     },
+    boardDrafts: memoryBoardDraftPort({ now: () => new Date("2026-12-09T01:00:00.000Z") }).port,
     doorLedger: memoryDoorLedger().port,
     home: () => home,
     pidAlive: () => true,

@@ -5,9 +5,9 @@
  * into a `mkdtempSync` home, runs the real verbs against it with an injected clock and sink, and reads back
  * what they produced. No mocks, and nothing touches the ambient `$SLOPWEAVER_HOME`.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -17,15 +17,23 @@ import { parseRecipeDueArgs, type RecipeDueDeps, reportDueAsks } from "../../../
 import { EXIT_DEFERRED } from "../../../../../cli/exitCodes.js";
 import { ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../../../live/automation/definition.js";
+import {
+  type RecipeDefinitionRuns,
+  readRecipeDefinitionRuns,
+} from "../../../../../live/automation/definitionRunStore.js";
 import type { ProcessAlive } from "../../../../../live/automation/holderLiveness.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { beginSlotAttempt, readSlotAttempt } from "../../../../../live/automation/slotLedger.js";
 import { placedStandingRows, type StandingRow } from "../../../../../live/automation/standingRow.js";
 import { GENERIC_STANDING_ROWS } from "../../../../../live/automation/standingRows.js";
 import { writeTeamRepositories } from "../../../../../live/automation/teamRepositoryStore.js";
 import { teamStandingRows } from "../../../../../live/automation/teamStandingRows.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 let home = "";
+/** The ONE in-memory recipe store every verb a test runs shares, fresh for each test. */
+let store: RecipeStorePorts = memoryRecipeStorePorts();
 let lines: string[] = [];
 let diagnostics: string[] = [];
 
@@ -76,6 +84,7 @@ function deps({
     // No home here declares a checkout, so no `origin` is ever asked.
     originOf: () => undefined,
     processAlive,
+    recipe: store,
     tickResyncIds: [],
     register: ({ argv }) => {
       registered.push(argv);
@@ -140,11 +149,13 @@ function due(): readonly string[] {
 }
 
 /** Register one synthetic team repository in the throwaway home. */
-function registerAcme(): void {
+async function registerAcme(): Promise<void> {
   unwrap(
-    writeTeamRepositories({
+    await writeTeamRepositories({
+      expectedRevision: undefined,
       home,
       repositories: [{ repository: "acme/acme-admin" }],
+      teamRepositories: store.teamRepositories,
     }),
   );
 }
@@ -162,21 +173,32 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "recipe-due-"));
   lines = [];
   diagnostics = [];
+  store = memoryRecipeStorePorts();
 });
+
+/** The home's run stamps, as this test's recipe store holds them. */
+async function storedRuns(): Promise<RecipeDefinitionRuns> {
+  return unwrap(await readRecipeDefinitionRuns({ definitionRuns: store.definitionRuns, home }));
+}
+
+/** The ledger's attempt on one firing, as this test's recipe store holds it, or `null` when it holds none. */
+async function storedAttempt({ recipeId, slotIso }: { recipeId: string; slotIso: string }) {
+  return unwrap(await readSlotAttempt({ home, recipeId, slotAttempts: store.slotAttempts, slotIso }));
+}
 
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
 
 describe("recipe due", () => {
-  it("says nothing is scheduled on a home with no definitions, and still exits 0", () => {
-    const exitCode = reportDueAsks({ deps: deps(), options: { home, json: false } });
+  it("says nothing is scheduled on a home with no definitions, and still exits 0", async () => {
+    const exitCode = await reportDueAsks({ deps: deps(), options: { home, json: false } });
     expect(exitCode).toBe(0);
     expect(due()[0]).toBe("automation due · no definitions — nothing is scheduled on this install");
   });
 
-  it("opens with the rows this build DECLARES and the store no longer holds, and names how to write them back", () => {
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
+  it("opens with the rows this build DECLARES and the store no longer holds, and names how to write them back", async () => {
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
 
     // Selected by recipe id rather than by position: the banners are ordered by id, so a row sorting before
     // these two is not a change in behaviour.
@@ -196,11 +218,11 @@ describe("recipe due", () => {
     );
   });
 
-  it("says nothing about a declared row once the store holds it, and drops it from the tally too", () => {
+  it("says nothing about a declared row once the store holds it, and drops it from the tally too", async () => {
     expect(GENERIC_STANDING_ROWS.length).toBeGreaterThan(0);
     writeDeclared({ rows: PLACED_GENERIC_ROWS });
 
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
 
     expect(lines.filter((line) => line.includes("DECLARED by this build and ABSENT"))).toEqual([]);
     const count = String(GENERIC_STANDING_ROWS.length);
@@ -213,14 +235,14 @@ describe("recipe due", () => {
     ]);
   });
 
-  it("declares a registered team repository's rows too, and names the one the store no longer holds", () => {
-    registerAcme();
+  it("declares a registered team repository's rows too, and names the one the store no longer holds", async () => {
+    await registerAcme();
     const acme = placedAcmeRows();
     writeDeclared({
       rows: [...PLACED_GENERIC_ROWS, ...acme.filter((row) => !row.definition.recipeId.startsWith("bump-drive-"))],
     });
 
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
 
     expect(lines.filter((line) => line.startsWith("!! "))).toEqual([
       `!! bump-drive-acme-admin · DECLARED by this build and ABSENT from the store — ${acme[0]!.why}. Write it ` +
@@ -229,12 +251,12 @@ describe("recipe due", () => {
     expect(lines).not.toContain(NO_TEAM_REPOSITORIES);
   });
 
-  it("reads a registered team repository's rows, all present, as nothing missing — its held batch tallied UNOWNED", () => {
-    registerAcme();
+  it("reads a registered team repository's rows, all present, as nothing missing — its held batch tallied UNOWNED", async () => {
+    await registerAcme();
     const acme = placedAcmeRows();
     writeDeclared({ rows: [...PLACED_GENERIC_ROWS, ...acme] });
 
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
 
     const count = String(GENERIC_STANDING_ROWS.length + acme.length);
     // `error-tracking-batch-acme-admin` is declared HELD, so it is read but never actionable until the owner's word
@@ -248,12 +270,12 @@ describe("recipe due", () => {
     );
   });
 
-  it("says at the top that a malformed team registry left the declaration unknown, compares nothing, and exits 0", () => {
+  it("says at the top that a malformed team registry left the declaration unknown, compares nothing, and exits 0", async () => {
     const registry = stateHomePaths({ home }).live.recipe.teamRepositoriesJson;
-    mkdirSync(stateHomePaths({ home }).live.recipe.root, { recursive: true });
+    mkdirSync(dirname(stateHomePaths({ home }).live.recipe.teamRepositoriesJson), { recursive: true });
     writeFileSync(registry, "{", "utf8");
 
-    const exitCode = reportDueAsks({ deps: deps(), options: { home, json: false } });
+    const exitCode = await reportDueAsks({ deps: deps(), options: { home, json: false } });
 
     expect(exitCode).toBe(0);
     expect(lines[0]).toContain(`!! team repositories · the team repository registry at ${registry} is malformed: `);
@@ -261,7 +283,7 @@ describe("recipe due", () => {
     expect(lines).not.toContain(NO_TEAM_REPOSITORIES);
 
     lines = [];
-    reportDueAsks({ deps: deps(), options: { home, json: true } });
+    await reportDueAsks({ deps: deps(), options: { home, json: true } });
     const report = JSON.parse(lines[0]!) as {
       readonly missing: readonly unknown[];
       readonly superseded: readonly unknown[];
@@ -271,36 +293,35 @@ describe("recipe due", () => {
     expect(Object.keys(report)[0]).toBe("teamRepositories");
   });
 
-  it("reports a never-run row as actionable and runnable in this process", () => {
+  it("reports a never-run row as actionable and runnable in this process", async () => {
     writeDefinition({ recipeId: "atlas-freshness" });
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
     expect(due()[0]).toContain("DUE atlas-freshness");
     expect(due()[0]).toContain("run here, in this process");
     expect(due()[1]).toBe(TALLY_ONE_ACTIONABLE);
   });
 
-  it("writes nothing at all — a tick may call it every time", () => {
+  it("writes nothing at all — a tick may call it every time", async () => {
     writeDefinition({ recipeId: "atlas-freshness" });
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
-    const paths = stateHomePaths({ home }).live.recipe;
-    expect(existsSync(paths.slotAttemptsDir)).toBe(false);
-    expect(existsSync(paths.definitionRunsJson)).toBe(false);
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
+    expect(unwrap(await store.slotAttempts.scan({ home }))).toEqual([]);
+    expect(await storedRuns()).toEqual({});
   });
 
-  it("emits one JSON document under --json", () => {
+  it("emits one JSON document under --json", async () => {
     writeDefinition({ recipeId: "atlas-freshness" });
-    reportDueAsks({ deps: deps(), options: { home, json: true } });
+    await reportDueAsks({ deps: deps(), options: { home, json: true } });
     const report = JSON.parse(lines[0]!) as { readonly rows: readonly { readonly recipeId: string }[] };
     expect(report.rows[0]!.recipeId).toBe("atlas-freshness");
   });
 
-  it("prints the due row and ONE line for the disabled one under --brief, the tally unchanged", () => {
+  it("prints the due row and ONE line for the disabled one under --brief, the tally unchanged", async () => {
     writeDefinition({ recipeId: "atlas-freshness" });
     writeDefinition({ enabled: false, recipeId: "parked-row" });
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
     const full = due();
     lines = [];
-    reportDueAsks({ deps: deps(), options: { brief: true, home, json: false } });
+    await reportDueAsks({ deps: deps(), options: { brief: true, home, json: false } });
     expect(full.map((line) => line.split(" ").slice(0, 2).join(" "))).toEqual([
       "DUE atlas-freshness",
       "-- parked-row",
@@ -313,10 +334,10 @@ describe("recipe due", () => {
     ]);
   });
 
-  it("filters the JSON rows the same way under --json --brief and counts what it left out", () => {
+  it("filters the JSON rows the same way under --json --brief and counts what it left out", async () => {
     writeDefinition({ recipeId: "atlas-freshness" });
     writeDefinition({ enabled: false, recipeId: "parked-row" });
-    reportDueAsks({ deps: deps(), options: { brief: true, home, json: true } });
+    await reportDueAsks({ deps: deps(), options: { brief: true, home, json: true } });
     const report = JSON.parse(lines[0]!) as {
       readonly rows: readonly { readonly recipeId: string }[];
       readonly omittedQuiet: number;
@@ -325,23 +346,23 @@ describe("recipe due", () => {
     expect(report.omittedQuiet).toBe(1);
   });
 
-  it("parses --brief, and reads its absence as the full report", () => {
+  it("parses --brief, and reads its absence as the full report", async () => {
     expect(unwrap(parseRecipeDueArgs({ defaultHome: "/tmp/example", rest: ["--brief"] })).brief).toBe(true);
     expect(unwrap(parseRecipeDueArgs({ defaultHome: "/tmp/example", rest: [] })).brief).toBe(false);
   });
 
-  it("says on every read that an investigate row's question is over the prompt cap, before its slot fires", () => {
+  it("says on every read that an investigate row's question is over the prompt cap, before its slot fires", async () => {
     writeInvestigateDefinition({ question: "Say what changed. ".repeat(28).slice(0, 501) });
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
     const unaskable = diagnostics.filter((line) => line.startsWith("automation due · UNASKABLE · "));
     expect(unaskable.length).toBe(1);
     expect(unaskable[0]).toContain("recipe 'hunt-daily' cannot ask its question as one automation prompt");
-    expect(unaskable[0]).toContain("live/recipe/definitions/hunt-daily.json");
+    expect(unaskable[0]).toContain("in the store's recipe-definitions/hunt-daily row");
   });
 
-  it("says nothing of an investigate row whose question fits", () => {
+  it("says nothing of an investigate row whose question fits", async () => {
     writeInvestigateDefinition({ question: "Say what changed. ".repeat(28).slice(0, 500) });
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
     expect(diagnostics.filter((line) => line.includes("UNASKABLE"))).toEqual([]);
   });
 });
@@ -380,7 +401,7 @@ describe("recipe claim", () => {
     );
 
     lines = [];
-    reportDueAsks({ deps: deps(), options: { home, json: false } });
+    await reportDueAsks({ deps: deps(), options: { home, json: false } });
     expect(due()[0]).toContain("CLAIMED by supervisor-tick");
     expect(due()[1]).toBe(`0 actionable · 0 want a session · 1 claimed · 1 row(s) read · ${ALL_DECLARED_MISSING}`);
   });
@@ -405,18 +426,19 @@ describe("recipe claim", () => {
       deps: deps(),
       options: { claimedBy: "supervisor-tick", home, kind: "claim", recipeId: "nightly-digest" },
     });
-    const stored = unwrap(readSlotAttempt({ home, recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" }))!;
+    const stored = (await storedAttempt({ recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" }))!;
     expect(stored.holderPid).toBe(null);
 
     lines = [];
-    reportDueAsks({ deps: deps({ processAlive: () => false }), options: { home, json: false } });
+    await reportDueAsks({ deps: deps({ processAlive: () => false }), options: { home, json: false } });
     expect(due()[0]).toContain("CLAIMED by supervisor-tick");
   });
 
-  it("reports a row actionable again when the run-due process holding its firing is gone", () => {
+  it("reports a row actionable again when the run-due process holding its firing is gone", async () => {
     writeDefinition({ recipeId: "nightly-digest" });
     unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
+        slotAttempts: store.slotAttempts,
         holder: "recipe run-due",
         holderPid: 4242,
         holderToken: "tok-killed",
@@ -428,11 +450,11 @@ describe("recipe claim", () => {
         slotIso: "2026-09-08T12:00:00.000Z",
       }),
     );
-    reportDueAsks({ deps: deps({ processAlive: () => true }), options: { home, json: false } });
+    await reportDueAsks({ deps: deps({ processAlive: () => true }), options: { home, json: false } });
     expect(due()[1]).toBe(`0 actionable · 0 want a session · 1 claimed · 1 row(s) read · ${ALL_DECLARED_MISSING}`);
 
     lines = [];
-    reportDueAsks({ deps: deps({ processAlive: () => false }), options: { home, json: false } });
+    await reportDueAsks({ deps: deps({ processAlive: () => false }), options: { home, json: false } });
     expect(due()[1]).toBe(TALLY_ONE_ACTIONABLE);
   });
 
@@ -443,7 +465,7 @@ describe("recipe claim", () => {
       options: { claimedBy: "supervisor-tick", home, kind: "claim", recipeId: "nightly-digest" },
     });
     lines = [];
-    reportDueAsks({ deps: deps({ nowIso: "2026-09-08T13:00:00.000Z" }), options: { home, json: false } });
+    await reportDueAsks({ deps: deps({ nowIso: "2026-09-08T13:00:00.000Z" }), options: { home, json: false } });
     expect(due()[1]).toBe(TALLY_ONE_ACTIONABLE);
   });
 
@@ -460,9 +482,7 @@ describe("recipe claim", () => {
     });
     expect(released).toBe(0);
     expect(lines[0]).toBe("recipe nightly-digest · slot 2026-09-08T12:00:00.000Z RELEASED · nothing settled");
-    expect(unwrap(readSlotAttempt({ home, recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" }))).toBe(
-      null,
-    );
+    expect(await storedAttempt({ recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" })).toBe(null);
   });
 
   it("settles the firing and stamps it in one write, so it is not immediately due again", async () => {
@@ -480,7 +500,7 @@ describe("recipe claim", () => {
     expect(lines[0]).toBe("recipe nightly-digest · slot 2026-09-08T12:00:00.000Z · settled on attempt 1 — stamped");
 
     lines = [];
-    reportDueAsks({ deps: deps({ nowIso: "2026-09-08T12:45:00.000Z" }), options: { home, json: false } });
+    await reportDueAsks({ deps: deps({ nowIso: "2026-09-08T12:45:00.000Z" }), options: { home, json: false } });
     expect(due()[1]).toBe(`0 actionable · 0 want a session · 0 claimed · 1 row(s) read · ${ALL_DECLARED_MISSING}`);
   });
 
@@ -496,10 +516,7 @@ describe("recipe claim", () => {
       deps: deps({ nowIso: "2026-09-08T13:00:05.000Z" }),
       options: { claimId: "claim-0001", exitCode: 0, home, kind: "release", recipeId: "nightly-digest" },
     });
-    const stored = JSON.parse(readFileSync(stateHomePaths({ home }).live.recipe.definitionRunsJson, "utf8")) as {
-      readonly runs: Readonly<Record<string, { readonly lastRunAtIso: string; readonly watermarkIso: string }>>;
-    };
-    expect(stored.runs["nightly-digest"]).toEqual({
+    expect((await storedRuns())["nightly-digest"]).toEqual({
       exitCode: 0,
       firstSucceededIso: "2026-09-08T13:00:05.000Z",
       lastRunAtIso: "2026-09-08T13:00:05.000Z",
@@ -507,7 +524,7 @@ describe("recipe claim", () => {
     });
 
     lines = [];
-    reportDueAsks({ deps: deps({ nowIso: "2026-09-08T13:00:10.000Z" }), options: { home, json: false } });
+    await reportDueAsks({ deps: deps({ nowIso: "2026-09-08T13:00:10.000Z" }), options: { home, json: false } });
     expect(due()[0]).toContain("covers slot 2026-09-08T13:00:00.000Z");
     expect(due()[1]).toBe(TALLY_ONE_ACTIONABLE);
   });
@@ -537,10 +554,7 @@ describe("recipe claim", () => {
       deps: deps({ nowIso: "2026-09-08T12:40:00.000Z" }),
       options: { claimId: "claim-0001", exitCode: 0, home, kind: "release", recipeId: "nightly-digest" },
     });
-    const stored = JSON.parse(readFileSync(paths.definitionRunsJson, "utf8")) as {
-      readonly runs: Readonly<Record<string, { readonly watermarkIso: string }>>;
-    };
-    expect(stored.runs["nightly-digest"]!.watermarkIso).toBe("2026-09-08T08:00:00.000Z");
+    expect((await storedRuns())["nightly-digest"]!.watermarkIso).toBe("2026-09-08T08:00:00.000Z");
   });
 
   it("refuses a settling release whose token is not the open attempt's, and writes nothing", async () => {
@@ -555,7 +569,7 @@ describe("recipe claim", () => {
     });
     expect(refused).toBe(1);
     expect(diagnostics[0]).toContain("under a different token");
-    expect(existsSync(stateHomePaths({ home }).live.recipe.definitionRunsJson)).toBe(false);
+    expect(await storedRuns()).toEqual({});
   });
 
   it("REFUSES while another dispatcher's transaction holds the ledger, rather than racing its read-modify-write", async () => {
@@ -574,9 +588,7 @@ describe("recipe claim", () => {
       });
       expect(blocked).toBe(1);
       expect(diagnostics[0]).toContain("could not be written");
-      expect(unwrap(readSlotAttempt({ home, recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" }))).toBe(
-        null,
-      );
+      expect(await storedAttempt({ recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" })).toBe(null);
     } finally {
       unwrap(held).release();
     }
@@ -592,7 +604,7 @@ describe("recipe claim", () => {
       deps: deps(),
       options: { claimedBy: "tick-b", home, kind: "claim", recipeId: "nightly-digest" },
     });
-    const stored = unwrap(readSlotAttempt({ home, recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" }));
+    const stored = await storedAttempt({ recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" });
     expect(stored!.holder).toBe("tick-a");
     expect(stored!.attempt).toBe(1);
   });
@@ -630,7 +642,7 @@ describe("recipe claim", () => {
       "recipe nightly-digest · slot 2026-09-08T12:00:00.000Z RELEASED · DEFERRED, nothing settled, still due",
     );
     lines = [];
-    reportDueAsks({ deps: deps({ nowIso: "2026-09-08T12:45:00.000Z" }), options: { home, json: false } });
+    await reportDueAsks({ deps: deps({ nowIso: "2026-09-08T12:45:00.000Z" }), options: { home, json: false } });
     expect(due()[1]).toBe(TALLY_ONE_ACTIONABLE);
   });
 });

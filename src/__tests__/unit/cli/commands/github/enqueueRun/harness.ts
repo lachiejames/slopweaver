@@ -31,6 +31,7 @@ import type { MergeHold } from "../../../../../../outbound/github/mergeHold.js";
 import type { GithubMergeQueueApi } from "../../../../../../outbound/github/mergeQueue.js";
 import { memoryDoorLedger } from "../../../../../doorLedgerFixture.js";
 import { NO_ORGANISATION } from "../../../../../landingProofFixture.js";
+import { memoryMergeHoldDeps } from "../../../../../mergeHoldFake.js";
 import { noWalkthroughs } from "../../../../../walkthroughFake.js";
 import { HOLD_NOW, pairedCheckout, pr } from "./fixtures.js";
 
@@ -208,19 +209,42 @@ export function api({
   };
 }
 
-/** A plain fake hold edge: reads the holds it was handed, and records nothing anywhere. */
-function holdDepsFor({ holds }: { holds: readonly MergeHold[] }): MergeHoldDeps {
-  return {
-    appendLedgerRow: () => ok(undefined),
-    holderLive: () => ({ known: false, why: "not measured in this suite" }),
-    nowIso: () => HOLD_NOW,
-    out: () => undefined,
-    publish: () => undefined,
-    readHolds: () => holds,
-    readLedgerRows: () => [],
-    sessionId: () => "a-session",
-    writeHolds: () => ok(undefined),
+/** The hold edges over in-memory stores, seeded with the holds standing in `home`. */
+function holdDepsFor({ holds, home }: { holds: readonly MergeHold[]; home: string }): MergeHoldDeps {
+  return memoryMergeHoldDeps({ holds, home, nowIso: HOLD_NOW, sessionId: "a-session" }).deps;
+}
+
+/** The bump-witness read, recording every head and landing branch it was asked about, answering `bump`. */
+function bumpWitnessReader({
+  bump,
+  bumpHeads,
+  bumpBranches,
+}: {
+  bump: ReturnType<GithubEnqueueDeps["readBumpWitness"]>;
+  bumpHeads: Parameters<GithubEnqueueDeps["readBumpWitness"]>[0]["head"][];
+  bumpBranches: Parameters<GithubEnqueueDeps["readBumpWitness"]>[0]["landingBranch"][];
+}): GithubEnqueueDeps["readBumpWitness"] {
+  return ({ head, landingBranch }) => {
+    bumpHeads.push(head);
+    bumpBranches.push(landingBranch);
+    return bump;
   };
+}
+
+/** The hold edges a case handed in, else the in-memory ones seeded with `holds`. */
+function chosenHoldDeps({
+  holdDeps,
+  holds,
+  home,
+}: {
+  holdDeps: MergeHoldDeps | undefined;
+  holds: readonly MergeHold[];
+  home: string;
+}): MergeHoldDeps {
+  if (holdDeps !== undefined) {
+    return holdDeps;
+  }
+  return holdDepsFor({ holds, home });
 }
 
 /** The private-terms preflight's two reads, each recorded into `sweeps` in the order the verb asked. */
@@ -257,6 +281,7 @@ export function depsFor({
   diagnostic,
   surface,
   holds = [],
+  holdDeps = undefined,
   codexLoop = pairedCheckout(),
   walkthrough = noWalkthroughs({ headOid: "cafe1234" }),
   bump = { kind: "clear", setAside: [] },
@@ -272,6 +297,8 @@ export function depsFor({
   diagnostic: string[];
   surface: GithubMergeQueueApi;
   holds?: readonly MergeHold[];
+  /** Whole hold edges in place of the in-memory ones `holds` seeds — a case proving the verb fails closed. */
+  holdDeps?: MergeHoldDeps | undefined;
   codexLoop?: LocalCodexLoopRead;
   walkthrough?: WalkthroughStepDeps;
   /** What the ratchet-bump witness read answers. */
@@ -291,17 +318,13 @@ export function depsFor({
     cwd: () => "/w/repo",
     ...preflightDepsFor({ measurement, sweeps, terms }),
     doorLedger: door,
-    hold: holdDepsFor({ holds }),
+    hold: chosenHoldDeps({ holdDeps, holds, home }),
     wait: () => Promise.resolve(),
     walkthrough,
     home: () => home,
     landingProof: NO_ORGANISATION,
     readCodexLoop: () => codexLoop,
-    readBumpWitness: ({ head, landingBranch }) => {
-      bumpHeads.push(head);
-      bumpBranches.push(landingBranch);
-      return bump;
-    },
+    readBumpWitness: bumpWitnessReader({ bump, bumpBranches, bumpHeads }),
     makeApi: () => surface,
     out: (line) => out.push(line),
     token: () => "token",

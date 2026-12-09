@@ -4,7 +4,7 @@
  *
  * ## Why a journal beside a document that already exists
  *
- * `./mergeHoldStore.ts` writes ONE document and REPLACES it: `merge-hold.json` says which pull request owns
+ * `./mergeHoldStore.ts` writes ONE document and REPLACES it: the `github-merge-holds` row says which pull request owns
  * the queue right now, and a release deletes the entry. That is the correct shape for the refusal — a merge
  * asks "is anything held", and a document answers it in one read — but it means a hold that has been
  * released left nothing behind. How long a pull request held the queue, how many holds a shift placed, whether the
@@ -107,8 +107,8 @@ export function holdLedgerRow({
  * One row as the JSONL line to append.
  *
  * A row is fixed-size by construction — one hold's fields, never a collection — so it is serialised whole,
- * which is the shape `AGENTS.md`'s whole-file-string rule explicitly leaves alone. The FILE is read back a
- * line at a time; see `./holdLedgerStore.ts`.
+ * which is the shape `AGENTS.md`'s whole-file-string rule explicitly leaves alone. The journal is read back by
+ * its newest lines; see `./holdLedgerStore.ts`.
  *
  * @param row the row to serialise
  * @returns the JSON line, with no trailing newline
@@ -125,7 +125,7 @@ function isHoldLedgerKind(value: unknown): value is HoldLedgerKind {
 /**
  * Decode one journal line, or `undefined` when any load-bearing field is missing or the wrong shape.
  *
- * Tolerant for the same reason `parseMergeHolds` is: a half-written or hand-edited line must cost a reader
+ * Tolerant on purpose: a half-written or hand-edited line must cost a reader
  * that one row, never the whole audit trail.
  *
  * @param line one raw JSONL line

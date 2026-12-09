@@ -1,75 +1,77 @@
 /**
- * The permanent conversation-ignore registry's effectful edge: append one entry, read the log back.
+ * The permanent conversation-ignore registry's effectful edge: append one entry, read the registry back — through the
+ * `slack-ignored-conversations` ledger (`./ports.ts`), never a file.
  *
- * Thin on purpose, the same shape as `./ignoreStore.ts` — every decision lives in `./ignoredConversation.ts`,
- * which is pure and testable by calling it directly. Fsync'd per line for the same reason: an ignore recorded
- * and then lost to a crash means the SAME channel gets re-considered, which defeats the whole point of a
- * permanent registry.
+ * Thin on purpose, the same shape as `./ignoreStore.ts` — every decision lives in `./ignoredConversation.ts`. Durable
+ * per append, for the same reason: an ignore lost to a crash means the SAME channel gets re-considered. A store that
+ * cannot be reached is the caller's refusal, never an empty registry.
  */
-import { mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { err, ok, type Result } from "#lib/result.js";
 
-import { appendLines } from "../../lib/appendSeparator.js";
-import { stateHomePaths } from "../../stateHome.js";
+import type { AskLedgerError } from "./errors.js";
 import {
   foldIgnoredConversations,
   type IgnoredConversation,
   ignoredConversationLine,
   parseIgnoredConversationsLog,
 } from "./ignoredConversation.js";
+import type { IgnoreLedgerPort } from "./ports.js";
 
 /**
- * The conversation-ignore registry's absolute path.
+ * Append one entry to the conversation-ignore registry.
  *
- * @param home the state home (defaults to the resolved home)
- * @returns the path to `live/slack/ignored-conversations.jsonl`
- */
-export function ignoredConversationsPath({ home }: { home?: string } = {}): string {
-  return stateHomePaths(home === undefined ? {} : { home }).live.slack.ignoredConversationsJsonl;
-}
-
-/**
- * Append one entry to the conversation-ignore registry, creating the directory if needed, fsync'd so the
- * write survives a crash immediately rather than whatever the OS still had buffered.
- *
+ * @param ignoredConversations the ignored-conversations port
  * @param entry the entry to append
- * @param home the state home (defaults to the resolved home)
+ * @param home the state home
+ * @returns nothing once stored, or the ledger's refusal
  */
-export function appendIgnoredConversation({ entry, home }: { entry: IgnoredConversation; home?: string }): void {
-  const path = ignoredConversationsPath(home === undefined ? {} : { home });
-  mkdirSync(dirname(path), { recursive: true });
-  appendLines({ durable: true, path, text: `${ignoredConversationLine({ entry })}\n` });
+export async function appendIgnoredConversation({
+  ignoredConversations,
+  entry,
+  home,
+}: {
+  ignoredConversations: IgnoreLedgerPort;
+  entry: IgnoredConversation;
+  home: string;
+}): Promise<Result<void, AskLedgerError>> {
+  return ignoredConversations.append({ home, line: ignoredConversationLine({ entry }) });
 }
 
 /**
- * Read the conversation-ignore registry's raw text. An absent log — a home that has never ignored a
- * conversation — is the empty string, not an error.
+ * Read the conversation-ignore registry as the text the retired log held.
  *
- * @param home the state home (defaults to the resolved home)
- * @returns the log contents, or `""` when there is no log yet
+ * @param ignoredConversations the ignored-conversations port
+ * @param home the state home
+ * @returns the text, `""` for a home that has never ignored a conversation, or the ledger's refusal
  */
-export function readIgnoredConversationsText({ home }: { home?: string } = {}): string {
-  try {
-    return readFileSync(ignoredConversationsPath(home === undefined ? {} : { home }), "utf8");
-  } catch {
-    return "";
+export async function readIgnoredConversationsText({
+  ignoredConversations,
+  home,
+}: {
+  ignoredConversations: IgnoreLedgerPort;
+  home: string;
+}): Promise<Result<string, AskLedgerError>> {
+  return ignoredConversations.readAllText({ home });
+}
+
+/**
+ * The registry, read fresh and folded — the ONE call every entrance makes to check "is this conversation permanently
+ * ignored", so all of them agree on the same read+parse+fold rather than each building its own.
+ *
+ * @param ignoredConversations the ignored-conversations port
+ * @param home the state home
+ * @returns the current registry, keyed by `channel`, or the ledger's refusal
+ */
+export async function currentlyIgnoredConversations({
+  ignoredConversations,
+  home,
+}: {
+  ignoredConversations: IgnoreLedgerPort;
+  home: string;
+}): Promise<Result<ReadonlyMap<string, IgnoredConversation>, AskLedgerError>> {
+  const text = await ignoredConversations.readAllText({ home });
+  if (text.isErr()) {
+    return err(text.error);
   }
-}
-
-/**
- * The registry, read fresh off disk and folded — the ONE call every entrance makes to check "is this
- * conversation permanently ignored", so all of them agree on the same read+parse+fold rather than each
- * building its own.
- *
- * @param home the state home (defaults to the resolved home)
- * @returns the current registry, keyed by `channel`
- */
-export function currentlyIgnoredConversations({ home }: { home?: string } = {}): ReadonlyMap<
-  string,
-  IgnoredConversation
-> {
-  const { entries } = parseIgnoredConversationsLog({
-    text: readIgnoredConversationsText(home === undefined ? {} : { home }),
-  });
-  return foldIgnoredConversations({ entries });
+  return ok(foldIgnoredConversations({ entries: parseIgnoredConversationsLog({ text: text.value }).entries }));
 }

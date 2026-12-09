@@ -20,6 +20,7 @@ import {
   type RecoverySweepState,
   type RecoveryWindow,
 } from "../../../../../live/listen/recoverSchedule.js";
+import { BASE_OPTIONS } from "./scheduledRecoverFakes.js";
 
 const NOW_MS = Date.parse("2026-10-02T08:00:00.000Z");
 const NEXT_DUE = new Date(NOW_MS + RECOVERY_INTERVAL_MS).toISOString();
@@ -42,21 +43,21 @@ const WINDOW: RecoveryWindow = {
 };
 
 describe("isMigrating", () => {
-  it("is true before any sweep has run", () => {
+  it("is true before any sweep has run", async () => {
     expect(isMigrating({ state: undefined })).toBe(true);
   });
 
-  it("is true for a V1 state, whose checkpoint inventory was never established", () => {
+  it("is true for a V1 state, whose checkpoint inventory was never established", async () => {
     expect(isMigrating({ state: V1 })).toBe(true);
   });
 
-  it("is false for a V2 state", () => {
+  it("is false for a V2 state", async () => {
     expect(isMigrating({ state: V2 })).toBe(false);
   });
 });
 
 describe("nextSweepState", () => {
-  it("advances the watermark and the checkpoints on a complete sweep", () => {
+  it("advances the watermark and the checkpoints on a complete sweep", async () => {
     const threadCheckpoints = { "C2:2.2": { cursorTs: "1790924000.000000" } };
 
     expect(
@@ -76,7 +77,7 @@ describe("nextSweepState", () => {
     });
   });
 
-  it("retains both the watermark and the previous checkpoints on a partial sweep", () => {
+  it("retains both the watermark and the previous checkpoints on a partial sweep", async () => {
     expect(
       nextSweepState({
         complete: false,
@@ -94,7 +95,7 @@ describe("nextSweepState", () => {
     });
   });
 
-  it("omits a watermark a partial first sweep never had", () => {
+  it("omits a watermark a partial first sweep never had", async () => {
     expect(
       nextSweepState({
         complete: false,
@@ -107,7 +108,7 @@ describe("nextSweepState", () => {
     ).toEqual({ nextDueAtIso: NEXT_DUE, threadCheckpoints: {}, version: 2 });
   });
 
-  it("writes a real V1 state back untouched, due date included, after a partial migrating sweep", () => {
+  it("writes a real V1 state back untouched, due date included, after a partial migrating sweep", async () => {
     expect(
       nextSweepState({
         complete: false,
@@ -120,7 +121,7 @@ describe("nextSweepState", () => {
     ).toBe(V1);
   });
 
-  it("writes a fresh V1 state after a partial migrating first sweep with nothing to preserve", () => {
+  it("writes a fresh V1 state after a partial migrating first sweep with nothing to preserve", async () => {
     expect(
       nextSweepState({
         complete: false,
@@ -133,7 +134,7 @@ describe("nextSweepState", () => {
     ).toEqual({ nextDueAtIso: NEXT_DUE, version: 1 });
   });
 
-  it("completes a migration into V2 once the migrating sweep is complete", () => {
+  it("completes a migration into V2 once the migrating sweep is complete", async () => {
     const threadCheckpoints = { "C2:2.2": { cursorTs: "1790924000.000000" } };
 
     expect(
@@ -163,25 +164,57 @@ describe("startingCheckpoints", () => {
     rmSync(home, { force: true, recursive: true });
   });
 
-  it("carries a V2 state's own inventory forward on an ordinary sweep", () => {
-    expect(startingCheckpoints({ home, migrating: false, previous: V2, window: WINDOW })).toEqual({
+  it("carries a V2 state's own inventory forward on an ordinary sweep", async () => {
+    expect(
+      await startingCheckpoints({
+        home,
+        migrating: false,
+        previous: V2,
+        placements: BASE_OPTIONS.ports.placements,
+        window: WINDOW,
+      }),
+    ).toEqual({
       "C1:1.1": { cursorTs: "1790899999.000000" },
     });
   });
 
-  it("starts empty on an ordinary sweep that has no V2 state", () => {
-    expect(startingCheckpoints({ home, migrating: false, previous: V1, window: WINDOW })).toEqual({});
+  it("starts empty on an ordinary sweep that has no V2 state", async () => {
+    expect(
+      await startingCheckpoints({
+        home,
+        migrating: false,
+        previous: V1,
+        placements: BASE_OPTIONS.ports.placements,
+        window: WINDOW,
+      }),
+    ).toEqual({});
   });
 
-  it("starts empty on a migration when the corpus knows no threads", () => {
-    expect(startingCheckpoints({ home, migrating: true, previous: undefined, window: WINDOW })).toEqual({});
+  it("starts empty on a migration when the corpus knows no threads", async () => {
+    expect(
+      await startingCheckpoints({
+        home,
+        migrating: true,
+        previous: undefined,
+        placements: BASE_OPTIONS.ports.placements,
+        window: WINDOW,
+      }),
+    ).toEqual({});
   });
 
-  it("seeds only the corpus's thread KEYS on a migration, each at the wide window's lower bound", () => {
+  it("seeds only the corpus's thread KEYS on a migration, each at the wide window's lower bound", async () => {
     const key = threadKey({ channel: "C9", threadTs: "9.9" });
     unwrap(writeThreadCursors({ cursors: { [key]: { ts: "1790923999.000000" } }, home }));
 
-    expect(startingCheckpoints({ home, migrating: true, previous: V1, window: WINDOW })).toEqual({
+    expect(
+      await startingCheckpoints({
+        home,
+        migrating: true,
+        previous: V1,
+        placements: BASE_OPTIONS.ports.placements,
+        window: WINDOW,
+      }),
+    ).toEqual({
       [key]: { cursorTs: WINDOW.oldestExclusiveTs },
     });
   });

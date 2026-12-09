@@ -36,15 +36,14 @@
  * this record reaches a provider: it is one hop in deciding what the card's own detail line says.
  */
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { err, ok, type Result } from "#lib/result.js";
 
 import { isRecord } from "../../lib/parsers.js";
-import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
 import { detectSupervisorSession } from "../../supervisor/session.js";
 import type { AskIdentity } from "../ask/identity.js";
-import { currentGenerationDispatchRecord } from "./dispatchStore.js";
+import { currentGenerationDispatchRecord, type DispatchStores } from "./dispatchStore.js";
+import type { TurnRecordError, TurnStoreError } from "./turnRecordErrors.js";
+import { askKeyOf, overwriteKeyed, type TurnKeyedOps } from "./turnRecordStore.js";
 
 /**
  * The visible session a dispatched worker is running as, in its own words.
@@ -63,125 +62,29 @@ export interface WorkerSessionRecord {
   readonly recordedAtIso: string;
 }
 
-/**
- * Where one ask's worker-session record lands — keyed identically to `dispatchRecordPath`, so re-dispatching
- * the same ask overwrites its own record and a different ask never collides.
- *
- * @param askIdentity the exact ask this worker was dispatched for
- * @param home the resolved state home
- * @returns the absolute path to read or write the record at
- */
-export function workerSessionPath({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): string {
-  return join(
-    stateHomePaths({ home }).live.slack.workerSessions,
-    `${askIdentity.channel}-${askIdentity.messageTs}.json`,
-  );
-}
-
-/**
- * Record which visible session this worker is, atomically. Never throws: a worker whose home is unwritable
- * still has a turn to run, and the only thing lost is the card's better detail source.
- *
- * @param askIdentity the exact ask this worker was dispatched for
- * @param home the resolved state home
- * @param record what the worker knows about itself
- * @returns whether the record reached disk
- */
-export function writeWorkerSession({
-  askIdentity,
-  home,
-  record,
-}: {
-  askIdentity: AskIdentity;
-  home: string;
-  record: WorkerSessionRecord;
-}): boolean {
-  try {
-    writeFileAtomic({
-      contents: `${JSON.stringify(record, null, 2)}\n`,
-      path: workerSessionPath({ askIdentity, home }),
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Announce, from inside the worker, which visible session it is — the one call `turn resume` and
- * `turn status` both make, so the loop's sweep has a transcript to read from the worker's first command
- * onward and keeps having one if the session is ever re-seated mid-turn.
- *
- * Three things make this a no-op rather than a failure, and each is deliberate: an ask with no CURRENT
- * dispatch record is not a dispatched turn at all (an inline turn calls `turn status` too); a session whose
- * host is `explicit` carries a session URL a caller typed, which names no transcript; and an unwritable home
- * costs the card its better detail source and nothing else. None of the three is worth failing a worker's
- * turn over.
- *
- * @param askIdentity the exact ask this worker was dispatched for
- * @param cwd the worker's own working directory — half of the transcript path
- * @param home the resolved state home
- * @param nowIso the instant to record the announcement at
- * @param session the visible session this process detected itself to be
- * @returns whether a record was written
- */
-export function announceWorkerSession({
-  askIdentity,
-  cwd,
-  home,
-  nowIso,
-  session,
-}: {
-  askIdentity: AskIdentity;
-  cwd: string;
-  home: string;
-  nowIso: string;
-  session: { readonly host: string; readonly id: string };
-}): boolean {
-  if (session.host !== "claude-code" && session.host !== "codex") {
-    return false;
-  }
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
-  if (record === undefined) {
-    return false;
-  }
-  return writeWorkerSession({
-    askIdentity,
-    home,
-    record: {
-      cwd,
-      host: session.host,
-      leaseExpiresAt: record.leaseExpiresAt,
-      recordedAtIso: nowIso,
-      sessionId: session.id,
-    },
-  });
-}
-
-/**
- * {@link announceWorkerSession} for THIS process, resolving its own session, directory and clock — the
- * one-line call `turn resume` and `turn status` actually make.
- *
- * The wrapper exists because both of those functions were already at this repo's line cap, and because the
- * three things it resolves are the same three every time: a caller that had to pass them could pass a
- * DIFFERENT session than the one whose transcript it is about, which is the only way this record can lie.
- *
- * @param askIdentity the exact ask this worker was dispatched for
- * @param home the resolved state home
- * @returns whether a record was written
- */
-export function announceThisSession({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): boolean {
-  const detected = detectSupervisorSession({ env: process.env });
-  if (detected.kind !== "active") {
-    return false;
-  }
-  return announceWorkerSession({
-    askIdentity,
-    cwd: process.cwd(),
-    home,
-    nowIso: new Date().toISOString(),
-    session: detected.session,
-  });
+/** The worker-session records, one per ask, and the one indexed lookup the bot-turn hook asks by session id. */
+export interface WorkerSessionPort {
+  /** The ask's record, any generation; absent or one that will not decode is `undefined`. */
+  readonly read: (request: {
+    readonly home: string;
+    readonly identity: AskIdentity;
+  }) => Promise<Result<WorkerSessionRecord | undefined, TurnRecordError>>;
+  /** Record the ask's worker over whatever stands there. */
+  readonly write: (request: {
+    readonly home: string;
+    readonly identity: AskIdentity;
+    readonly record: WorkerSessionRecord;
+  }) => Promise<Result<void, TurnRecordError>>;
+  /**
+   * Every ask whose stored record names this session id, current generation or not — the indexed lookup that replaced
+   * listing the whole directory. `record` is `undefined` for a row that names the id but will not decode.
+   */
+  readonly findBySessionId: (request: {
+    readonly home: string;
+    readonly sessionId: string;
+  }) => Promise<
+    Result<readonly { readonly askKey: string; readonly record: WorkerSessionRecord | undefined }[], TurnRecordError>
+  >;
 }
 
 /** Whether a value carries every field a {@link WorkerSessionRecord} declares. */
@@ -199,31 +102,164 @@ function isWorkerSessionRecord(value: unknown): value is WorkerSessionRecord {
 }
 
 /**
- * Read one ask's worker-session record back, but ONLY when it belongs to the ask's CURRENT dispatch
- * generation. Never throws: an absent file, invalid JSON, a record that fails validation, or one whose
- * `leaseExpiresAt` no longer matches the current generation all collapse to `undefined` — exactly as
- * `./turnMarkerStore.ts`'s reader does, and for the same reason.
+ * The worker-session port over one per-key register.
  *
- * @param askIdentity the exact ask to read the worker session for
- * @param home the resolved state home
- * @returns the current generation's worker session, or `undefined` when none is recorded
+ * @param register the `slack-worker-sessions` register's operations
+ * @returns the port
  */
-export function currentGenerationWorkerSession({
+export function workerSessionPortOver({ register }: { register: TurnKeyedOps }): WorkerSessionPort {
+  return {
+    findBySessionId: async ({ home, sessionId }) => {
+      const found = await register.findByDocumentField({ field: "sessionId", home, value: sessionId });
+      if (found.isErr()) {
+        return err(found.error);
+      }
+      return ok(
+        found.value.map((row) => ({
+          askKey: row.key,
+          record: isWorkerSessionRecord(row.document) ? row.document : undefined,
+        })),
+      );
+    },
+    read: async ({ home, identity }) => {
+      const stored = await register.get({ home, key: askKeyOf({ identity }) });
+      if (stored.isErr()) {
+        return err(stored.error);
+      }
+      const document = stored.value?.document;
+      return ok(isWorkerSessionRecord(document) ? document : undefined);
+    },
+    write: async ({ home, identity, record }) => {
+      const written = await overwriteKeyed({ document: record, home, key: askKeyOf({ identity }), register });
+      return written.isErr() ? err(written.error) : ok(undefined);
+    },
+  };
+}
+
+/** The stores a worker announcement reads and writes. */
+export type WorkerSessionStores = DispatchStores & {
+  readonly turnRecords: { readonly workerSessions: WorkerSessionPort };
+};
+
+/**
+ * Announce, from inside the worker, which visible session it is — the one call `turn resume` and `turn status` both
+ * make, so the loop's sweep has a transcript to read from the worker's first command onward and keeps having one if
+ * the session is ever re-seated mid-turn.
+ *
+ * Three things make this a no-op rather than a failure, and each is deliberate: an ask with no CURRENT dispatch record
+ * is not a dispatched turn at all (an inline turn calls `turn status` too); a session whose host is `explicit` carries
+ * a session URL a caller typed, which names no transcript; and a store that refused costs the card its better detail
+ * source and nothing else. None of the three is worth failing a worker's turn over.
+ *
+ * @param askIdentity the exact ask this worker was dispatched for
+ * @param cwd the worker's own working directory — half of the transcript path
+ * @param home the resolved state home
+ * @param nowIso the instant to record the announcement at
+ * @param session the visible session this process detected itself to be
+ * @param stores the turn records and the ask ledgers
+ * @returns whether a record was written
+ */
+export async function announceWorkerSession({
+  askIdentity,
+  cwd,
+  home,
+  nowIso,
+  session,
+  stores,
+}: {
+  askIdentity: AskIdentity;
+  cwd: string;
+  home: string;
+  nowIso: string;
+  session: { readonly host: string; readonly id: string };
+  stores: WorkerSessionStores;
+}): Promise<boolean> {
+  if (session.host !== "claude-code" && session.host !== "codex") {
+    return false;
+  }
+  const record = await currentGenerationDispatchRecord({ askIdentity, home, stores });
+  if (record.isErr() || record.value === undefined) {
+    return false;
+  }
+  const written = await stores.turnRecords.workerSessions.write({
+    home,
+    identity: askIdentity,
+    record: {
+      cwd,
+      host: session.host,
+      leaseExpiresAt: record.value.leaseExpiresAt,
+      recordedAtIso: nowIso,
+      sessionId: session.id,
+    },
+  });
+  return written.isOk();
+}
+
+/**
+ * {@link announceWorkerSession} for THIS process, resolving its own session, directory and clock — the one-line call
+ * `turn resume` and `turn status` actually make.
+ *
+ * The wrapper exists because the three things it resolves are the same three every time: a caller that had to pass
+ * them could pass a DIFFERENT session than the one whose transcript it is about, which is the only way this record can
+ * lie.
+ *
+ * @param askIdentity the exact ask this worker was dispatched for
+ * @param home the resolved state home
+ * @param stores the turn records and the ask ledgers
+ * @returns whether a record was written
+ */
+export async function announceThisSession({
   askIdentity,
   home,
+  stores,
 }: {
   askIdentity: AskIdentity;
   home: string;
-}): WorkerSessionRecord | undefined {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(workerSessionPath({ askIdentity, home }), "utf8"));
-  } catch {
-    return undefined;
+  stores: WorkerSessionStores;
+}): Promise<boolean> {
+  const detected = detectSupervisorSession({ env: process.env });
+  if (detected.kind !== "active") {
+    return false;
   }
-  if (!isWorkerSessionRecord(raw)) {
-    return undefined;
+  return announceWorkerSession({
+    askIdentity,
+    cwd: process.cwd(),
+    home,
+    nowIso: new Date().toISOString(),
+    session: detected.session,
+    stores,
+  });
+}
+
+/**
+ * Read one ask's worker-session record back, but ONLY when it belongs to the ask's CURRENT dispatch generation.
+ * Absent, a record that will not decode, or one whose `leaseExpiresAt` no longer matches the current generation all
+ * read as `undefined` — exactly as `./turnMarkerStore.ts`'s reader does — and a store that cannot be reached refuses.
+ *
+ * @param askIdentity the exact ask to read the worker session for
+ * @param home the resolved state home
+ * @param stores the turn records and the ask ledgers
+ * @returns the current generation's worker session, `undefined`, or the outage
+ */
+export async function currentGenerationWorkerSession({
+  askIdentity,
+  home,
+  stores,
+}: {
+  askIdentity: AskIdentity;
+  home: string;
+  stores: WorkerSessionStores;
+}): Promise<Result<WorkerSessionRecord | undefined, TurnStoreError>> {
+  const worker = await stores.turnRecords.workerSessions.read({ home, identity: askIdentity });
+  if (worker.isErr()) {
+    return err(worker.error);
   }
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
-  return record !== undefined && record.leaseExpiresAt === raw.leaseExpiresAt ? raw : undefined;
+  if (worker.value === undefined) {
+    return ok(undefined);
+  }
+  const record = await currentGenerationDispatchRecord({ askIdentity, home, stores });
+  if (record.isErr()) {
+    return err(record.error);
+  }
+  return ok(record.value?.leaseExpiresAt === worker.value.leaseExpiresAt ? worker.value : undefined);
 }

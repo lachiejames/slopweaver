@@ -22,7 +22,7 @@ import {
   renderCardMailIndex,
   renderCardMailMessage,
 } from "../../../live/gmail/cardMailRender.js";
-import { type GmailTriageCard, readTriageCard, type TriageCardError } from "../../../live/gmail/triageCards.js";
+import { type GmailTriageCard, type TriageCardError, triageCardPort } from "../../../live/gmail/triageCards.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseFlagTail } from "../../optionParsers.js";
@@ -47,7 +47,7 @@ export interface GmailCardMailArgs {
 
 /** The seams `gmail card-mail` performs its effects through. */
 export interface GmailCardMailDeps {
-  readonly readPin: (args: { slug: string; home: string }) => Result<GmailTriageCard, TriageCardError>;
+  readonly readPin: (args: { slug: string; home: string }) => Promise<Result<GmailTriageCard, TriageCardError>>;
   readonly readStore: (args: { pin: GmailTriageCard; home: string }) => Result<CardMailStore, CardMailStoreError>;
   /** Only `--fetch` calls this, and only the production one resolves a Gmail client. */
   readonly capture: (args: {
@@ -227,7 +227,7 @@ export async function runGmailCardMail({
   }
   const args = parsed.value;
   const home = homeOf({ args, deps });
-  const pin = deps.readPin({ home, slug: args.slug });
+  const pin = await deps.readPin({ home, slug: args.slug });
   if (pin.isErr()) {
     return pinUnread({ args, deps, error: pin.error });
   }
@@ -259,7 +259,7 @@ export function productionGmailCardMailDeps(): GmailCardMailDeps {
   return {
     capture: ({ home, pin }) => captureCardMailWithGrant({ card: pin, home }),
     home: slopweaverHome,
-    readPin: readTriageCard,
+    readPin: triageCardPort().read,
     readStore: readCardMailStore,
     writeDiagnostic: (line) => {
       logger.warn({ msg: line });

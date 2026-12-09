@@ -9,16 +9,17 @@
  * argument and cannot see where it came from, so a wiring that forgot to read `verdict.supersession` would
  * pass every test in `run.test.ts` while deleting a message no reviewer ever looked at.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ReviewVerdict } from "../../../../../admit/reviewVerdict.js";
 import type { DeleteMessageOutcome, PostedMessage } from "../../../../../corpus/slack/writeTransport.js";
 import { appendTurnCompletionEvent } from "../../../../../live/turn/completionStore.js";
 import { answerDigestOf } from "../../../../../live/turn/posterAnswer.js";
-import { readSupersessionLog, supersessionLogPath } from "../../../../../live/turn/supersession/store.js";
+import { SUPERSESSION_LEDGER_ERRORS, supersessionLogPortOver } from "../../../../../live/turn/supersession/port.js";
+import { supersessionImportFiles } from "../../../../../live/turn/supersession/supersessionHomeImport.js";
 import { liveSupersession, SUPERSEDABLE_EVENT_TYPES } from "../../../../../live/turn/supersession/wiring.js";
 import type { AnswerFormAnswer } from "../../../../../outbound/assistant/answerForm.js";
 import {
@@ -28,6 +29,7 @@ import {
 import type { OwnedDeleteTransport } from "../../../../../outbound/slack/deleteOwnedMessage.js";
 import type { ReadSlackMessage, SlackSelfIdentity } from "../../../../../outbound/slack/lifecycleGuards.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
+import { inMemoryLedger } from "../../../../ledgerFake.js";
 
 const CHANNEL = "C_THREAD";
 const THREAD = "1790048427.171609";
@@ -168,22 +170,34 @@ async function settle({
   message = OURS,
   laterMessage,
   seedJournal,
+  unreachableJournal = false,
 }: {
   log: CallLog;
   verdict: ReviewVerdict | undefined;
   message?: ReadSlackMessage;
   laterMessage?: ReadSlackMessage;
   seedJournal?: string;
-}): Promise<{ readonly report: Awaited<ReturnType<ReturnType<typeof liveSupersession>>>; readonly home: string }> {
+  unreachableJournal?: boolean;
+}): Promise<{
+  readonly report: Awaited<ReturnType<ReturnType<typeof liveSupersession>>>;
+  readonly home: string;
+  readonly journal: ReturnType<typeof supersessionLogPortOver>;
+}> {
   const home = homeRecordingTheTarget();
-  if (seedJournal !== undefined) {
-    const path = supersessionLogPath({ home });
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, seedJournal, { encoding: "utf8" });
+  const ledger = inMemoryLedger({
+    errors: SUPERSESSION_LEDGER_ERRORS,
+    importFiles: supersessionImportFiles,
+    now: () => new Date("2026-12-01T00:00:00.000Z"),
+    seed: seedJournal === undefined ? [] : [{ line: seedJournal, stream: "" }],
+  });
+  if (unreachableJournal) {
+    ledger.failNext({ code: "storeUnavailable" });
   }
+  const journal = supersessionLogPortOver({ ledger });
   const settleOne = liveSupersession({
     doorLedger: memoryDoorLedger().port,
     home,
+    log: journal,
     nowIso: () => "2026-09-22T06:25:01.000Z",
     transport: fakeTransport({ log, message, ...(laterMessage === undefined ? {} : { laterMessage }) }),
     verdict,
@@ -195,7 +209,7 @@ async function settle({
     postedAnswerTs: POSTED,
     turnId: TURN,
   });
-  return { home, report };
+  return { home, journal, report };
 }
 
 describe("SUPERSEDABLE_EVENT_TYPES", () => {
@@ -286,20 +300,30 @@ describe("liveSupersession reads the reviewer's warrant off the VERDICT", () => 
 describe("liveSupersession writes the journal under the home it was given", () => {
   it("leaves both rows of a settled supersession in that home's own log", async () => {
     const log: CallLog = { calls: [], deletes: [] };
-    const { home } = await settle({ log, verdict: WARRANTED });
+    const { home, journal } = await settle({ log, verdict: WARRANTED });
 
-    const events = readSupersessionLog({ home }).events;
+    const events = (await journal.read({ home }))._unsafeUnwrap().events;
     expect(events.map((event) => event.kind)).toEqual(["supersession-intended", "supersession-settled"]);
     expect(events[0]!.tsIso).toBe("2026-09-22T06:25:01.000Z");
   });
 
   it("records a refusal that never reached a delete, naming the check that failed", async () => {
     const log: CallLog = { calls: [], deletes: [] };
-    const { home } = await settle({ log, verdict: undefined });
+    const { home, journal } = await settle({ log, verdict: undefined });
 
-    const events = readSupersessionLog({ home }).events;
+    const events = (await journal.read({ home }))._unsafeUnwrap().events;
     expect(events.map((event) => event.kind)).toEqual(["supersession-settled"]);
     expect(JSON.stringify(events[0])).toContain("UNREVIEWED");
+  });
+
+  // An unreachable ledger is "we cannot tell", the same as an unreadable one: the guard refuses and nothing is deleted.
+  it("refuses, and deletes nothing, when the journal's store cannot be reached", async () => {
+    const log: CallLog = { calls: [], deletes: [] };
+    const { report } = await settle({ log, unreachableJournal: true, verdict: WARRANTED });
+
+    expect(report.code).toBe("JOURNAL_UNREADABLE");
+    expect(report.detail).toContain("could not be opened");
+    expect(log.deletes).toEqual([]);
   });
 
   // The COMPOSITION a torn tail breaks, which neither layer alone can see: `readSupersessionLog` reported the

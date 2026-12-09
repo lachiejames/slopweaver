@@ -42,8 +42,12 @@
  */
 import { CronExpressionParser } from "cron-parser";
 
+import { err, ok, type Result } from "#lib/result.js";
+
 import { holderAliveFor, type ProcessAlive } from "./holderLiveness.js";
-import { judgeSlotAttempt, type RecipeSlotVerdict } from "./slotAttempt.js";
+import { judgeSlotAttempt, type RecipeSlotAttempt, type RecipeSlotVerdict } from "./slotAttempt.js";
+import type { RecipeSlotAttemptError } from "./slotAttemptErrors.js";
+import type { RecipeSlotAttemptPort } from "./slotAttemptPort.js";
 import { readSlotAttempt } from "./slotLedger.js";
 
 /**
@@ -105,11 +109,16 @@ export interface StrandedAttempt {
  * The newest earlier firing of this row whose attempt STARTED its run and was abandoned with nothing settled.
  *
  * An attempt that never started is not stranded — nothing ran under it, and the take ahead of it covers the
- * world anyway — and neither is one whose holder still runs. A row that cannot be read is passed over: the
- * take's own slot is still judged by the ledger, and refusing a take on an old unreadable file would turn one
- * corrupt row into a row that never runs.
+ * world anyway — and neither is one whose holder still runs. A row that will not decode is passed over: the
+ * take's own slot is still judged by the ledger, and refusing a take on an old unreadable row would turn one
+ * corrupt row into a row that never runs. A store that cannot be reached is NOT passed over — reading an outage as
+ * "nothing stranded" would answer for rows nobody read — so it refuses.
  *
- * @param home the state home the ledger lives under
+ * The walk reads one row per instant, each its own small read; a scan of the whole ledger would cost more, and
+ * grows with time, where the walk is bounded by twice {@link STRANDED_LOOKBACK}.
+ *
+ * @param slotAttempts the slot ledger's port
+ * @param home the state home the ledger belongs to
  * @param recipeId the row being taken
  * @param cadence the row's cron expression, to walk its firings backwards
  * @param slotIso the firing being taken, exclusive
@@ -117,9 +126,10 @@ export interface StrandedAttempt {
  * @param processAlive probes a stored attempt's holder pid
  * @param coveredBeforeIso when the row's lifted failure hold was placed — an attempt taken before it is that
  *   hold's, already answered by its fix or the owner's `clearedBy`; `null` when the row carries no lifted failure hold
- * @returns the stranded attempt, or `null` when none stands behind this slot
+ * @returns the stranded attempt, `null` when none stands behind this slot, or why the ledger could not be read
  */
-export function findStrandedAttempt({
+export async function findStrandedAttempt({
+  slotAttempts,
   home,
   recipeId,
   cadence,
@@ -128,6 +138,7 @@ export function findStrandedAttempt({
   processAlive,
   coveredBeforeIso,
 }: {
+  readonly slotAttempts: RecipeSlotAttemptPort;
   readonly home: string;
   readonly recipeId: string;
   readonly cadence: string;
@@ -135,30 +146,58 @@ export function findStrandedAttempt({
   readonly nowIso: string;
   readonly processAlive: ProcessAlive;
   readonly coveredBeforeIso: string | null;
-}): StrandedAttempt | null {
+}): Promise<Result<StrandedAttempt | null, RecipeSlotAttemptError>> {
   const slots = walkedSlots({ cadence, slotIso });
   if (slots === null) {
-    return null;
+    return ok(null);
   }
   for (const firingIso of slots) {
-    const stored = readSlotAttempt({ home, recipeId, slotIso: firingIso });
+    const stored = await readSlotAttempt({ home, recipeId, slotAttempts, slotIso: firingIso });
+    if (stored.isErr() && stored.error.code !== "SLOT_UNREADABLE") {
+      return err(stored.error);
+    }
     if (stored.isErr() || stored.value === null) {
       continue;
     }
-    if (coveredBeforeIso !== null && Date.parse(stored.value.startedAtIso) < Date.parse(coveredBeforeIso)) {
-      continue;
-    }
-    const holderAlive = holderAliveFor({ processAlive, stored: stored.value });
-    // A holder still running past its lease reads abandoned too. It is a long run, not a dead one — the
-    // lease is never renewed mid-run (`AGENTS.md` rule 2) — so it is passed over rather than killed, and a
-    // later take finds it once it is gone.
-    if (holderAlive === true) {
-      continue;
-    }
-    const verdict = judgeSlotAttempt({ holderAlive, nowIso, stored: stored.value });
-    if (verdict.kind === "abandoned" && verdict.ran) {
-      return { slotIso: firingIso, verdict };
+    const stranded = strandedVerdictOf({ coveredBeforeIso, nowIso, processAlive, stored: stored.value });
+    if (stranded !== undefined) {
+      return ok({ slotIso: firingIso, verdict: stranded });
     }
   }
-  return null;
+  return ok(null);
+}
+
+/**
+ * One stored attempt's verdict when it is a stranded one — abandoned after its run started, by a holder no longer
+ * alive, and not answered already by a lifted hold — or `undefined`.
+ *
+ * @param stored the attempt as the ledger holds it
+ * @param coveredBeforeIso when the row's lifted failure hold was placed, or `null` when it carries none
+ * @param processAlive probes the attempt's holder pid
+ * @param nowIso the reference instant
+ * @returns the abandoned verdict, or `undefined` when this attempt is not the stranded one
+ */
+function strandedVerdictOf({
+  stored,
+  coveredBeforeIso,
+  processAlive,
+  nowIso,
+}: {
+  readonly stored: RecipeSlotAttempt;
+  readonly coveredBeforeIso: string | null;
+  readonly processAlive: ProcessAlive;
+  readonly nowIso: string;
+}): StrandedAttempt["verdict"] | undefined {
+  if (coveredBeforeIso !== null && Date.parse(stored.startedAtIso) < Date.parse(coveredBeforeIso)) {
+    return undefined;
+  }
+  const holderAlive = holderAliveFor({ processAlive, stored });
+  // A holder still running past its lease reads abandoned too. It is a long run, not a dead one — the
+  // lease is never renewed mid-run (`AGENTS.md` rule 2) — so it is passed over rather than killed, and a
+  // later take finds it once it is gone.
+  if (holderAlive === true) {
+    return undefined;
+  }
+  const verdict = judgeSlotAttempt({ holderAlive, nowIso, stored });
+  return verdict.kind === "abandoned" && verdict.ran ? verdict : undefined;
 }

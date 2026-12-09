@@ -85,7 +85,13 @@ export async function newestAuthoredBody({
  * @param named the `--home` value, when given
  * @returns the state home
  */
-export function authoredHomeOf({ named, deps }: { named: string | undefined; deps: AuthoredVerbDeps }): string {
+export function authoredHomeOf({
+  named,
+  deps,
+}: {
+  named: string | undefined;
+  deps: Pick<AuthoredVerbDeps, "defaultHome">;
+}): string {
   if (named === undefined) {
     return deps.defaultHome();
   }
@@ -108,7 +114,7 @@ export function refuseAuthoredUsage({
   problems: readonly string[];
   usage: string;
   verb: string;
-  deps: AuthoredVerbDeps;
+  deps: Pick<AuthoredVerbDeps, "writeDiagnostic">;
 }): number {
   for (const line of problems) {
     deps.writeDiagnostic(`store ${verb}: ${line}`);

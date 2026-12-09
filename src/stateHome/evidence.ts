@@ -84,8 +84,9 @@ export interface EvidenceStateHomePaths {
   readonly fanout: string;
   /**
    * Detective waves planned OUTSIDE a bot turn: one directory per wave, holding the brief and the report for
-   * each detective. A wave planned with `--ask` lands in `live.slack.detectives` instead, inside the turn's
-   * record set.
+   * each detective. A wave planned with `--ask` belongs to the turn instead: its record is a row of the store's
+   * `slack-detective-waves` register and its working briefs and reports sit in the home's runtime directory
+   * (`../stateRuntime.ts`'s `detectiveWavesDir`).
    *
    * Its own root rather than a subdirectory of {@link fanout}, because the two carry different things: a
    * fan-out plan hands a reader a SHARD of already-selected records, while a detective brief hands it a

@@ -18,7 +18,7 @@ import { MAX_DEATHS_PER_WINDOW, REARM_WINDOW_MS } from "../../../live/listen/sup
 
 /** `slopweaver listen arm`'s usage line. */
 export const LISTEN_ARM_USAGE =
-  "usage: slopweaver listen arm [--background] [--channels <C1,C2,…> | --dm-only] [--queue <path>]\n" +
+  "usage: slopweaver listen arm [--background] [--channels <C1,C2,…> | --dm-only]\n" +
   "                              [--thread-replies <C1,C2,…>] [--home <dir>]\n" +
   "                             [--json]\n" +
   "  Print the ONE shell line the visible loop session runs to start the listener, with a fresh arm id.\n" +
@@ -40,7 +40,7 @@ export const LISTEN_ARM_USAGE =
   "                  `listen arm` without the flag, not letting the arm die.\n" +
   "  --dm-only       arm a listener that acts ONLY on 1:1 DM tags: prove the bot privately before going public.\n" +
   "                  Either scope is recorded on the arm, so `listen supervise` re-arms inside it after a death.\n" +
-  "  --queue <path>  where captured tags are durably appended (default: $home/live/listener/queue.jsonl)";
+  "  The printed listen line always records every captured tag in the store's listener-captures ledger.";
 
 /** `slopweaver listen status`'s usage line. */
 export const LISTEN_STATUS_USAGE =
@@ -62,7 +62,7 @@ export const LISTEN_STATUS_USAGE =
 
 /** `slopweaver listen supervise`'s usage line. */
 export const LISTEN_SUPERVISE_USAGE =
-  "usage: slopweaver listen supervise [--queue <path>] [--home <dir>] [--json]\n" +
+  "usage: slopweaver listen supervise [--home <dir>] [--json]\n" +
   "  ONE death-watch tick, for the loop session to run on its own poll. Judges liveness; on a death it\n" +
   `  journals it, counts the deaths, and answers: re-arm (printing the command to run) or — after\n` +
   `  ${String(MAX_DEATHS_PER_WINDOW)} deaths inside ${String(Math.round(REARM_WINDOW_MS / 60_000))} minutes — ESCALATE, leaving the bot deliberately DOWN with a\n` +
@@ -94,7 +94,7 @@ export const LISTEN_RECONCILE_USAGE =
 /** The single usage line, printed on a parse error and by `--help`. */
 export const LISTEN_USAGE =
   "usage: slopweaver listen [--check] [--once] [--emit] [--json] [--follow] [--deadline-ms <epoch>]\n" +
-  "                          [--channels <C1,C2,…> | --dm-only] [--queue <path>] [--heartbeat <arm-id>]\n" +
+  "                          [--channels <C1,C2,…> | --dm-only] [--queue] [--heartbeat <arm-id>]\n" +
   "                          [--thread-replies <C1,C2,…>] [--home <dir>]\n" +
   "  Opens a Socket Mode connection and captures the next message where the bot is ADDRESSED. Address means\n" +
   "  an EXPLICIT tag on both surfaces — an app_mention in a channel, or a 1:1 DM whose text tags the bot —\n" +
@@ -124,9 +124,10 @@ export const LISTEN_USAGE =
   '           {"kind":"clock-wake","deadlineMs":...} — replacing the plain unwrapped mention this verb\n' +
   "           otherwise prints; without --deadline-ms, output is byte-for-byte unchanged. Progress narration\n" +
   "           moves to stderr in this mode too, for the same reason --follow's does.\n" +
-  "  --queue <path>  ALSO append every captured tag as a JSONL line to <path> (created, and its parent\n" +
-  "                  directory, if missing; fsync'd per line) — the durable copy a dead consumer can\n" +
-  "                  still read off disk. Combines with any of the modes above.\n" +
+  "  --queue         ALSO record every captured tag as one line in the store's listener-captures ledger — the\n" +
+  "                  durable copy a dead consumer leaves behind. Recorded, never consumed: nothing reads it back\n" +
+  "                  to answer, and a tag with no session running stays a no-op. Combines with any of the modes\n" +
+  "                  above; `--follow --queue` is the one shape allowed to capture with no session.\n" +
   "  --channels <C1,C2,…>  act ONLY on a tag in these conversation ids (C…, G…, or a DM's D…). A tag anywhere\n" +
   "                  else is dropped before the responder whitelist: no reply, no reaction, no queue line,\n" +
   "                  nothing emitted, and it does not count for --once — so nothing is left stranded.\n" +

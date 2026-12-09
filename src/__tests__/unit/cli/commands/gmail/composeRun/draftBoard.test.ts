@@ -45,6 +45,7 @@ function boardJournal({ home, mail }: { home: string; mail: MailAskAction }): vo
 function boardArgs({ home, mail }: { home: string; mail: MailAskAction }): Parameters<typeof runGmailDraft>[0]["args"] {
   return {
     board: { expect: mailActionDigest({ action: mail, slug: BOARD_SLUG }), slug: BOARD_SLUG },
+    clearAbandonedClaim: false,
     dryRun: false,
     formSource: undefined,
     home,
@@ -175,6 +176,31 @@ describe("runGmailDraft --board", () => {
         expect(await runGmailDraft({ args: boardArgs({ home, mail: BOARD_MAIL }), deps: next })).toBe(EXIT_ERROR);
         expect(recorded.stored).toEqual([]);
         expect(recorded.diagnostics.join("\n")).toContain("ended without a receipt");
+        expect(recorded.diagnostics.join("\n")).toContain("--clear-abandoned-claim");
+      },
+    });
+  });
+
+  it("lets the next press draft once `--clear-abandoned-claim` removes the claim a dead press left", async () => {
+    await withHome({
+      run: async ({ home }) => {
+        boardJournal({ home, mail: BOARD_MAIL });
+        const recorded = recorder();
+        const base = depsFor({ home, recorded });
+        const lost: GmailComposeDeps = {
+          ...base,
+          applyDraft: async () => err(GmailErrors.apiFailed({ message: "ECONNRESET" })),
+        };
+        expect(await runGmailDraft({ args: boardArgs({ home, mail: BOARD_MAIL }), deps: lost })).toBe(EXIT_ERROR);
+        const dead: GmailComposeDeps = { ...base, pidAlive: () => false };
+        const clear = { ...boardArgs({ home, mail: BOARD_MAIL }), clearAbandonedClaim: true };
+
+        expect(await runGmailDraft({ args: clear, deps: { ...dead, pidAlive: () => true } })).toBe(EXIT_ERROR);
+        expect(recorded.diagnostics.join("\n")).toContain("is being drafted right now by process");
+        expect(await runGmailDraft({ args: clear, deps: dead })).toBe(EXIT_OK);
+        expect(recorded.out.join("\n")).toContain("no abandoned claim remains");
+        expect(await runGmailDraft({ args: boardArgs({ home, mail: BOARD_MAIL }), deps: base })).toBe(EXIT_OK);
+        expect(recorded.stored).toHaveLength(1);
       },
     });
   });

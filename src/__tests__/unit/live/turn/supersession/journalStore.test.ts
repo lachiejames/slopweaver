@@ -5,11 +5,11 @@
  * filesystem use `.claude/rules/testing.md` allows — because the property worth proving is that what the
  * writer emits is what the reader accepts, and two in-memory shapes agreeing proves nothing about that.
  */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-
+import type { SupersessionError } from "../../../../../live/turn/supersession/errors.js";
 import {
   supersessionAttempts,
   supersessionEventLine,
@@ -17,11 +17,27 @@ import {
   supersessionSettled,
 } from "../../../../../live/turn/supersession/journal.js";
 import {
-  appendSupersessionEvent,
-  parseSupersessionLog,
-  readSupersessionLog,
-  supersessionLogPath,
-} from "../../../../../live/turn/supersession/store.js";
+  SUPERSESSION_LEDGER_ERRORS,
+  type SupersessionLogPort,
+  supersessionLogPortOver,
+} from "../../../../../live/turn/supersession/port.js";
+import { parseSupersessionLog } from "../../../../../live/turn/supersession/store.js";
+import { supersessionImportFiles } from "../../../../../live/turn/supersession/supersessionHomeImport.js";
+import { type InMemoryLedger, inMemoryLedger } from "../../../../ledgerFake.js";
+
+/** The supersession journal's port over a fresh in-memory `slack-supersessions` ledger, and the ledger under it. */
+function memoryJournal({ seed = [] }: { seed?: readonly string[] } = {}): {
+  readonly journal: SupersessionLogPort;
+  readonly ledger: InMemoryLedger<SupersessionError>;
+} {
+  const ledger = inMemoryLedger({
+    errors: SUPERSESSION_LEDGER_ERRORS,
+    importFiles: supersessionImportFiles,
+    now: () => new Date("2026-12-01T00:00:00.000Z"),
+    seed: seed.map((line) => ({ line, stream: "" })),
+  });
+  return { journal: supersessionLogPortOver({ ledger }), ledger };
+}
 
 const TARGET = "1790054484.916599";
 const ANSWER = "1790056000.111111";
@@ -109,61 +125,78 @@ describe("the rows", () => {
   });
 });
 
-describe("the store", () => {
-  it("round-trips a row through a real file under the home it was given", () => {
+describe("the journal port", () => {
+  it("round-trips a row through the ledger", async () => {
+    const { journal } = memoryJournal();
     const home = freshHome();
-    appendSupersessionEvent({ event: INTENT, home });
+    await journal.appendIntent({ home, intent: INTENT });
 
-    expect(readSupersessionLog({ home }).events).toEqual([INTENT]);
+    const read = await journal.read({ home });
+
+    expect(read._unsafeUnwrap()).toEqual({ events: [INTENT], unreadable: [] });
   });
 
-  it("writes the journal owner-only, and its directory too", () => {
-    const home = freshHome();
-    appendSupersessionEvent({ event: INTENT, home });
-    const path = supersessionLogPath({ home });
+  it("reads a journal nobody wrote as empty, not as a failure", async () => {
+    const { journal } = memoryJournal();
 
-    expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(statSync(join(path, "..")).mode & 0o777).toBe(0o700);
-  });
+    const read = await journal.read({ home: freshHome() });
 
-  it("reads an absent journal as an empty result, not as a failure", () => {
-    expect(readSupersessionLog({ home: freshHome() })).toEqual({
-      events: [],
-      readFailure: undefined,
-      unreadable: [],
-    });
+    expect(read._unsafeUnwrap()).toEqual({ events: [], unreadable: [] });
     expect(parseSupersessionLog({ text: "" }).events).toEqual([]);
   });
 
-  // The other half of that pair, and the one found missing: a journal that EXISTS and
-  // cannot be opened must not read as the fresh install above, because `atMostOnce.ts` treats an empty
-  // list as "never attempted" and would let a repeated turn delete a second time.
-  it("reports a journal that exists and cannot be opened, rather than answering no rows", () => {
-    const home = freshHome();
-    appendSupersessionEvent({ event: INTENT, home });
-    chmodSync(supersessionLogPath({ home }), 0o200);
-    const read = readSupersessionLog({ home });
+  // The other half of that pair: a journal the store cannot give must not read as the fresh install above, because
+  // `atMostOnce.ts` treats an empty list as "never attempted" and would let a repeated turn delete a second time.
+  it("refuses an unreachable store rather than answering no rows", async () => {
+    const { journal, ledger } = memoryJournal();
+    ledger.failNext({ code: "storeUnavailable" });
 
-    expect(read.events).toEqual([]);
-    expect(read.readFailure).toContain("EACCES");
+    const read = await journal.read({ home: freshHome() });
+
+    expect(read._unsafeUnwrapErr().code).toBe("SUPERSESSION_STORE_UNAVAILABLE");
   });
 
-  // Torn tail: a process that died partway through its own append left the journal without a
-  // trailing newline, the next row was written straight onto it, and BOTH became one unparseable line —
-  // so the fold never saw that pair and a repeated correction deleted a second time.
-  it("starts its own line when a torn earlier append left no trailing newline", () => {
+  it("never reads the retired file when the store is unreachable", async () => {
     const home = freshHome();
-    const path = supersessionLogPath({ home });
+    const path = join(home, "live", "slack", "supersessions.jsonl");
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, "{", { encoding: "utf8" });
-    appendSupersessionEvent({ event: INTENT, home });
-    const read = readSupersessionLog({ home });
+    writeFileSync(path, `${supersessionEventLine({ event: INTENT })}\n`, "utf8");
+    const { journal, ledger } = memoryJournal();
+    ledger.failNext({ code: "storeUnavailable" });
 
-    expect(read.events).toEqual([INTENT]);
-    expect(read.unreadable).toEqual([1]);
+    const read = await journal.read({ home });
+
+    expect(read._unsafeUnwrapErr().code).toBe("SUPERSESSION_STORE_UNAVAILABLE");
+    expect(ledger.store.opened).toBe(0);
   });
 
-  it("keeps both rows of one settled supersession, in the order they were appended", () => {
+  it("imports the retired file once and ignores a row appended to it afterwards", async () => {
+    const home = freshHome();
+    const path = join(home, "live", "slack", "supersessions.jsonl");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${supersessionEventLine({ event: INTENT })}\n`, "utf8");
+    const { journal } = memoryJournal();
+
+    const first = await journal.read({ home });
+    writeFileSync(path, `${supersessionEventLine({ event: INTENT })}\n${supersessionEventLine({ event: INTENT })}\n`);
+    const second = await journal.read({ home });
+
+    expect(first._unsafeUnwrap().events).toEqual([INTENT]);
+    expect(second._unsafeUnwrap().events).toEqual([INTENT]);
+  });
+
+  // Torn tail: an imported journal whose last line was cut mid-write is one unreadable line, counted by position, and
+  // the guard refuses on it rather than reading around it.
+  it("reports a torn line by its position and keeps the readable rows around it", async () => {
+    const { journal } = memoryJournal({ seed: ["{", supersessionEventLine({ event: INTENT })] });
+
+    const read = await journal.read({ home: freshHome() });
+
+    expect(read._unsafeUnwrap()).toEqual({ events: [INTENT], unreadable: [1] });
+  });
+
+  it("keeps both rows of one settled supersession, in the order they were appended", async () => {
+    const { journal } = memoryJournal();
     const home = freshHome();
     const settled = supersessionSettled({
       outcome: "deleted",
@@ -171,10 +204,40 @@ describe("the store", () => {
       tsIso: "2026-09-22T06:25:01.000Z",
       turnId: TURN,
     });
-    appendSupersessionEvent({ event: INTENT, home });
-    appendSupersessionEvent({ event: settled, home });
+    await journal.appendIntent({ home, intent: INTENT });
+    await journal.appendResult({ home, result: settled });
 
-    expect(readSupersessionLog({ home }).events).toEqual([INTENT, settled]);
+    const read = await journal.read({ home });
+
+    expect(read._unsafeUnwrap().events).toEqual([INTENT, settled]);
+  });
+
+  // The race a read-then-append guard could not close: the second intent for the same (turn, target) is refused by
+  // the ledger's unique key, naming the instant of the first.
+  it("refuses a second intent for the same turn and target as ALREADY_ATTEMPTED, naming the first's instant", async () => {
+    const { journal } = memoryJournal();
+    const home = freshHome();
+    await journal.appendIntent({ home, intent: INTENT });
+
+    const second = await journal.appendIntent({ home, intent: { ...INTENT, tsIso: "2026-09-22T07:00:00.000Z" } });
+
+    expect(second._unsafeUnwrapErr()).toEqual({
+      code: "ALREADY_ATTEMPTED",
+      intendedIso: INTENT.tsIso,
+      message: expect.stringContaining(TARGET),
+      ts: TARGET,
+    });
+    expect((await journal.read({ home }))._unsafeUnwrap().events).toEqual([INTENT]);
+  });
+
+  it("lets the same turn journal an intent for a different target", async () => {
+    const { journal } = memoryJournal();
+    const home = freshHome();
+    await journal.appendIntent({ home, intent: INTENT });
+
+    const other = await journal.appendIntent({ home, intent: { ...INTENT, targetTs: "1790050000.000200" } });
+
+    expect(other.isOk()).toBe(true);
   });
 
   it("reports an unreadable line by number and keeps the readable rows around it", () => {

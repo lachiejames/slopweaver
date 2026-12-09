@@ -4,7 +4,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -18,7 +18,10 @@ import {
   repairingTakeIsos,
   repairRowLiveness,
 } from "../../../../live/automation/repairTake.js";
+import { recipeStoreErrors } from "../../../../live/automation/storeErrors.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../ledgerFake.js";
+import { memoryRepairTakeLedger, memoryRepairTakePort } from "../../../recipeStore/repairTakeFake.js";
 
 const NOW_ISO = "2026-09-27T15:00:00.000Z";
 const LATER_ISO = "2026-09-27T16:00:00.000Z";
@@ -67,23 +70,98 @@ describe("parseRepairTake", () => {
   });
 });
 
+/** Put `text` at the retired repairs register's path, creating its directory. */
+function seedRetired({ text }: { text: string | Buffer }): void {
+  const path = stateHomePaths({ home }).live.recipe.repairsJsonl;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
 describe("appendRepairTake and readRepairTakes", () => {
-  it("reads an absent register as no take ever written", () => {
-    expect(unwrap(readRepairTakes({ home }))).toEqual({ takes: [], unparsed: [] });
+  it("reads an empty register, with no retired file, as no take ever written", async () => {
+    expect(unwrap(await readRepairTakes({ home, repairs: memoryRepairTakePort() }))).toEqual({
+      takes: [],
+      unparsed: [],
+    });
   });
 
-  it("round-trips takes in order, and numbers a line that did not read rather than dropping the rest", () => {
-    unwrap(appendRepairTake({ home, take: { recipeId: "a", row: "fix-a", takenIso: NOW_ISO } }));
-    writeFileSync(stateHomePaths({ home }).live.recipe.repairsJsonl, '{"recipeId":"b"}\n', { flag: "a" });
-    unwrap(appendRepairTake({ home, take: { recipeId: "c", row: "fix-c", takenIso: LATER_ISO } }));
-
-    expect(unwrap(readRepairTakes({ home }))).toEqual({
+  it("round-trips takes in order", async () => {
+    const repairs = memoryRepairTakePort();
+    unwrap(await appendRepairTake({ home, repairs, take: { recipeId: "a", row: "fix-a", takenIso: NOW_ISO } }));
+    unwrap(await appendRepairTake({ home, repairs, take: { recipeId: "c", row: "fix-c", takenIso: LATER_ISO } }));
+    expect(unwrap(await readRepairTakes({ home, repairs }))).toEqual({
       takes: [
         { recipeId: "a", row: "fix-a", takenIso: NOW_ISO },
         { recipeId: "c", row: "fix-c", takenIso: LATER_ISO },
       ],
-      unparsed: [2],
+      unparsed: [],
     });
+  });
+
+  it("imports the retired file line for line, numbering a torn or non-UTF-8 line rather than dropping the rest", async () => {
+    seedRetired({
+      text: Buffer.concat([
+        Buffer.from(`${JSON.stringify({ recipeId: "a", row: "fix-a", takenIso: NOW_ISO })}\n{"recipeId":"b"}\n`),
+        Buffer.from([0xff, 0x0a]),
+        Buffer.from(`${JSON.stringify({ recipeId: "c", row: "fix-c", takenIso: LATER_ISO })}\n`),
+      ]),
+    });
+    const ledger = memoryRepairTakeLedger();
+    const repairs = memoryRepairTakePort({ ledger });
+    expect(unwrap(await readRepairTakes({ home, repairs }))).toEqual({
+      takes: [
+        { recipeId: "a", row: "fix-a", takenIso: NOW_ISO },
+        { recipeId: "c", row: "fix-c", takenIso: LATER_ISO },
+      ],
+      unparsed: [2, 3],
+    });
+    expect(ledger.store.lines.map((line) => line.importSource)).toEqual([
+      "live/recipe/repairs.jsonl",
+      "live/recipe/repairs.jsonl",
+      "live/recipe/repairs.jsonl",
+      "live/recipe/repairs.jsonl",
+    ]);
+  });
+
+  it("never reads the retired file again once imported, so a line appended to it later is lost", async () => {
+    seedRetired({ text: `${JSON.stringify({ recipeId: "a", row: "fix-a", takenIso: NOW_ISO })}\n` });
+    const repairs = memoryRepairTakePort();
+    expect(unwrap(await readRepairTakes({ home, repairs })).takes).toHaveLength(1);
+    seedRetired({ text: `${JSON.stringify({ recipeId: "z", row: "fix-z", takenIso: NOW_ISO })}\n` });
+    expect(unwrap(await readRepairTakes({ home, repairs })).takes.map((take) => take.recipeId)).toEqual(["a"]);
+  });
+
+  it("refuses with the outage on a store that is down, never reading the retired file", async () => {
+    seedRetired({ text: `${JSON.stringify({ recipeId: "a", row: "fix-a", takenIso: NOW_ISO })}\n` });
+    const ledger = memoryRepairTakeLedger();
+    ledger.failNext({ code: "storeUnavailable" });
+    const read = await readRepairTakes({ home, repairs: memoryRepairTakePort({ ledger }) });
+    expect(unwrapErr(read)).toEqual(
+      recipeStoreErrors({ register: "repairs" }).storeUnavailable({
+        doing: "be opened",
+        reason: LEDGER_FAKE_OUTAGE_REASON,
+      }),
+    );
+    expect(ledger.store.lines).toEqual([]);
+  });
+
+  it("refuses an append on a store that is down, and writes nothing", async () => {
+    const ledger = memoryRepairTakeLedger();
+    ledger.failNext({ code: "storeUnavailable" });
+    const appended = await appendRepairTake({
+      home,
+      repairs: memoryRepairTakePort({ ledger }),
+      take: { recipeId: "a", row: "fix-a", takenIso: NOW_ISO },
+    });
+    expect(unwrapErr(appended).code).toBe("REPAIRS_STORE_UNAVAILABLE");
+    expect(ledger.store.lines).toEqual([]);
+  });
+
+  it("refuses an import of a retired path it cannot read as a file", async () => {
+    mkdirSync(stateHomePaths({ home }).live.recipe.repairsJsonl, { recursive: true });
+    expect(unwrapErr(await readRepairTakes({ home, repairs: memoryRepairTakePort() })).code).toBe(
+      "REPAIRS_IMPORT_UNREADABLE",
+    );
   });
 });
 

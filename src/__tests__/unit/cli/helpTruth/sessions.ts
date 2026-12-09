@@ -3,7 +3,10 @@
  * whose header says what each table proves.
  */
 
-import { MACHINE_CAPACITY_FLAG_NAMES, parseMachineCapacityArgs } from "../../../../cli/commands/machine/capacity.js";
+import {
+  MACHINE_CAPACITY_FLAG_NAMES,
+  parseMachineCapacityArgs,
+} from "../../../../cli/commands/machine/capacityOptions.js";
 import {
   MACHINE_DISK_LIMITS_FLAG_NAMES,
   parseMachineDiskLimitsArgs,

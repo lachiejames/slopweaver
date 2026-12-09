@@ -1,11 +1,10 @@
 /**
- * The permanent conversation-ignore registry's durability path: a real round-trip against a temp home,
- * because this function's whole job IS a filesystem effect — there is no pure core to extract it into and
- * test instead. The channel-keyed sibling of `ignoreStore.test.ts`.
+ * The permanent conversation-ignore registry's store edge, over the real port and the in-memory
+ * `slack-ignored-conversations` ledger. The channel-keyed sibling of `ignoreStore.test.ts`.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -13,9 +12,9 @@ import type { IgnoredConversation } from "../../../../live/ask/ignoredConversati
 import {
   appendIgnoredConversation,
   currentlyIgnoredConversations,
-  ignoredConversationsPath,
   readIgnoredConversationsText,
 } from "../../../../live/ask/ignoredConversationStore.js";
+import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -40,54 +39,82 @@ const ENTRY: IgnoredConversation = {
   schemaVersion: 1,
 };
 
-describe("ignoredConversationsPath", () => {
-  it("resolves under live/slack/ignored-conversations.jsonl beneath the given home", () => {
-    const home = tempHome();
-
-    expect(ignoredConversationsPath({ home })).toBe(join(home, "live", "slack", "ignored-conversations.jsonl"));
-  });
-});
-
 describe("appendIgnoredConversation / readIgnoredConversationsText", () => {
-  it("creates the file and its parent directory when neither exists", () => {
+  it("stores one line per entry and reads them back in call order", async () => {
     const home = tempHome();
-
-    appendIgnoredConversation({ entry: ENTRY, home });
-
-    expect(readIgnoredConversationsText({ home })).toBe(`${JSON.stringify(ENTRY)}\n`);
-  });
-
-  it("appends rather than overwrites — one JSONL line per call, in call order", () => {
-    const home = tempHome();
+    const { ledgers } = inMemoryAskLedgers();
     const second: IgnoredConversation = { ...ENTRY, channel: "C_OTHER" };
 
-    appendIgnoredConversation({ entry: ENTRY, home });
-    appendIgnoredConversation({ entry: second, home });
+    await appendIgnoredConversation({ entry: ENTRY, home, ignoredConversations: ledgers.ignoredConversations });
+    await appendIgnoredConversation({ entry: second, home, ignoredConversations: ledgers.ignoredConversations });
 
-    expect(readIgnoredConversationsText({ home })).toBe(`${JSON.stringify(ENTRY)}\n${JSON.stringify(second)}\n`);
+    const text = await readIgnoredConversationsText({ home, ignoredConversations: ledgers.ignoredConversations });
+    expect(text._unsafeUnwrap()).toBe(`${JSON.stringify(ENTRY)}\n${JSON.stringify(second)}\n`);
   });
 
-  it("reads an absent registry as the empty string, not an error", () => {
-    const home = tempHome();
+  it("reads a registry nobody ever wrote as the empty string", async () => {
+    const { ledgers } = inMemoryAskLedgers();
 
-    expect(readIgnoredConversationsText({ home })).toBe("");
+    const text = await readIgnoredConversationsText({
+      home: tempHome(),
+      ignoredConversations: ledgers.ignoredConversations,
+    });
+
+    expect(text._unsafeUnwrap()).toBe("");
   });
 });
 
 describe("currentlyIgnoredConversations", () => {
-  it("survives a restart — a fresh read off disk still finds an entry an earlier process wrote", () => {
+  it("finds an entry an earlier process wrote — nothing is cached across the call", async () => {
     const home = tempHome();
+    const { ledgers } = inMemoryAskLedgers();
+    await appendIgnoredConversation({ entry: ENTRY, home, ignoredConversations: ledgers.ignoredConversations });
 
-    appendIgnoredConversation({ entry: ENTRY, home });
+    const ignored = await currentlyIgnoredConversations({ home, ignoredConversations: ledgers.ignoredConversations });
 
-    // A brand-new read, exactly what a fresh process does — nothing cached across this call.
-    const ignored = currentlyIgnoredConversations({ home });
-    expect(ignored.get(ENTRY.channel)).toEqual(ENTRY);
+    expect(ignored._unsafeUnwrap().get(ENTRY.channel)).toEqual(ENTRY);
   });
 
-  it("reads an absent registry as an empty map", () => {
-    const home = tempHome();
+  it("reads an empty registry as an empty map", async () => {
+    const { ledgers } = inMemoryAskLedgers();
 
-    expect(currentlyIgnoredConversations({ home }).size).toBe(0);
+    const ignored = await currentlyIgnoredConversations({
+      home: tempHome(),
+      ignoredConversations: ledgers.ignoredConversations,
+    });
+
+    expect(ignored._unsafeUnwrap().size).toBe(0);
+  });
+
+  it("imports the retired file once and ignores a later change to it", async () => {
+    const home = tempHome();
+    const path = join(home, "live", "slack", "ignored-conversations.jsonl");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(ENTRY)}\n`, "utf8");
+    const { ledgers } = inMemoryAskLedgers();
+
+    const first = await currentlyIgnoredConversations({ home, ignoredConversations: ledgers.ignoredConversations });
+    writeFileSync(path, `${JSON.stringify({ ...ENTRY, channel: "C_LATER" })}\n`, "utf8");
+    const second = await currentlyIgnoredConversations({ home, ignoredConversations: ledgers.ignoredConversations });
+
+    expect([...first._unsafeUnwrap().keys()]).toEqual([ENTRY.channel]);
+    expect([...second._unsafeUnwrap().keys()]).toEqual([ENTRY.channel]);
+  });
+
+  it("refuses an outage instead of reading an empty registry, and never reads the retired file", async () => {
+    const home = tempHome();
+    const path = join(home, "live", "slack", "ignored-conversations.jsonl");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(ENTRY)}\n`, "utf8");
+    const fake = inMemoryAskLedgers();
+    fake.ignoredConversations.failNext({ code: "storeUnavailable" });
+
+    const ignored = await currentlyIgnoredConversations({
+      home,
+      ignoredConversations: fake.ledgers.ignoredConversations,
+    });
+
+    expect(ignored._unsafeUnwrapErr().code).toBe("ASK_LEDGER_STORE_UNAVAILABLE");
+    expect(fake.ignoredConversations.store.opened).toBe(0);
   });
 });

@@ -16,8 +16,8 @@ import { EXIT_ERROR } from "../../exitCodes.js";
 
 /** The seams the pin step performs its effects through. */
 export interface TriagePinDeps {
-  readonly pin: (args: { card: GmailTriageCard; home: string }) => Result<{ readonly path: string }, TriageCardError>;
-  readonly readCard: (args: { slug: string; home: string }) => Result<GmailTriageCard, TriageCardError>;
+  readonly pin: (args: { card: GmailTriageCard; home: string }) => Promise<Result<void, TriageCardError>>;
+  readonly readCard: (args: { slug: string; home: string }) => Promise<Result<GmailTriageCard, TriageCardError>>;
   /** Store the mail a card is about to pin, so the Queue draws it from this home rather than from Gmail. */
   readonly capture: (args: {
     card: GmailTriageCard;
@@ -102,7 +102,7 @@ async function afterPinFailure({
   home: string;
 }): Promise<number> {
   deps.writeDiagnostic(error.message);
-  const standing = deps.readCard({ home, slug: card.slug });
+  const standing = await deps.readCard({ home, slug: card.slug });
   if (standing.isOk() && isThisPin({ card, standing: standing.value })) {
     deps.writeDiagnostic(`gmail triage: the pin for ${card.slug} was written whole, so its stored mail stays`);
     return EXIT_ERROR;
@@ -132,7 +132,7 @@ async function pinUnderLock({
   heldBack: number;
   home: string;
 }): Promise<number | undefined> {
-  const existing = deps.readCard({ home, slug: card.slug });
+  const existing = await deps.readCard({ home, slug: card.slug });
   if (existing.isOk()) {
     deps.writeDiagnostic(TriageCardErrors.alreadyPinned({ slug: card.slug }).message);
     return EXIT_ERROR;
@@ -148,7 +148,7 @@ async function pinUnderLock({
   }
   const stored = String(captured.value.store.mails.length);
   deps.writeDiagnostic(`gmail triage: stored ${stored} message(s) for card ${card.slug} at ${captured.value.path}`);
-  const pinned = deps.pin({ card, home });
+  const pinned = await deps.pin({ card, home });
   if (pinned.isErr()) {
     return afterPinFailure({ card, deps, error: pinned.error, home });
   }
@@ -157,7 +157,7 @@ async function pinUnderLock({
     rest = `; ${String(heldBack)} older one(s) stay in the inbox for the next reading`;
   }
   deps.writeDiagnostic(
-    `gmail triage: pinned ${String(card.ids.length)} id(s) as card ${card.slug} at ${pinned.value.path}${rest}`,
+    `gmail triage: pinned ${String(card.ids.length)} id(s) as card ${card.slug} in store:gmail-triage-cards${rest}`,
   );
   return undefined;
 }

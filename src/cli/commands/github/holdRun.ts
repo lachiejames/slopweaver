@@ -1,10 +1,17 @@
 /**
- * `slopweaver github hold` and `slopweaver github release` — the effectful shell. Every decision lives in
+ * `slopweaver github hold` — the effectful shell; `github release` is `./releaseRun.ts`. Every decision lives in
  * `./holdCore.js` and `../../../outbound/github/mergeHold.js`; this file resolves the home, reads the clock
- * and this session's own id, replaces the hold document and publishes to the supervisor stream.
+ * and this session's own id, replaces the hold register and publishes to the supervisor stream.
  *
- * The injectable edges, the journal append and the shared LOOK at the hold document live in `./holdDeps.ts`,
- * whose header says why nothing polls a hold and why every transition is journalled.
+ * The injectable edges, the journal append and the shared LOOK at the hold live in `./holdDeps.ts`, whose header
+ * says why nothing polls a hold, why every write is one compare-and-set, and why every transition is journalled.
+ *
+ * ## A placement and a release are each ONE compare-and-set, never retried
+ *
+ * Each reads the holds with their revision, decides, and writes the whole set back pinned to that revision. A
+ * placement also carries any stale marking its read owed in that same write. A write another hold or release beat
+ * is refused with "re-run" and nothing is written, because re-judging against a register that moved is a decision
+ * the operator re-runs, not one this verb makes twice.
  *
  * ## `--status` asks whether the HOLDER is still alive
  *
@@ -17,7 +24,6 @@
  */
 import { holdLedgerRenderedLines } from "../../../outbound/github/holdLedger.js";
 import {
-  holdAgeMinutes,
   holdEvent,
   holdFor,
   holdReport,
@@ -29,21 +35,23 @@ import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { githubVerbErrorLines } from "./errors.js";
+import { type GithubHoldArgs, holderNamedBy, parseGithubHoldArgs } from "./holdCore.js";
 import {
-  type GithubHoldArgs,
-  type GithubReleaseArgs,
-  holderNamedBy,
-  parseGithubHoldArgs,
-  parseGithubReleaseArgs,
-} from "./holdCore.js";
-import { journal, type MergeHoldDeps, noteStaleHolds, productionMergeHoldDeps } from "./holdDeps.js";
-import { GITHUB_HOLD_USAGE, GITHUB_RELEASE_USAGE } from "./holdUsage.js";
+  commitNotedHolds,
+  journal,
+  type MergeHoldDeps,
+  noteStaleHolds,
+  productionMergeHoldDeps,
+  publishHoldEvent,
+  readNotedHolds,
+} from "./holdDeps.js";
+import { GITHUB_HOLD_USAGE } from "./holdUsage.js";
 
 /** Where these verbs' own arguments start in `process.argv`: after node, the script, the noun and the verb. */
 const VERB_ARG_OFFSET = 4;
 
 /** `--status`: report every standing hold, having first warned about any that has stood too long. */
-function reportStatus({
+async function reportStatus({
   args,
   deps,
   home,
@@ -51,10 +59,14 @@ function reportStatus({
   args: Extract<GithubHoldArgs, { mode: "status" }>;
   deps: MergeHoldDeps;
   home: string;
-}): number {
-  const holds = noteStaleHolds({ deps, holds: deps.readHolds({ home }), home });
+}): Promise<number> {
+  const holds = await noteStaleHolds({ deps, home });
+  if (holds.isErr()) {
+    deps.out({ line: `refused: ${holds.error.message}` });
+    return EXIT_ERROR;
+  }
   const nowIso = deps.nowIso();
-  const reports = holds.map((hold) =>
+  const reports = holds.value.map((hold) =>
     holdReport({ hold, holderLive: deps.holderLive({ holder: hold.holder }), nowIso }),
   );
   if (args.asJson) {
@@ -68,7 +80,7 @@ function reportStatus({
 }
 
 /** `--history`: report the journalled transitions, so a released hold's duration survives its release. */
-function reportHistory({
+async function reportHistory({
   args,
   deps,
   home,
@@ -76,13 +88,17 @@ function reportHistory({
   args: Extract<GithubHoldArgs, { mode: "history" }>;
   deps: MergeHoldDeps;
   home: string;
-}): number {
-  const rows = deps.readLedgerRows({ home, limit: args.limit });
+}): Promise<number> {
+  const rows = await deps.holdLedger.recent({ home, limit: args.limit });
+  if (rows.isErr()) {
+    deps.out({ line: `refused: ${rows.error.message}` });
+    return EXIT_ERROR;
+  }
   if (args.asJson) {
-    deps.out({ line: JSON.stringify({ rows }) });
+    deps.out({ line: JSON.stringify({ rows: rows.value }) });
     return EXIT_OK;
   }
-  for (const line of holdLedgerRenderedLines({ rows })) {
+  for (const line of holdLedgerRenderedLines({ rows: rows.value })) {
     deps.out({ line });
   }
   return EXIT_OK;
@@ -123,49 +139,16 @@ function reportStandingHold({
   return EXIT_ERROR;
 }
 
-/** Place a hold, or report the one that already owns this repository's queue. */
-function placeHold({
+/** What a successful placement prints. */
+function reportPlaced({
   args,
   deps,
-  home,
+  hold,
 }: {
   args: Extract<GithubHoldArgs, { mode: "place" }>;
   deps: MergeHoldDeps;
-  home: string;
+  hold: MergeHold;
 }): number {
-  const holds = noteStaleHolds({ deps, holds: deps.readHolds({ home }), home });
-  const standing = holdFor({ holds, repo: args.repo });
-  if (standing !== undefined) {
-    return reportStandingHold({ args, deps, standing });
-  }
-  const nowIso = deps.nowIso();
-  const hold: MergeHold = {
-    atIso: nowIso,
-    holder: holderNamedBy({ sessionId: deps.sessionId() }),
-    pr: args.pr,
-    repo: args.repo,
-    staleMinutes: args.staleMinutes,
-    staleWarnedAtIso: undefined,
-    why: args.why,
-  };
-  const written = deps.writeHolds({ holds: [...holds, hold], home });
-  if (written.isErr()) {
-    deps.out({ line: `refused: ${written.error.join("; ")}` });
-    return EXIT_ERROR;
-  }
-  journal({ deps, hold, home, kind: "held", nowIso });
-  deps.publish({
-    event: holdEvent({
-      hold,
-      kind: "held",
-      nowIso,
-      why:
-        `${hold.repo}#${String(hold.pr)} now owns the merge queue, held by ${hold.holder}: ${hold.why}. ` +
-        "Every other pull request in that repository is refused at `slopweaver github merge` and at " +
-        "`slopweaver github enqueue`.",
-    }),
-    home,
-  });
   if (args.asJson) {
     deps.out({ line: JSON.stringify({ held: hold }) });
     return EXIT_OK;
@@ -183,117 +166,72 @@ function placeHold({
   return EXIT_OK;
 }
 
-/**
- * Clear the hold on one repository, or say exactly why it was not cleared.
- *
- * Exported because `github merge --admin` calls it directly the moment it lands the held pull request: the
- * verb that finished the work is the one best placed to release it, and a hold that outlives its own merge
- * is exactly the state {@link noteStaleHolds} would otherwise spend half an hour discovering.
- *
- * @param deps the injectable edges
- * @param home the state home the document lives in
- * @param pr the pull request whose hold this clears
- * @param repo the repository the hold governs
- * @param sha the commit it landed as, when one is known — recorded on the supervisor stream
- * @returns the process exit code
- */
-export function releaseHold({
+/** Place a hold — one read, one compare-and-set carrying any stale marking — or report the one that stands. */
+async function placeHold({
+  args,
   deps,
   home,
-  pr,
-  repo,
-  sha,
 }: {
+  args: Extract<GithubHoldArgs, { mode: "place" }>;
   deps: MergeHoldDeps;
   home: string;
-  pr: number;
-  repo: string;
-  sha: string | undefined;
-}): number {
-  const holds = deps.readHolds({ home });
-  const standing = holdFor({ holds, repo });
-  if (standing === undefined) {
-    deps.out({ line: `no merge hold stands on ${repo}.` });
-    return EXIT_OK;
-  }
-  if (standing.pr !== pr) {
-    deps.out({
-      line:
-        `refused: ${repo}'s merge queue is held for #${String(standing.pr)}, not the requested ` +
-        `#${String(pr)} — releasing it would clear a hold that is still doing its job.`,
-    });
+}): Promise<number> {
+  const noted = await readNotedHolds({ deps, home });
+  if (noted.isErr()) {
+    deps.out({ line: `refused: ${noted.error.message}` });
     return EXIT_ERROR;
   }
-  const written = deps.writeHolds({ holds: holds.filter((hold) => hold !== standing), home });
-  if (written.isErr()) {
-    deps.out({ line: `refused: ${written.error.join("; ")}` });
-    return EXIT_ERROR;
+  const standing = holdFor({ holds: noted.value.holds, repo: args.repo });
+  if (standing !== undefined) {
+    // The read still owes any stale warning it found; a lost write here only means another reader owes it instead.
+    if (noted.value.owed.length > 0) {
+      const marked = await commitNotedHolds({ deps, holds: noted.value.holds, home, noted: noted.value });
+      if (marked.isErr()) {
+        deps.out({ line: `warning: ${marked.error.message}` });
+      }
+    }
+    return reportStandingHold({ args, deps, standing });
   }
   const nowIso = deps.nowIso();
-  const landed = sha === undefined ? "no landed commit was recorded" : `landed as ${sha}`;
-  journal({ deps, hold: standing, home, kind: "released", nowIso, sha });
-  deps.publish({
+  const hold: MergeHold = {
+    atIso: nowIso,
+    holder: holderNamedBy({ sessionId: deps.sessionId() }),
+    pr: args.pr,
+    repo: args.repo,
+    staleMinutes: args.staleMinutes,
+    staleWarnedAtIso: undefined,
+    why: args.why,
+  };
+  const written = await commitNotedHolds({ deps, holds: [...noted.value.holds, hold], home, noted: noted.value });
+  if (written.isErr()) {
+    deps.out({ line: `refused: ${written.error.message}` });
+    return EXIT_ERROR;
+  }
+  await journal({ deps, hold, home, kind: "held", nowIso });
+  await publishHoldEvent({
+    deps,
     event: holdEvent({
-      hold: standing,
-      kind: "released",
+      hold,
+      kind: "held",
       nowIso,
       why:
-        `${repo}#${String(pr)} released the merge queue after ${String(holdAgeMinutes({ hold: standing, nowIso }))}m — ` +
-        `${landed}. Every pull request in that repository may merge through the door again.`,
+        `${hold.repo}#${String(hold.pr)} now owns the merge queue, held by ${hold.holder}: ${hold.why}. ` +
+        "Every other pull request in that repository is refused at `slopweaver github merge` and at " +
+        "`slopweaver github enqueue`.",
     }),
     home,
   });
-  deps.out({ line: `released: ${repo}#${String(pr)} no longer holds the merge queue — ${landed}.` });
-  return EXIT_OK;
-}
-
-/**
- * Clear the hold ONLY when the pull request named is the one holding this repository's queue.
- *
- * The narrow shape `github merge --admin` calls the moment its own merge lands: a merge that succeeded
- * because no hold stood, or because somebody acknowledged their way past one, must not clear a hold that is
- * still doing its job for another pull request. The door releasing its own hold is half of what this whole
- * mechanism replaces — the second round of hand-typed messages carrying the landed SHA.
- *
- * @param deps the injectable edges
- * @param home the state home the document lives in
- * @param pr the pull request that just landed
- * @param repo the repository it landed in
- * @param sha the commit it landed as, recorded on the supervisor stream
- */
-export function releaseHeldPullRequest({
-  deps,
-  home,
-  pr,
-  repo,
-  sha,
-}: {
-  deps: MergeHoldDeps;
-  home: string;
-  pr: number;
-  repo: string;
-  sha: string;
-}): void {
-  if (holdFor({ holds: deps.readHolds({ home }), repo })?.pr !== pr) {
-    return;
-  }
-  releaseHold({ deps, home, pr, repo, sha });
+  return reportPlaced({ args, deps, hold });
 }
 
 /**
  * The whole `github hold` verb, with its edges injected.
  *
  * @param argv the FULL process argv; this verb's own arguments start at {@link VERB_ARG_OFFSET}
- * @param deps the injectable edges — hold document, clock, session id, stream publisher and output sink
+ * @param deps the injectable edges — hold register, journal, stream, clock, session id and output sink
  * @returns the process exit code
  */
-export function runGithubHold({
-  argv,
-  deps = productionMergeHoldDeps(),
-}: {
-  argv: readonly string[];
-  deps?: MergeHoldDeps;
-}): number {
+export async function runGithubHold({ argv, deps }: { argv: readonly string[]; deps: MergeHoldDeps }): Promise<number> {
   const parsed = parseGithubHoldArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
   if (parsed.isErr()) {
     for (const line of githubVerbErrorLines({ error: parsed.error })) {
@@ -314,36 +252,9 @@ export function runGithubHold({
 }
 
 /**
- * The whole `github release` verb, with its edges injected.
- *
- * @param argv the FULL process argv; this verb's own arguments start at {@link VERB_ARG_OFFSET}
- * @param deps the injectable edges — hold document, clock, stream publisher and output sink
- * @returns the process exit code
- */
-export function runGithubRelease({
-  argv,
-  deps = productionMergeHoldDeps(),
-}: {
-  argv: readonly string[];
-  deps?: MergeHoldDeps;
-}): number {
-  const parsed = parseGithubReleaseArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
-  if (parsed.isErr()) {
-    for (const line of parsed.error) {
-      deps.out({ line });
-    }
-    deps.out({ line: GITHUB_RELEASE_USAGE });
-    return EXIT_USAGE;
-  }
-  const args: GithubReleaseArgs = parsed.value;
-  return releaseHold({ deps, home: resolveHome({ named: args.home }), pr: args.pr, repo: args.repo, sha: args.sha });
-}
-
-/**
- * The registered `hold` command. Only `run` — every other field lives in
+ * The registered `hold` command, over the production edges. Only `run` — every other field lives in
  * `../../manifests/githubPullRequestActions.js`.
  */
-export const githubHoldCommand = defineCommand({ run: (argv: readonly string[]) => runGithubHold({ argv }) });
-
-/** The registered `release` command. Only `run` — every other field lives in `../../manifests/github.js`. */
-export const githubReleaseCommand = defineCommand({ run: (argv: readonly string[]) => runGithubRelease({ argv }) });
+export const githubHoldCommand = defineCommand({
+  run: (argv: readonly string[]) => runGithubHold({ argv, deps: productionMergeHoldDeps() }),
+});

@@ -1,6 +1,6 @@
 /**
- * The witnessed-thread snapshot on disk: missing reads as empty, corrupt refuses, a write round-trips, and the
- * gate answers only after its snapshot saved.
+ * The witnessed-thread snapshot in the store: no row reads as empty, corrupt refuses, a save round-trips by
+ * compare-and-set, a conflict refuses once, and the gate answers only after its snapshot saved.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,11 +13,19 @@ import { emptyWitnessState, type WitnessState } from "../../../../live/listen/wi
 import {
   openWitnessGate,
   parseWitnessState,
-  readWitnessState,
+  type WitnessStatePort,
   witnessGateOver,
-  writeWitnessState,
+  witnessStateDomainSeams,
+  witnessStatePortOver,
 } from "../../../../live/listen/witnessStateStore.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { singletonRegister } from "../../../../store/singletonRegister.js";
+import {
+  type MemorySingletonStore,
+  memorySingletonRegisterSeams,
+  memorySingletonStore,
+  unavailableSingletonRegisterSeams,
+} from "../../../singletonRegisterFixture.js";
 
 const ROOT = "1790000000.000100";
 const ROOT_MS = 1_790_000_000_000;
@@ -45,12 +53,36 @@ function freshHome(): string {
   return home;
 }
 
-describe("readWitnessState / writeWitnessState", () => {
-  it("reads a missing snapshot as witnessing nothing", () => {
-    expect(unwrap(readWitnessState({ home: freshHome() }))).toEqual(emptyWitnessState());
+/** The port over an in-memory store, so a test can share the store between two ports. */
+function memoryPort({ store = memorySingletonStore() }: { store?: MemorySingletonStore } = {}): WitnessStatePort {
+  return witnessStatePortOver({
+    register: singletonRegister({ seams: memorySingletonRegisterSeams({ ...witnessStateDomainSeams(), store }) }),
+  });
+}
+
+/** The port over a store that cannot be opened. */
+function unavailablePort(): WitnessStatePort {
+  return witnessStatePortOver({
+    register: singletonRegister({ seams: unavailableSingletonRegisterSeams(witnessStateDomainSeams()) }),
+  });
+}
+
+/** Write the retired snapshot under a home, as an install from before the move had it. */
+function writeRetiredSnapshot({ home, text }: { home: string; text: string }): void {
+  const path = stateHomePaths({ home }).live.slack.witnessStateJson;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
+describe("the witness state port", () => {
+  it("reads no row as witnessing nothing, with no revision", async () => {
+    const read = unwrap(await memoryPort().read({ home: freshHome() }));
+
+    expect(read).toEqual({ revision: undefined, state: undefined });
   });
 
-  it("round-trips a written snapshot", () => {
+  it("round-trips a saved snapshot and hands back the revision the next save pins to", async () => {
+    const port = memoryPort();
     const home = freshHome();
     const state: WitnessState = {
       threads: {
@@ -64,20 +96,54 @@ describe("readWitnessState / writeWitnessState", () => {
       },
       version: 1,
     };
-    unwrap(writeWitnessState({ home, state }));
+    const first = unwrap(await port.save({ expectedRevision: undefined, home, state }));
+    const second = unwrap(await port.save({ expectedRevision: first.revision, home, state }));
 
-    expect(unwrap(readWitnessState({ home }))).toEqual(state);
+    expect(second.revision).toBe(first.revision + 1);
+    expect(unwrap(await port.read({ home }))).toEqual({ revision: second.revision, state });
   });
 
-  it("refuses a corrupt snapshot rather than reading it as empty", () => {
+  it("refuses a save pinned to a revision another listener already moved, and does not retry it", async () => {
+    const port = memoryPort();
     const home = freshHome();
-    const path = stateHomePaths({ home }).live.slack.witnessStateJson;
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, "{not json");
+    const first = unwrap(await port.save({ expectedRevision: undefined, home, state: emptyWitnessState() }));
+    unwrap(await port.save({ expectedRevision: first.revision, home, state: emptyWitnessState() }));
 
-    const error = unwrapErr(readWitnessState({ home }));
+    const conflict = await port.save({ expectedRevision: first.revision, home, state: emptyWitnessState() });
+
+    expect(unwrapErr(conflict)).toEqual(WitnessStateErrors.revisionConflict({ expectedRevision: first.revision }));
+  });
+
+  it("imports the retired snapshot once and ignores a later change to the file", async () => {
+    const home = freshHome();
+    writeRetiredSnapshot({ home, text: snapshotText({ row: { witnessUserId: "U0PEER" } }) });
+    const port = memoryPort();
+
+    const first = unwrap(await port.read({ home }));
+    writeRetiredSnapshot({ home, text: snapshotText({ row: { witnessUserId: "U0OTHER" } }) });
+    const second = unwrap(await port.read({ home }));
+
+    expect(first.state!.threads["k"]!.witnessUserId).toBe("U0PEER");
+    expect(second.state!.threads["k"]!.witnessUserId).toBe("U0PEER");
+  });
+
+  it("refuses a corrupt retired snapshot rather than reading it as empty", async () => {
+    const home = freshHome();
+    writeRetiredSnapshot({ home, text: "{not json" });
+
+    const error = unwrapErr(await memoryPort().read({ home }));
+
     expect(error.code).toBe("WITNESS_STATE_MALFORMED");
     expect(error.message).toContain("refusing to treat a corrupt snapshot as no threads");
+  });
+
+  it("refuses an unreachable store, and never reads the retired snapshot instead", async () => {
+    const home = freshHome();
+    writeRetiredSnapshot({ home, text: snapshotText({ row: { witnessUserId: "U0PEER" } }) });
+
+    const error = unwrapErr(await unavailablePort().read({ home }));
+
+    expect(error.code).toBe("WITNESS_STATE_STORE_UNAVAILABLE");
   });
 });
 
@@ -122,63 +188,101 @@ describe("parseWitnessState", () => {
 });
 
 describe("witnessGateOver", () => {
-  it("saves the activated thread before answering admitted", () => {
-    const saved: WitnessState[] = [];
+  it("saves the activated thread before answering admitted, pinned to the revision it holds", async () => {
+    const saved: { state: WitnessState; expectedRevision: number | undefined }[] = [];
     const gate = witnessGateOver({
       initial: emptyWitnessState(),
       now: () => ROOT_MS,
-      save: ({ state }) => {
-        saved.push(state);
-        return ok(undefined);
+      revision: undefined,
+      save: (request) => {
+        saved.push(request);
+        return Promise.resolve(ok({ revision: 1 }));
       },
     });
 
-    expect(unwrap(gate.observe({ handOff: true, observation: TAGGED })).kind).toBe("admitted");
-    expect(Object.keys(saved[0]!.threads)).toEqual([`C0OPS:${ROOT}`]);
+    expect(unwrap(await gate.observe({ handOff: true, observation: TAGGED })).kind).toBe("admitted");
+    expect(Object.keys(saved[0]!.state.threads)).toEqual([`C0OPS:${ROOT}`]);
+    expect(saved[0]!.expectedRevision).toBe(undefined);
   });
 
-  it("saves nothing for a message in an unwitnessed thread", () => {
+  it("pins its next save to the revision its last save returned", async () => {
+    const pinned: (number | undefined)[] = [];
+    const gate = witnessGateOver({
+      initial: emptyWitnessState(),
+      now: () => ROOT_MS,
+      revision: undefined,
+      save: ({ expectedRevision }) => {
+        pinned.push(expectedRevision);
+        return Promise.resolve(ok({ revision: expectedRevision === undefined ? 1 : expectedRevision + 1 }));
+      },
+    });
+
+    await gate.observe({ handOff: true, observation: TAGGED });
+    await gate.observe({ handOff: true, observation: TAGGED });
+
+    expect(pinned).toEqual([undefined, 1]);
+  });
+
+  it("saves nothing for a message in an unwitnessed thread", async () => {
     const saved: WitnessState[] = [];
     const gate = witnessGateOver({
       initial: emptyWitnessState(),
       now: () => ROOT_MS,
+      revision: undefined,
       save: ({ state }) => {
         saved.push(state);
-        return ok(undefined);
+        return Promise.resolve(ok({ revision: 1 }));
       },
     });
 
-    expect(unwrap(gate.observe({ handOff: true, observation: { ...TAGGED, activatesFor: undefined } })).kind).toBe(
-      "inactive",
-    );
+    const verdict = await gate.observe({ handOff: true, observation: { ...TAGGED, activatesFor: undefined } });
+
+    expect(unwrap(verdict).kind).toBe("inactive");
     expect(saved).toEqual([]);
   });
 
-  it("answers the write failure, and keeps believing what the disk holds", () => {
+  it("answers the save failure, and keeps believing what the store holds", async () => {
     let failing = true;
     const gate = witnessGateOver({
       initial: emptyWitnessState(),
       now: () => ROOT_MS,
-      save: () => (failing ? err(WitnessStateErrors.writeFailed({ cause: "disk full", path: "/x" })) : ok(undefined)),
+      revision: undefined,
+      save: () =>
+        Promise.resolve(
+          failing ? err(WitnessStateErrors.revisionConflict({ expectedRevision: 3 })) : ok({ revision: 4 }),
+        ),
     });
-    const failed = gate.observe({ handOff: true, observation: TAGGED });
+    const failed = await gate.observe({ handOff: true, observation: TAGGED });
     failing = false;
-    const untagged = gate.observe({ handOff: true, observation: { ...TAGGED, activatesFor: undefined } });
+    const untagged = await gate.observe({ handOff: true, observation: { ...TAGGED, activatesFor: undefined } });
 
-    expect(unwrapErr(failed).code).toBe("WITNESS_STATE_WRITE_FAILED");
+    expect(unwrapErr(failed).code).toBe("WITNESS_STATE_REVISION_CONFLICT");
     expect(unwrap(untagged).kind).toBe("inactive");
   });
 });
 
 describe("openWitnessGate", () => {
-  it("persists through the home, so a second gate opened there sees the thread", () => {
+  it("persists through the port, so a second gate opened over the same store sees the thread", async () => {
+    const store = memorySingletonStore();
     const home = freshHome();
     // 2030: the live gate runs on the wall clock, and a thread in the future is inside retention whenever
     // this runs — a past instant would fall out of the window as the calendar moved on.
     const future = "1900000000.000100";
     const observation = { ...TAGGED, messageTs: future, threadTs: future };
-    unwrap(unwrap(openWitnessGate({ home })).observe({ handOff: true, observation }));
+    unwrap(
+      await unwrap(await openWitnessGate({ home, state: memoryPort({ store }) })).observe({
+        handOff: true,
+        observation,
+      }),
+    );
 
-    expect(Object.keys(unwrap(readWitnessState({ home })).threads)).toEqual([`C0OPS:${future}`]);
+    const read = unwrap(await memoryPort({ store }).read({ home }));
+    expect(Object.keys(read.state!.threads)).toEqual([`C0OPS:${future}`]);
+  });
+
+  it("refuses to open over an unreachable store", async () => {
+    const opened = await openWitnessGate({ home: freshHome(), state: unavailablePort() });
+
+    expect(unwrapErr(opened).code).toBe("WITNESS_STATE_STORE_UNAVAILABLE");
   });
 });

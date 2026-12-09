@@ -31,7 +31,7 @@ Four things are the rule rather than a note:
 - **One place on the card is HELD for an opportunity** when the row authored any, so a noisy day still
   surfaces one; the rest of the five go to acts, ranked with their findings.
 - **An act only appears on the day its finding FIRED**, ranked with it and coloured by its severity; an
-  opportunity appears every day until somebody edits the row. Everything left off is REPORTED (the text run
+  opportunity appears every day until somebody edits the row (`automation edit`). Everything left off is REPORTED (the text run
   and `--json`), with `clears-unknown`, `not-fired-this-window`, `over-cap` or `shed-to-fit` — a mistyped key looks exactly
   like a quiet monitor on any one day, and the report is how you find one.
 - **A session AUTHORS them; nothing on a clock composes one** (rule 2). Investigate first, then write the

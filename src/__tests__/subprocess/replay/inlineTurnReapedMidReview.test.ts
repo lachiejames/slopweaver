@@ -46,6 +46,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayAskLogText, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -102,21 +103,33 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
 }
 
 /**
- * The ask's lifecycle kinds as they stand on disk right now — what proves a run settled something, or
+ * The ask's lifecycle kinds as the store holds them right now — what proves a run settled something, or
  * settled nothing.
  *
- * @returns one kind per row, in file order
+ * @returns one kind per row, in ledger order
  */
-function lifecycleKinds(): readonly string[] {
-  return readFileSync(join(home, "live", "slack", "asks.jsonl"), "utf8")
+async function lifecycleKinds(): Promise<readonly string[]> {
+  return (await replayAskLogText({ home }))
     .split("\n")
     .filter((line) => line.length > 0)
     .map((line) => (JSON.parse(line) as { kind: string }).kind);
 }
 
 describe("replay: inline-turn-reaped-mid-review", () => {
-  it("holds the never-dispatched bound while the reviewer is mid-verdict", { timeout: 60_000 }, () => {
+  const lane = replayStoreLane({ prefix: "inline_turn_reaped" });
+
+  /**
+   * Materialise the fixture and select a fresh store for its home. Nothing has touched the store yet, so a case may
+   * still reshape the frozen files before the sweep's first operation imports them.
+   */
+  const materialise = async (): Promise<ReturnType<typeof materialiseFixture>> => {
     const manifest = materialiseFixture({ into: home, slug: "inline-turn-reaped-mid-review" });
+    await lane.select({ home });
+    return manifest;
+  };
+
+  it("holds the never-dispatched bound while the reviewer is mid-verdict", { timeout: 60_000 }, async () => {
+    const manifest = await materialise();
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
     });
@@ -140,13 +153,14 @@ describe("replay: inline-turn-reaped-mid-review", () => {
     // The witness, ABSENT — proving no post was attempted rather than merely that less was printed.
     expect(`${result.stdout}${result.stderr}`).not.toContain("could not finalise its indicators");
     // And nothing was written: the fixture's two rows, unchanged.
-    expect(lifecycleKinds()).toEqual(["captured", "checklist-posted"]);
+    expect(await lifecycleKinds()).toEqual(["captured", "checklist-posted"]);
   });
 
-  it("finalises the same ask at the same clock once no reviewer is open", { timeout: 60_000 }, () => {
-    // The control that makes the run above evidence. One input differs — the review directory is gone, so
-    // `reviewPostureOf` reads `inFlight: false` — and the incident's exact old behaviour returns.
-    const manifest = materialiseFixture({ into: home, slug: "inline-turn-reaped-mid-review" });
+  it("finalises the same ask at the same clock once no reviewer is open", { timeout: 60_000 }, async () => {
+    // The control that makes the run above evidence. One input differs — the review directory is gone before
+    // the store imports it, so `reviewPostureOf` reads `inFlight: false` — and the incident's exact old
+    // behaviour returns.
+    const manifest = await materialise();
     rmSync(join(home, "live", "slack", "reviews"), { force: true, recursive: true });
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
@@ -159,17 +173,17 @@ describe("replay: inline-turn-reaped-mid-review", () => {
     );
     expect(result.stdout).not.toContain("IN REVIEW — DO NOT ROUTE");
     expect(result.stderr).toContain("could not finalise its indicators — no Slack bot token is configured");
-    expect(lifecycleKinds()).toEqual(["captured", "checklist-posted", "dispatch-failed"]);
+    expect(await lifecycleKinds()).toEqual(["captured", "checklist-posted", "dispatch-failed"]);
   });
 
   it(
     "lapses the hold at the cap, so a reviewer that never returned cannot stall the bound",
     { timeout: 60_000 },
-    () => {
+    async () => {
       // The second control, and the one that stops this change reintroducing `card-posted-never-dispatched`:
       // an uncapped hold is not a bound at all. Same fixture, same open reviewer, only the clock moved past
       // `MAX_REVIEW_HOLD_HOURS` from its spawn.
-      const manifest = materialiseFixture({ into: home, slug: "inline-turn-reaped-mid-review" });
+      const manifest = await materialise();
       const result = runSlopweaver({
         args: ["turn", "dispatch", "--sweep", "--home", home, "--now", PAST_THE_CAP],
       });
@@ -180,16 +194,17 @@ describe("replay: inline-turn-reaped-mid-review", () => {
       );
       expect(result.stdout).not.toContain("IN REVIEW — DO NOT ROUTE");
       expect(result.stderr).toContain("could not finalise its indicators — no Slack bot token is configured");
-      expect(lifecycleKinds()).toEqual(["captured", "checklist-posted", "dispatch-failed"]);
+      expect(await lifecycleKinds()).toEqual(["captured", "checklist-posted", "dispatch-failed"]);
     },
   );
 
-  it("holds on a clean verdict nobody has posted yet, with no reviewer left running", { timeout: 60_000 }, () => {
+  it("holds on a clean verdict nobody has posted yet, with no reviewer left running", { timeout: 60_000 }, async () => {
     // The other arm of `live/turn/inlineReviewHold.ts`, and the one the cap deliberately does not bound: a
     // verdict the door would accept, bound to the answer in hand, means the work is finished and the only
     // thing left is to post it. Finalising THAT is the failure `live/turn/leaseJudgement.ts`'s header
-    // measures — destroying a finished answer to enforce a clock.
-    const manifest = materialiseFixture({ into: home, slug: "inline-turn-reaped-mid-review" });
+    // measures — destroying a finished answer to enforce a clock. The verdict is written beside the frozen
+    // record BEFORE the sweep's first store operation, so it is imported as the round's current verdict.
+    const manifest = await materialise();
     const reviewDir = join(home, "live", "slack", "reviews", `${manifest.ask.channel}-${manifest.ask.messageTs}`);
     const record = JSON.parse(readFileSync(join(reviewDir, "record.json"), "utf8")) as {
       answerDigest: string;
@@ -218,6 +233,6 @@ describe("replay: inline-turn-reaped-mid-review", () => {
     );
     expect(result.stdout).not.toContain("NEVER-DISPATCHED");
     expect(`${result.stdout}${result.stderr}`).not.toContain("could not finalise its indicators");
-    expect(lifecycleKinds()).toEqual(["captured", "checklist-posted"]);
+    expect(await lifecycleKinds()).toEqual(["captured", "checklist-posted"]);
   });
 });

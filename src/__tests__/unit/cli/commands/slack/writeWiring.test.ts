@@ -15,6 +15,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { productionSlackWriteDeps } from "../../../../../cli/commands/slack/writeWiring.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { approvedScheduledChannelsOf } from "../../../../../live/automation/approvedChannels.js";
+import { memoryRecipeDefinitionPort } from "../../../../recipeStore/definitionFake.js";
 
 const homes: string[] = [];
 
@@ -44,8 +46,12 @@ describe("productionSlackWriteDeps", () => {
     expect(productionSlackWriteDeps().ownerUserId({ home: freshHome() })).toBe(null);
   });
 
-  it("answers no approved scheduled channels on an install with no recipe rows", () => {
-    expect(productionSlackWriteDeps().approvedScheduledChannels({ home: freshHome() })).toEqual([]);
+  it("answers no approved scheduled channels on an install with no recipe rows", async () => {
+    const approved = await approvedScheduledChannelsOf({
+      definitions: memoryRecipeDefinitionPort(),
+      home: freshHome(),
+    });
+    expect(unwrap(approved)).toEqual([]);
   });
 
   it("answers no exact voice rules on a fresh install", () => {

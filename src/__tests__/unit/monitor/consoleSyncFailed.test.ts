@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DETAIL_LINE_CAP, DETAILS_MAX, detailEntry } from "../../../hand/details.js";
-import { type ConsoleSyncFailure, readConsoleSyncFailures } from "../../../live/consoleSyncFailureStore.js";
+import type { Result } from "../../../lib/result.js";
+import type { ConsoleSyncFailureStoreError } from "../../../live/consoleSyncFailureErrors.js";
+import {
+  type ConsoleSyncFailure,
+  type ConsoleSyncLedger,
+  readConsoleSyncFailures,
+} from "../../../live/consoleSyncFailureStore.js";
 import { buildArrival } from "../../../monitor/card.js";
 import { CONSOLE_SYNC_UNBLOCKS, evaluateConsoleSyncFailed } from "../../../monitor/consoleSyncFailed.js";
 import { foldOpenCards } from "../../../monitor/openCards.js";
@@ -13,6 +19,7 @@ import { readingShapeRefusal } from "../../../monitor/pass.js";
 import { handStepId, MONITORS } from "../../../monitor/registry.js";
 import type { FiringReading } from "../../../monitor/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { inMemoryConsoleSyncFailures } from "../../consoleSyncFailureFake.js";
 
 import { NO_REFUSALS, NOW, rowsOf } from "./consoleSyncFailedFixtures.js";
 
@@ -28,15 +35,20 @@ function home(): string {
   return path;
 }
 
-/** Seed the ledger with rows exactly as the console writes them, one JSON line each. */
+/** Seed the RETIRED ledger file with rows exactly as the console wrote them, one JSON line each. */
 function seed({ root, failures }: { root: string; failures: readonly ConsoleSyncFailure[] }): void {
   const path = stateHomePaths({ home: root }).live.consoleSyncFailuresJsonl;
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, failures.map((failure) => `${JSON.stringify(failure)}\n`).join(""));
 }
 
+/** Read a home's ledger through the real port over an in-memory store, importing the retired file on the way. */
+function readStored({ root }: { root: string }): Promise<Result<ConsoleSyncLedger, ConsoleSyncFailureStoreError>> {
+  return readConsoleSyncFailures({ consoleSyncFailures: inMemoryConsoleSyncFailures().port, home: root });
+}
+
 describe("console sync failure ledger and monitor", () => {
-  it("reads every failed run back and exposes each recent one to the sweep", () => {
+  it("reads every failed run back and exposes each recent one to the sweep", async () => {
     const root = home();
     seed({
       failures: [
@@ -62,7 +74,7 @@ describe("console sync failure ledger and monitor", () => {
 
     const reading = evaluateConsoleSyncFailed({
       appendFailures: NO_REFUSALS,
-      ledger: readConsoleSyncFailures({ home: root }),
+      ledger: await readStored({ root }),
       nowIso: NOW,
     });
     const lines = [
@@ -240,19 +252,21 @@ describe("console sync failure ledger and monitor", () => {
     expect(readings.at(-1)!.subjects[0]!.details!.some((line) => detailEntry({ line }).act !== "")).toBe(false);
   });
 
-  it("reads a failure id outside the hand-step id shape as unmeasurable, never as a card the register refuses", () => {
+  it("reads a failure id outside the hand-step id shape as unmeasurable, never as a card the register refuses", async () => {
     const row = { slug: "landing", startedAtIso: "2026-11-12T09:59:00.000Z", title: "t", tookMs: 1, why: "w" };
-    const unreadable = ["ABC", "a--b", "-a", "a-"].map((failureId) => {
+    const unreadable: string[] = [];
+    for (const failureId of ["ABC", "a--b", "-a", "a-"]) {
       const root = home();
       const path = stateHomePaths({ home: root }).live.consoleSyncFailuresJsonl;
       mkdirSync(join(path, ".."), { recursive: true });
       writeFileSync(path, `${JSON.stringify({ ...row, failureId })}\n`);
-      return evaluateConsoleSyncFailed({
+      const reading = evaluateConsoleSyncFailed({
         appendFailures: NO_REFUSALS,
-        ledger: readConsoleSyncFailures({ home: root }),
+        ledger: await readStored({ root }),
         nowIso: NOW,
-      }).state;
-    });
+      });
+      unreadable.push(reading.state);
+    }
 
     expect(unreadable).toStrictEqual(["unmeasurable", "unmeasurable", "unmeasurable", "unmeasurable"]);
   });
@@ -282,17 +296,17 @@ describe("console sync failure ledger and monitor", () => {
     expect(subject.detailsInFull!.length).toBe(14);
   });
 
-  it("reads an absent ledger as clear", () => {
+  it("reads an absent ledger as clear", async () => {
     expect(
       evaluateConsoleSyncFailed({
         appendFailures: NO_REFUSALS,
-        ledger: readConsoleSyncFailures({ home: home() }),
+        ledger: await readStored({ root: home() }),
         nowIso: NOW,
       }),
     ).toStrictEqual({ monitorId: "console-sync-failed", state: "clear" });
   });
 
-  it("keeps a run started exactly 24 hours ago and clears one a millisecond older", () => {
+  it("keeps a run started exactly 24 hours ago and clears one a millisecond older", async () => {
     const root = home();
     const row = { slug: "landing", title: "slopweaver github landing", tookMs: 100, why: "failed" };
     seed({
@@ -306,7 +320,7 @@ describe("console sync failure ledger and monitor", () => {
     expect(
       evaluateConsoleSyncFailed({
         appendFailures: NO_REFUSALS,
-        ledger: readConsoleSyncFailures({ home: root }),
+        ledger: await readStored({ root }),
         nowIso: NOW,
       }),
     ).toStrictEqual({
@@ -325,7 +339,7 @@ describe("console sync failure ledger and monitor", () => {
     });
   });
 
-  it("clears after the failed run leaves the monitor window", () => {
+  it("clears after the failed run leaves the monitor window", async () => {
     const root = home();
     seed({
       failures: [
@@ -344,7 +358,7 @@ describe("console sync failure ledger and monitor", () => {
     expect(
       evaluateConsoleSyncFailed({
         appendFailures: NO_REFUSALS,
-        ledger: readConsoleSyncFailures({ home: root }),
+        ledger: await readStored({ root }),
         nowIso: NOW,
       }),
     ).toStrictEqual({
@@ -353,7 +367,7 @@ describe("console sync failure ledger and monitor", () => {
     });
   });
 
-  it("reports a damaged ledger as unmeasurable instead of clear", () => {
+  it("reports a damaged ledger as unmeasurable instead of clear", async () => {
     const root = home();
     const path = stateHomePaths({ home: root }).live.consoleSyncFailuresJsonl;
     mkdirSync(join(path, ".."), { recursive: true });
@@ -362,17 +376,17 @@ describe("console sync failure ledger and monitor", () => {
     expect(
       evaluateConsoleSyncFailed({
         appendFailures: NO_REFUSALS,
-        ledger: readConsoleSyncFailures({ home: root }),
+        ledger: await readStored({ root }),
         nowIso: NOW,
       }),
     ).toStrictEqual({
-      because: `1 line(s) in the console sync failure ledger at ${path} did not decode, and no failure inside 24 hours decodes`,
+      because: `1 line(s) in the console sync failure ledger in the store did not decode, and no failure inside 24 hours decodes`,
       monitorId: "console-sync-failed",
       state: "unmeasurable",
     });
   });
 
-  it("reports a shape-correct row with an invalid timestamp as unmeasurable", () => {
+  it("reports a shape-correct row with an invalid timestamp as unmeasurable", async () => {
     const root = home();
     const path = stateHomePaths({ home: root }).live.consoleSyncFailuresJsonl;
     mkdirSync(join(path, ".."), { recursive: true });
@@ -391,11 +405,11 @@ describe("console sync failure ledger and monitor", () => {
     expect(
       evaluateConsoleSyncFailed({
         appendFailures: NO_REFUSALS,
-        ledger: readConsoleSyncFailures({ home: root }),
+        ledger: await readStored({ root }),
         nowIso: NOW,
       }),
     ).toStrictEqual({
-      because: `1 line(s) in the console sync failure ledger at ${path} did not decode, and no failure inside 24 hours decodes`,
+      because: `1 line(s) in the console sync failure ledger in the store did not decode, and no failure inside 24 hours decodes`,
       monitorId: "console-sync-failed",
       state: "unmeasurable",
     });

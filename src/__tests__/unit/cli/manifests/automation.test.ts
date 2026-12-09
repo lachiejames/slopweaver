@@ -18,6 +18,7 @@ import {
   RECIPE_RUN_DUE_USAGE,
   RECIPE_SEAT_USAGE,
 } from "../../../../cli/commands/automation/core.js";
+import { RECIPE_EDIT_USAGE } from "../../../../cli/commands/automation/editUsage.js";
 import { RECIPE_EXPLAIN_USAGE } from "../../../../cli/commands/automation/explainUsage.js";
 import { RECIPE_FRESHNESS_USAGE } from "../../../../cli/commands/automation/freshnessUsage.js";
 import { RECIPE_REPOINT_USAGE } from "../../../../cli/commands/automation/repointUsage.js";
@@ -33,6 +34,7 @@ describe("automationManifest", () => {
       "claim",
       "disable",
       "due",
+      "edit",
       "enable",
       "explain",
       "freshness",
@@ -81,6 +83,14 @@ describe("automationManifest", () => {
         doorRouted: false,
         dryParseSafe: false,
         effect: "none",
+        parseRejectIsIoFree: true,
+      },
+      edit: {
+        createsWorkItem: false,
+        diagnostic: false,
+        doorRouted: false,
+        dryParseSafe: true,
+        effect: "local-state",
         parseRejectIsIoFree: true,
       },
       enable: {
@@ -195,6 +205,7 @@ describe("automationManifest", () => {
     expect(automationManifest["claim"]!.meta.usage).toBe(RECIPE_CLAIM_USAGE);
     expect(automationManifest["disable"]!.meta.usage).toBe(RECIPE_DISABLE_USAGE);
     expect(automationManifest["due"]!.meta.usage).toBe(RECIPE_DUE_USAGE);
+    expect(automationManifest["edit"]!.meta.usage).toBe(RECIPE_EDIT_USAGE);
     expect(automationManifest["enable"]!.meta.usage).toBe(RECIPE_ENABLE_USAGE);
     expect(automationManifest["explain"]!.meta.usage).toBe(RECIPE_EXPLAIN_USAGE);
     expect(automationManifest["freshness"]!.meta.usage).toBe(RECIPE_FRESHNESS_USAGE);

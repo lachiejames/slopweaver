@@ -96,8 +96,8 @@ Two things worth reporting back that are easy to skip past:
   just-in-time case. A source whose slot another live process holds is DROPPED with a line naming the pid
   (or, when the slot could not be taken at all, naming why), and the rest still refresh; a run whose sources were ALL dropped fetched nothing and exits 4
   (`EXIT_DEFERRED`, not yet) — a scheduled resync gives its slot back rather than holding the row.
-- **Every refresh writes a sync-run ledger as it runs**: `live/sync-runs/<source>/<start>-<runId>.jsonl`
-  (`src/syncRun/`), one `started` row, a `committed` row per bronze commit with each container's new rows by
+- **Every refresh writes a sync-run ledger as it runs**: the store's `sync-runs` ledger, one stream per run named
+  `<source>/<start>-<runId>` (`src/syncRun/`), one `started` row, a `committed` row per bronze commit with each container's new rows by
   kind, a `progress` heartbeat at most every five seconds or on a phase change, and a `finished` row with the
   outcome. A run with no finish row and no process holding the slot reads as ended unfinished. It is best-effort,
   so a failed ledger write is counted in `ledgerFailures` and never sinks the refresh. `automation status` (`src/automations/`) and the

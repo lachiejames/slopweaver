@@ -112,8 +112,10 @@ function heldLine({ hold, recipeId }: { hold: RecipeHold; recipeId: string }): s
   return (
     `recipe ${recipeId} · HELD since ${hold.askedIso} · ${hold.reason}. ` +
     "A hold has no escape hatch and no environment override — it is lifted only by recording the owner's " +
-    "own approval on the row's `hold.clearedBy`, which a reader can go and read: { runSlug, atIso } for the " +
-    "owner's answer to a Queue row, or { dmChannel, ts, atIso } for a message the owner sent in their bot DM. " +
+    "own approval on the row's `hold.clearedBy`, which a reader can go and read: " +
+    `\`slopweaver automation edit ${recipeId} --clear-hold --run-slug <the row they answered>\` for the owner's ` +
+    "answer to a Queue row, or `--clear-hold --dm-channel <their bot DM> --ts <the message ts>` for a message the " +
+    "owner sent in their bot DM. " +
     "Ask the owner on the Queue (`handover register`), never in that DM. Setting `enabled` back to true does " +
     "nothing while the hold stands."
   );

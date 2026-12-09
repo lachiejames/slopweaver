@@ -28,15 +28,15 @@
  * chair's. It does not git-commit the state home, and it freezes the page under its own local URL
  * (`../../../pages/publish.ts`), not an artifact id the chair carried in a text file.
  */
-import { createReadStream, existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { createInterface } from "node:readline";
 
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 
 import { handRegisterPort } from "../../../hand/registerStore.js";
 import { handStatePorts } from "../../../hand/statePorts.js";
 import { slopweaverHome } from "../../../homeDir.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
 import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
 import { monitorStatePorts } from "../../../monitor/statePorts.js";
 import { productionPublishPage } from "../../../pages/productionPublish.js";
@@ -50,7 +50,7 @@ import { tickDigestLines } from "../../../supervisor/tickDigest.js";
 import { tickInputTemplate } from "../../../supervisor/tickInput.js";
 import { landingActions, nextTickNumber, tickIdOf } from "../../../supervisor/tickPlan.js";
 import { handoffOfDir, newTickSeat, SEAT_FILE } from "../../../supervisor/tickSeat.js";
-import { appendSupervisorTick, supervisorTickLedgerPath } from "../../../supervisor/tickStore.js";
+import { appendSupervisorTick, supervisorTickLedgerHas } from "../../../supervisor/tickStore.js";
 import { tickWorkflowErrorLines } from "../../../supervisor/tickWorkflowErrors.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -207,7 +207,7 @@ async function runOpen({ args, deps }: { args: TickOpenArgs; deps: SupervisorTic
     return refuse({ deps, lines: tickWorkflowErrorLines({ error: seat.error }) });
   }
   const { tick = nextTickNumber({ names: readdirSync(dir) }), bin = deps.scratch.defaultBin() } = args;
-  const open = confinedOpen({ deps, home: args.home, seat: seat.value });
+  const open = await confinedOpen({ deps, home: args.home, seat: seat.value });
   const { confinement, env } = open;
   const captured = await captureTick({
     bin,
@@ -322,29 +322,6 @@ export async function runSupervisorTick({
 }
 
 /**
- * Whether the tick ledger already holds one id, streamed line by line — the ledger has no ceiling.
- *
- * @param home the state home
- * @param tickId the id to look for
- * @returns true when a row carries it
- */
-async function ledgerHasTick({ home, tickId }: { home: string; tickId: string }): Promise<boolean> {
-  const path = supervisorTickLedgerPath({ home });
-  if (!existsSync(path)) {
-    return false;
-  }
-  const needle = `"tickId":${JSON.stringify(tickId)}`;
-  const lines = createInterface({ crlfDelay: Infinity, input: createReadStream(path, "utf8") });
-  for await (const line of lines) {
-    if (line.includes(needle)) {
-      lines.close();
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
  * The seams `supervisor tick` runs against in production.
  *
  * @returns the production dependencies
@@ -368,6 +345,7 @@ export function productionSupervisorTickDeps(): SupervisorTickDeps {
     },
     contractPath: sweepContractPath,
     defaultHome: slopweaverHome,
+    recipe: recipeStorePorts(),
     gate: ({ argv, commit }) =>
       gateChairThenRun({
         argv,
@@ -376,7 +354,7 @@ export function productionSupervisorTickDeps(): SupervisorTickDeps {
         verb: "tick close",
       }),
     fleetHatchOpen: fleetHealthHatchOpen,
-    hasTick: ledgerHasTick,
+    hasTick: supervisorTickLedgerHas,
     repairCheckout: ({ home }) => checkoutForRunningRepo({ home, verb: "supervisor tick open" }),
     stoppedRecipesHatchOpen,
     noWorkClaimHatchOpen,

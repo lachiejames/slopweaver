@@ -62,17 +62,18 @@ reads its own log back before writing an intent, and refuses `ALREADY_ATTEMPTED`
 an intent with no result is a session that died mid-delete — the case where trying again is least safe,
 not most. Correlating on the turn alone would refuse a turn that legitimately supersedes a second message.
 
-**Two things bound that guard, and both are its construction rather than an oversight.** It is a read then a
-write with no lock between them, so it holds across SEQUENTIAL runs — the crash-and-redispatch case it exists
-for, and the only one `runTurn` produces, since it awaits the seam once. Two processes driving the same
-`turnId` at the same instant would both read before either wrote, and closing that needs a lock rather than a
-better read. Second, a journal it cannot fully READ refuses on `JOURNAL_UNREADABLE` instead of reading as
-empty, and that covers both halves of `store.ts`'s deliberate tolerance — a failed open, where only `ENOENT`
-means a fresh install, and a LINE that will not parse, because the row it skipped may be the very intent it
-came to find. An audit may read past a bad line and this guard may not. Two Codex passes found those halves
-one at a time, one by chmod-ing the log to `0200` and the other by leaving a torn tail for the next append
-to run into; each watched a second `chat.delete` go out. The append writes its own leading newline now, so
-the torn tail costs one unreadable line rather than two.
+**The journal is the `slack-supersessions` ledger, and the database closes the race.** The guard is still a read
+then a write, which holds across SEQUENTIAL runs — the crash-and-redispatch case it exists for. But the intent row
+is appended with the unique key `intent:<turnId>:<targetTs>`, so two processes driving the same `turnId` at the same
+instant both read an empty journal and ONE append is refused (`ALREADY_ATTEMPTED` from the port, which the run
+reports as an unwritable intent with that sentence: nothing is deleted). The concurrent case needed a lock
+before; the insert is the lock now. Second, a journal it cannot fully READ refuses on `JOURNAL_UNREADABLE` instead
+of reading as empty, and that covers both halves of the old file's deliberate tolerance — a store that cannot be
+reached (`SUPERSESSION_STORE_UNAVAILABLE`, the cause carried in the refusal) and a LINE that will not decode,
+because the row it skipped may be the very intent it came to find. An audit may read past a bad line and this guard
+may not. Two Codex passes found those halves one at a time, one by an unreadable log and the other by a torn
+tail; each watched a second `chat.delete` go out. A line imported from the retired `supersessions.jsonl` has no
+unique key, so the sequential read-back still carries the guard for history from before the move.
 
 The orderings are NUMBERED in `turn/run.ts`'s own header and each one has a module: `turnBegin.ts` 0 and 1,
 `turnCursor.ts` 2, `turnQuery.ts` 1, `turnDelivery.ts` 3, `turnSettle.ts` 4, `turnWithheld.ts` 5. The LIST

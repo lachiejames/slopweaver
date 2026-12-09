@@ -5,17 +5,67 @@
  * executor needs arrives through `RecipeRunDueDeps`, so an executor is a leaf that dispatch can name, and
  * the dispatcher's file stays about dispatch. Its seam differs from the card kinds' — the produce leg writes a
  * FILE rather than a form on stdout — so it is not folded into their runner either.
+ *
+ * ## The handoff file is runtime, the record is the store's
+ *
+ * The produce leg writes the payload into the home's RUNTIME handoff directory and the submit leg reads it there.
+ * Between the two, this runner reads it back and records it in the store's `recipe-metrics-push` register, which is
+ * the durable "what was sent". A payload that will not read back, or a store that refuses the record, stops the
+ * firing BEFORE submit: points that reach Datadog with no record of them is the one outcome this order rules out.
  */
+import { readFileSync } from "node:fs";
+
+import { errorMessage } from "#lib/errorMessage.js";
+import { err, ok, type Result } from "#lib/result.js";
+import { safeJsonParse } from "#lib/safeJson.js";
+
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
+import type { RecipeError } from "../../../live/automation/errors.js";
 import {
+  metricsPushPayloadPath,
   metricsPushProduceArgv,
   metricsPushSubmitArgv,
   planMetricsPush,
   slotUtcDay,
 } from "../../../live/automation/metricsPush.js";
+import { RecipeStoreErrors } from "../../../live/automation/storeErrors.js";
 import { appendVerbFailureWhy } from "../../../live/automation/verbFailureWhy.js";
+import { liveRuntimePaths } from "../../../stateRuntime.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import type { RecipeRunDueDeps, RowOutcome } from "./rowRunners.js";
+
+/** Where a firing's payload is handed between the legs, and how the runner reads it back. */
+export interface MetricsPushHandoff {
+  /** The handoff file for one firing, or why the home's runtime directory is unavailable. */
+  readonly pathFor: (request: {
+    readonly home: string;
+    readonly recipeId: string;
+    readonly slotIso: string;
+  }) => Result<string, string>;
+  /** The payload the produce leg wrote, parsed, or why it would not read back. */
+  readonly read: (request: { readonly path: string }) => Result<unknown, RecipeError>;
+}
+
+/**
+ * The real handoff: the home's runtime directory, read off disk.
+ *
+ * @returns the production handoff seams
+ */
+export function productionMetricsPushHandoff(): MetricsPushHandoff {
+  return {
+    pathFor: ({ home, recipeId, slotIso }) =>
+      liveRuntimePaths({ home })
+        .map((paths) => metricsPushPayloadPath({ handoffDir: paths.metricsPushHandoffDir, recipeId, slotIso }))
+        .mapErr((problem) => problem.message),
+    read: ({ path }) => {
+      try {
+        return ok(safeJsonParse({ label: "metrics-push payload", text: readFileSync(path, "utf8") }));
+      } catch (cause) {
+        return err(RecipeStoreErrors.metricsPushPayloadUnreadable({ detail: errorMessage({ error: cause }), path }));
+      }
+    },
+  };
+}
 
 /**
  * The exit code a leg's ending settles the firing with: only a zero retires it.
@@ -80,25 +130,94 @@ export async function runMetricsPushRow({
   const day = slotUtcDay({ slotIso });
   const produce = `datadog produce --producer ${plan.value.producer} --day ${day}`;
   const legs = `${produce} → datadog submit --allow-late`;
-  const produced = await deps.runVerbKeepingDiagnostics(metricsPushProduceArgv({ home, plan: plan.value, slotIso }));
-  if (produced.exitCode !== EXIT_OK) {
+  const payloadPath = deps.metricsPushHandoff.pathFor({ home, recipeId: definition.recipeId, slotIso });
+  if (payloadPath.isErr()) {
     return {
       ...base,
-      exitCode: metricsPushSettleCode({ exit: produced.exitCode }),
       failed: true,
-      line: appendVerbFailureWhy({
-        diagnostics: produced.diagnostics,
-        line:
-          `recipe ${definition.recipeId} · PRODUCE FAILED · ${produce} · ` +
-          `exit ${String(produced.exitCode)} · nothing was submitted`,
-      }),
-      ran: true,
+      line: `recipe ${definition.recipeId} · REFUSED · ${payloadPath.error} · nothing was produced or submitted`,
     };
   }
+  const produced = await deps.runVerbKeepingDiagnostics(
+    metricsPushProduceArgv({ home, payloadPath: payloadPath.value, plan: plan.value, slotIso }),
+  );
+  if (produced.exitCode !== EXIT_OK) {
+    return produceFailedOutcome({ base, produce, produced, recipeId: definition.recipeId });
+  }
+  if (!dryRun) {
+    const recorded = await recordPayload({ day, deps, home, path: payloadPath.value, recipeId: definition.recipeId });
+    if (recorded.isErr()) {
+      return {
+        ...base,
+        exitCode: EXIT_ERROR,
+        failed: true,
+        line: `recipe ${definition.recipeId} · NOT RECORDED · ${produce} · ${recorded.error.message} · nothing was submitted`,
+        ran: true,
+      };
+    }
+  }
   const submitted = await deps.runVerbKeepingDiagnostics(
-    metricsPushSubmitArgv({ dryRun, home, plan: plan.value, slotIso }),
+    metricsPushSubmitArgv({ dryRun, home, payloadPath: payloadPath.value }),
   );
   return submittedOutcome({ base, dryRun, legs, recipeId: definition.recipeId, submitted });
+}
+
+/**
+ * The outcome a failed produce leg settles a row with. PURE. Nothing reached submit, so the line says so, and
+ * the produce leg's own stderr tail names why.
+ *
+ * @param produce the produce leg as the line names it
+ * @param produced the produce leg's exit and its stderr tail
+ * @returns the outcome, settled through {@link metricsPushSettleCode}
+ */
+function produceFailedOutcome({
+  base,
+  produce,
+  produced,
+  recipeId,
+}: {
+  base: Omit<RowOutcome, "line">;
+  produce: string;
+  produced: { readonly exitCode: number; readonly diagnostics: string };
+  recipeId: string;
+}): RowOutcome {
+  return {
+    ...base,
+    exitCode: metricsPushSettleCode({ exit: produced.exitCode }),
+    failed: true,
+    line: appendVerbFailureWhy({
+      diagnostics: produced.diagnostics,
+      line: `recipe ${recipeId} · PRODUCE FAILED · ${produce} · exit ${String(produced.exitCode)} · nothing was submitted`,
+    }),
+    ran: true,
+  };
+}
+
+/**
+ * Read the produced payload back and record it in the store, before anything is submitted.
+ *
+ * @param path the handoff file the produce leg wrote
+ * @param day the UTC day the firing covers, half the record's key
+ * @returns nothing once recorded, or why it was not
+ */
+async function recordPayload({
+  day,
+  deps,
+  home,
+  path,
+  recipeId,
+}: {
+  day: string;
+  deps: RecipeRunDueDeps;
+  home: string;
+  path: string;
+  recipeId: string;
+}): Promise<Result<void, RecipeError>> {
+  const payload = deps.metricsPushHandoff.read({ path });
+  if (payload.isErr()) {
+    return err(payload.error);
+  }
+  return deps.recipe.metricsPush.record({ home, payload: payload.value, recipeId, utcDay: day });
 }
 
 /**

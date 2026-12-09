@@ -185,7 +185,7 @@ say why. A [hunt's findings](../../automation/reference/organisation-hunt.md) se
 
 `turn answer` DELETES the card, and Slack exposes no edit history even before that — so once a turn answers
 there is no provider-side record of what its card ever said. Every write is recorded in the turn's own
-progress log (`$SLOPWEAVER_HOME/live/slack/progress/<channel>-<messageTs>.jsonl`) as it happens. That is what
+progress log (the `slack-progress` store ledger, one `<channel>-<messageTs>` stream per ask) as it happens. That is what
 makes the probe possible, and what lets anyone reconstruct afterwards what a reader actually saw.
 
 ## Both halves, or neither works

@@ -24,8 +24,11 @@
  * the liveness question is asked and a builder that vanished after its plan reads `phantom`.
  * `../../../live/turn/turnMarkerStore.ts`'s `markerOutlivesFirstAnswer` carries the measurement.
  */
+import { err, ok, type Result } from "#lib/result.js";
+
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { type FreshScreenTruth, freshScreenTruth } from "../../../live/turn/dispatch.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
 import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import {
@@ -33,6 +36,7 @@ import {
   readCurrentGenerationTurnMarker,
   turnMarkerTruth,
 } from "../../../live/turn/turnMarkerStore.js";
+import type { TurnStoreError } from "../../../live/turn/turnRecordErrors.js";
 import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
 import { realVisibleSessionTruthCheck } from "./turnSessionHost.js";
 
@@ -129,7 +133,7 @@ async function harnessScreen({
 /**
  * Read one dispatch's current truth.
  *
- * @param askIdentity the ask this dispatch is for — resolves the durable marker file
+ * @param askIdentity the ask this dispatch is for — keys the durable marker row
  * @param dispatchId the dispatch being polled — a marker naming a different id is ignored, not accepted
  * @param home the resolved state home
  * @param session the recorded locator: its harness decides whether a screen is read, its id what liveness asks about
@@ -137,7 +141,9 @@ async function harnessScreen({
  * @param checkTruth the session truth check, defaulting to the real one on the session's own harness
  * @param notBeforeIso when this dispatch's first answer was posted — a ready from before it is the plan's,
  *   not the build's; `undefined` when no first answer stands
- * @returns the live truth, and the raw screen text when a read was actually needed (empty otherwise)
+ * @param stores the turn stores the durable marker (and the dispatch it is bound to) are read from
+ * @returns the live truth, and the raw screen text when a read was actually needed (empty otherwise), or the
+ *   store's refusal — a marker the store could not answer for is never read as "no marker"
  */
 export async function liveScreenRead({
   askIdentity,
@@ -147,6 +153,7 @@ export async function liveScreenRead({
   readSurface = realSurfaceReader(),
   checkTruth = realVisibleSessionTruthCheck(),
   notBeforeIso,
+  stores,
 }: {
   askIdentity: AskIdentity;
   dispatchId: string;
@@ -155,11 +162,42 @@ export async function liveScreenRead({
   readSurface?: SurfaceReader;
   checkTruth?: VisibleSessionTruthCheck;
   notBeforeIso?: string | undefined;
-}): Promise<LiveScreenRead> {
-  const marker = readCurrentGenerationTurnMarker({ askIdentity, home });
-  if (marker?.dispatchId === dispatchId && markerOutlivesFirstAnswer({ marker, notBeforeIso })) {
-    return { screen: "", truth: turnMarkerTruth({ dispatchId, marker }) };
+  stores: TurnStores;
+}): Promise<Result<LiveScreenRead, TurnStoreError>> {
+  const read = await readCurrentGenerationTurnMarker({ askIdentity, home, stores });
+  if (read.isErr()) {
+    return err(read.error);
   }
+  const marker = read.value;
+  if (marker?.dispatchId === dispatchId && markerOutlivesFirstAnswer({ marker, notBeforeIso })) {
+    return ok({ screen: "", truth: turnMarkerTruth({ dispatchId, marker }) });
+  }
+  return ok(await screenThenLiveness({ checkTruth, dispatchId, notBeforeIso, readSurface, session }));
+}
+
+/**
+ * The screen read, then — when the screen declined to report a finish — the liveness question.
+ *
+ * @param checkTruth the session truth check
+ * @param dispatchId the dispatch being polled
+ * @param notBeforeIso when this dispatch's first answer was posted, or `undefined`
+ * @param readSurface the cmux surface reader
+ * @param session the recorded locator
+ * @returns the live truth and the raw screen text
+ */
+async function screenThenLiveness({
+  checkTruth,
+  dispatchId,
+  notBeforeIso,
+  readSurface,
+  session,
+}: {
+  checkTruth: VisibleSessionTruthCheck;
+  dispatchId: string;
+  notBeforeIso: string | undefined;
+  readSurface: SurfaceReader;
+  session: FreshVisibleSessionRef;
+}): Promise<LiveScreenRead> {
   const read = await harnessScreen({ readSurface, session });
   const screen = read !== undefined && "screen" in read ? read.screen : "";
   let truth: FreshScreenTruth = { kind: "working" };

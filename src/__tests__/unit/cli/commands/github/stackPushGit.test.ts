@@ -78,6 +78,7 @@ function harness({
     measureAlreadyLanded: unreached,
     measureBaseFreshness: unreached,
     now: unreached,
+    openTurnStores: unreached,
     out: ({ line }) => lines.push(line),
     readFileSource: unreached,
     readForm: unreached,

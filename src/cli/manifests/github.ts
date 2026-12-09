@@ -40,7 +40,7 @@
  * `hold`/`release` are the merge QUEUE, not a merge: `hold` names one pull request that may land while the
  * hold stands, and `merge` — report path and `--admin` path alike — refuses every other one in that
  * repository until `release` (or `--admin`'s own landing of the held pull request) clears it. Both are
- * `local-state`, since a hold is a document under the home and touches nothing outside the machine. See
+ * `local-state`, since a hold is a row in the local store and touches nothing outside the machine. See
  * `../../outbound/github/mergeHold.ts` for why a refusal at the merge step replaces a fan-out of messages.
  *
  * `enqueue` presses GitHub's own "Merge when ready" — it puts one pull request into its base branch's
@@ -213,7 +213,7 @@ export const githubManifest: Readonly<Record<string, VerbManifestEntry>> = {
     },
   }),
   release: lazy({
-    load: () => import("../commands/github/holdRun.js").then((m) => m.githubReleaseCommand),
+    load: () => import("../commands/github/releaseRun.js").then((m) => m.githubReleaseCommand),
     meta: {
       createsWorkItem: false,
       diagnostic: false,

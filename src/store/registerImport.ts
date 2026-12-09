@@ -125,6 +125,11 @@ export interface ImportMarker {
    * single-table "any row" probe cannot see.
    */
   readonly observedRows?: number;
+  /**
+   * Set by a register whose rows a later writer legitimately deletes (`./keyedRegister.ts`'s compare-and-delete): an
+   * emptied table there is no evidence an import was lost, so the marker is trusted on its presence alone.
+   */
+  readonly rowsDeletable?: true;
 }
 
 /** The two marker operations the protocol needs, over one open connection. */
@@ -207,6 +212,9 @@ function countMismatch({ records, observed }: { records: number; observed: numbe
  * @returns the refusal, or undefined when the marker may be trusted
  */
 export function markerRefusal({ marker }: { marker: ImportMarker }): MarkerStepFailure | undefined {
+  if (marker.rowsDeletable === true) {
+    return undefined;
+  }
   if (marker.observedRows !== undefined) {
     return marker.observedRows === marker.records
       ? undefined
@@ -241,7 +249,7 @@ export async function confirmEmptyRead<T, E>({
   if (marked.isErr()) {
     return err(unavailable(marked.error));
   }
-  if (marked.value === undefined) {
+  if (marked.value === undefined || marked.value.rowsDeletable === true) {
     return ok(undefined);
   }
   // A counted marker is judged by its count: a register of versions may read zero LIVE rows while holding

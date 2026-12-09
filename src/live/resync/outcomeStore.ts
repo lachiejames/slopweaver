@@ -1,140 +1,93 @@
 /**
- * Reading and writing one target's resync outcome — the effectful shell around `./outcome.ts`.
+ * Decoding one target's stored resync outcome, and reading every target's for a report — the store-facing half of
+ * `./outcome.ts`. The records live in the store's `recipe-resync-state` register, one row per target
+ * (`./resyncStatePort.ts`), so two targets finishing at the same moment write different rows and neither can clobber
+ * the other's record.
  *
- * One FILE per target rather than one map, for the same reason `corpus/watermark.ts` split its cursors:
- * two targets finishing at the same moment write different files, so neither can clobber the other's
- * record. A shared map's read-modify-write would lose one of them, and losing the record of which resync
- * worked is the exact thing this store exists to stop.
- *
- * A missing file is a target never attempted. A file that is there but unreadable, not JSON or not a resync
- * record is a typed {@link ResyncStateCorruptError}, never a missing one: read as absent, it made a target
- * that had been working for months read as never having succeeded, and the next write erased the last
- * success it held.
+ * A row that is there but is not a resync record — not JSON when it was imported, not this shape, or another
+ * target's record — is a typed {@link ResyncStateCorruptError}, never a missing one: read as absent, it made a target
+ * that had been working for months read as never having succeeded, and the next write erased the last success it
+ * held.
  */
-import { mkdirSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-
-import { isGenuinelyAbsent } from "#lib/presentFile.js";
-import { readFileIfPresent } from "../../atlas/atlasFile.js";
-import { errorMessage } from "../../lib/errorMessage.js";
+import { isRecord } from "../../lib/parsers.js";
 import { err, ok, type Result } from "../../lib/result.js";
-import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
-import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { ResyncErrors, type ResyncState, type ResyncStateCorruptError, type ResyncStateReadError } from "./outcome.js";
+import { type ResyncError, ResyncErrors, type ResyncState, type ResyncStateReadError } from "./outcome.js";
 import { parseResyncState } from "./outcomeParse.js";
+import type { ResyncStatePort } from "./resyncStatePort.js";
 
-/** Where one target's record lives. */
-function statePath({ stateDir, recipeId }: { readonly stateDir: string; readonly recipeId: string }): string {
-  return join(stateDir, `${recipeId}.json`);
+/** The field a retired record that was not JSON imports under (`./resyncStateHomeImport.ts`); decoded as corrupt. */
+export const UNPARSEABLE_IMPORT_FIELD = "unparseableImport";
+
+/**
+ * Where a stored row is said to live, in a refusal.
+ *
+ * @param recipeId the row's key
+ * @returns the store address
+ */
+export function resyncStateSource({ recipeId }: { readonly recipeId: string }): string {
+  return `the store's recipe-resync-state row ${recipeId}`;
 }
 
 /**
- * What is remembered about one target.
+ * Decode one stored row as the resync record of the target it is keyed by.
  *
- * @param stateDir the resync state directory, from `stateHome.ts`'s `live.recipe.resyncStateDir`
- * @param recipeId the target's row
- * @returns its state, `null` when no record exists, or why the one that does cannot be trusted
+ * @param key the row's key — the target's recipe id
+ * @param value the stored document
+ * @returns the record, or why it cannot be trusted
  */
-export function readResyncState({
-  stateDir,
-  recipeId,
+export function decodeStoredResyncState({
+  key,
+  value,
 }: {
-  readonly stateDir: string;
-  readonly recipeId: string;
-}): Result<ResyncState | null, ResyncStateCorruptError> {
-  const path = statePath({ recipeId, stateDir });
-  const corrupt = ({ detail }: { readonly detail: string }): Result<never, ResyncStateCorruptError> =>
-    err(ResyncErrors.stateCorrupt({ detail, path, recipeId }));
-  const text = readFileIfPresent({ path });
-  if (text.isErr()) {
-    return corrupt({ detail: text.error.join("; ") });
+  readonly key: string;
+  readonly value: unknown;
+}): Result<ResyncState, ResyncError> {
+  const corrupt = ({ detail }: { readonly detail: string }): Result<never, ResyncError> =>
+    err(ResyncErrors.stateCorrupt({ detail, path: resyncStateSource({ recipeId: key }), recipeId: key }));
+  if (isRecord(value) && typeof value[UNPARSEABLE_IMPORT_FIELD] === "string") {
+    return corrupt({ detail: value[UNPARSEABLE_IMPORT_FIELD] });
   }
-  if (text.value === null) {
-    return ok(null);
-  }
-  let decoded: unknown;
-  try {
-    decoded = safeJsonParse({ label: `resync state ${recipeId}`, text: text.value });
-  } catch (cause) {
-    return corrupt({ detail: `not JSON: ${errorMessage({ error: cause })}` });
-  }
-  const parsed = parseResyncState({ value: decoded });
+  const parsed = parseResyncState({ value });
   if (parsed.isErr()) {
     return corrupt({ detail: parsed.error.join("; ") });
   }
-  // A well-formed record for ANOTHER target — copied or renamed into this one's file — would carry that
-  // target's last success and blocker onto this row, so it is as untrustworthy as one that is not JSON.
+  // A well-formed record for ANOTHER target — copied or renamed into this one's file before the import — would carry
+  // that target's last success and blocker onto this row, so it is as untrustworthy as one that is not JSON.
   const { lastAttempt } = parsed.value;
   const heldKeys = [parsed.value.recipeId, ...(lastAttempt === null ? [] : [lastAttempt.recipeId])];
-  const foreign = heldKeys.find((key) => key !== recipeId);
+  const foreign = heldKeys.find((held) => held !== key);
   if (foreign !== undefined) {
     return corrupt({ detail: `it records ${foreign}, not this target` });
   }
   return ok(parsed.value);
 }
 
-/** Whether a directory read failed only because the directory is not there yet — never a dangling link to one. */
-function isNotFound({ cause, stateDir }: { readonly cause: unknown; readonly stateDir: string }): boolean {
-  const notFound = typeof cause === "object" && cause !== null && "code" in cause && cause.code === "ENOENT";
-  return notFound && isGenuinelyAbsent({ path: stateDir });
-}
-
-/**
- * Everything remembered about every target, keyed by recipe id.
- *
- * @param stateDir the resync state directory
- * @returns one entry per trustworthy record, and every record (or a directory) that is there but cannot be
- *   read; an absent directory is neither, not a failure
- */
-export function readAllResyncState({ stateDir }: { readonly stateDir: string }): {
+/** Every target's record, and every one that cannot be read — or the whole register, when it cannot. */
+export interface ResyncStateReport {
   readonly states: ReadonlyMap<string, ResyncState>;
   readonly corrupt: readonly ResyncStateReadError[];
-} {
-  const states = new Map<string, ResyncState>();
-  const corrupt: ResyncStateReadError[] = [];
-  let names: readonly string[];
-  try {
-    names = readdirSync(stateDir).filter((name) => name.endsWith(".json"));
-  } catch (cause) {
-    if (!isNotFound({ cause, stateDir })) {
-      corrupt.push(ResyncErrors.stateDirUnreadable({ detail: errorMessage({ error: cause }), stateDir }));
-    }
-    return { corrupt, states };
-  }
-  for (const name of names) {
-    const recipeId = name.slice(0, -".json".length);
-    const state = readResyncState({ recipeId, stateDir });
-    if (state.isErr()) {
-      corrupt.push(state.error);
-    } else if (state.value !== null) {
-      states.set(recipeId, state.value);
-    }
-  }
-  return { corrupt, states };
 }
 
 /**
- * Persist one target's record.
+ * Everything remembered about every target, for a REPORT that prints what it could read beside what it could not.
  *
- * @param stateDir the resync state directory
- * @param state what to remember
- * @returns nothing on success, or the one reason the record could not be written
+ * A register that cannot be read at all (an outage, an import that would not read) is ONE entry in `corrupt` that
+ * applies to every row — the report says so beside each target — never an empty map presented as "nothing recorded".
+ *
+ * @param resyncState the resync-state register
+ * @param home the state home whose store is read
+ * @returns one entry per trustworthy record, and every record, or the register, that cannot be read
  */
-export function writeResyncState({
-  stateDir,
-  state,
+export async function readAllResyncState({
+  resyncState,
+  home,
 }: {
-  readonly stateDir: string;
-  readonly state: ResyncState;
-}): Result<null> {
-  try {
-    mkdirSync(stateDir, { recursive: true });
-    writeFileAtomic({
-      contents: `${safeJsonStringify({ label: `resync state ${state.recipeId}`, value: state })}\n`,
-      path: statePath({ recipeId: state.recipeId, stateDir }),
-    });
-  } catch (cause) {
-    return err([`could not record the resync outcome for ${state.recipeId}: ${errorMessage({ error: cause })}`]);
+  readonly resyncState: ResyncStatePort;
+  readonly home: string;
+}): Promise<ResyncStateReport> {
+  const all = await resyncState.readAll({ home });
+  if (all.isErr()) {
+    return { corrupt: [all.error], states: new Map() };
   }
-  return ok(null);
+  return all.value;
 }

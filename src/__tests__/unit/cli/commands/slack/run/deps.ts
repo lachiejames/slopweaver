@@ -142,7 +142,7 @@ export function deps({
     doorLedger: door.port,
     highStakes: () => highStakes,
     fleetHistory,
-    approvedScheduledChannels: () => approvedScheduledChannels,
+    approvedScheduledChannels: () => Promise.resolve(ok(approvedScheduledChannels)),
     promptChannel: () => promptChannel,
     verifiedOwnDm: ownDm,
     ownerUserId: () => ownerUserId,

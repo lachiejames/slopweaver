@@ -1,6 +1,6 @@
 /**
  * Which remembered resync states a monitor judges: the rows that still exist, failing open. Pure membership cases, then
- * one round-trip over real temp directories — never a mocked filesystem.
+ * the read over the in-memory recipe registers, the definitions imported from a seeded retired directory.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +16,10 @@ import {
 } from "../../../../live/automation/definition.js";
 import { isLiveRecipe, readActiveResyncStates } from "../../../../live/resync/activeState.js";
 import type { ResyncState } from "../../../../live/resync/outcome.js";
-import { writeResyncState } from "../../../../live/resync/outcomeStore.js";
+import type { ResyncStatePort } from "../../../../live/resync/resyncStatePort.js";
+import { stateHomePaths } from "../../../../stateHome.js";
+import { memoryRecipeDefinitionPort, memoryRecipeDefinitionRegister } from "../../../recipeStore/definitionFake.js";
+import { memoryResyncStatePort } from "../../../recipeStore/resyncStateFake.js";
 
 const row = ({ recipeId }: { readonly recipeId: string }): Record<string, unknown> => ({
   cadence: "0 10 * * 1-5",
@@ -87,64 +90,75 @@ describe("isLiveRecipe", () => {
 });
 
 describe("readActiveResyncStates", () => {
-  let root = "";
-  let stateDir = "";
-  let definitionsDir = "";
+  let home = "";
+  let resyncState: ResyncStatePort;
 
-  beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "active-state-"));
-    stateDir = join(root, "resync-state");
-    definitionsDir = join(root, "definitions");
-    mkdirSync(stateDir, { recursive: true });
-    mkdirSync(definitionsDir, { recursive: true });
-    unwrap(writeResyncState({ state: walled({ recipeId: "resync-atlas-trelica" }), stateDir }));
-    unwrap(writeResyncState({ state: walled({ recipeId: "resync-atlas-xero" }), stateDir }));
-    writeFileSync(
-      join(definitionsDir, "resync-atlas-trelica.json"),
-      JSON.stringify(row({ recipeId: "resync-atlas-trelica" })),
+  beforeEach(async () => {
+    home = mkdtempSync(join(tmpdir(), "active-state-"));
+    resyncState = memoryResyncStatePort();
+    unwrap(
+      await resyncState.write({
+        expectedRevision: undefined,
+        home,
+        state: walled({ recipeId: "resync-atlas-trelica" }),
+      }),
+    );
+    unwrap(
+      await resyncState.write({ expectedRevision: undefined, home, state: walled({ recipeId: "resync-atlas-xero" }) }),
     );
   });
 
   afterEach(() => {
-    rmSync(root, { force: true, recursive: true });
+    rmSync(home, { force: true, recursive: true });
   });
 
-  it("reads the states of rows that still exist and leaves a retired row's last wall behind", () => {
-    const read = readActiveResyncStates({ definitionsDir, stateDir });
+  /** Seed one retired definition file, imported into the definitions register on its first read. */
+  function definitionFile({ name, value }: { name: string; value: unknown }): void {
+    const dir = stateHomePaths({ home }).live.recipe.definitionsDir;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name), JSON.stringify(value));
+  }
+
+  it("reads the states of rows that still exist and leaves a retired row's last wall behind", async () => {
+    definitionFile({ name: "resync-atlas-trelica.json", value: row({ recipeId: "resync-atlas-trelica" }) });
+
+    const read = await readActiveResyncStates({ definitions: memoryRecipeDefinitionPort(), home, resyncState });
 
     expect([...read.states.keys()]).toEqual(["resync-atlas-trelica"]);
     expect(read.definitionProblem).toBe(null);
     expect(read.isLive({ recipeId: "resync-atlas-xero" })).toBe(false);
   });
 
-  it("keeps every state, and names the file, when a misnamed definition would not parse", () => {
-    writeFileSync(join(definitionsDir, "zz-copy.json"), JSON.stringify({ recipeId: "resync-atlas-xero" }));
+  it("keeps every state, and names the row, when a definition would not parse", async () => {
+    definitionFile({ name: "resync-atlas-trelica.json", value: row({ recipeId: "resync-atlas-trelica" }) });
+    definitionFile({ name: "zz-copy.json", value: { recipeId: "resync-atlas-xero" } });
 
-    const read = readActiveResyncStates({ definitionsDir, stateDir });
-
-    expect([...read.states.keys()].toSorted()).toEqual(["resync-atlas-trelica", "resync-atlas-xero"]);
-    expect(read.definitionProblem).toBe(
-      "the recipe definition file(s) zz-copy.json would not parse and may name any row",
-    );
-  });
-
-  it("keeps every state, and says why, when the definitions directory is not there at all", () => {
-    const absent = join(root, "never-created");
-
-    const read = readActiveResyncStates({ definitionsDir: absent, stateDir });
+    const read = await readActiveResyncStates({ definitions: memoryRecipeDefinitionPort(), home, resyncState });
 
     expect([...read.states.keys()].toSorted()).toEqual(["resync-atlas-trelica", "resync-atlas-xero"]);
-    expect(read.definitionProblem).toBe(`the recipe definitions directory ${absent} is not there`);
-  });
-
-  it("keeps every state, and says why, when the definitions path will not list", () => {
-    const notADirectory = join(root, "a-file");
-    writeFileSync(notADirectory, "not a directory");
-
-    const read = readActiveResyncStates({ definitionsDir: notADirectory, stateDir });
-
-    expect([...read.states.keys()].toSorted()).toEqual(["resync-atlas-trelica", "resync-atlas-xero"]);
-    expect(read.definitionProblem).toContain("could not be listed");
+    expect(read.definitionProblem).toContain("would not parse and may name any row");
     expect(read.isLive({ recipeId: "resync-atlas-xero" })).toBe(true);
+  });
+
+  it("keeps every state, and says why, when the definitions register cannot be read", async () => {
+    const register = memoryRecipeDefinitionRegister();
+    register.failNext({ code: "storeUnavailable" });
+
+    const read = await readActiveResyncStates({
+      definitions: memoryRecipeDefinitionPort({ register }),
+      home,
+      resyncState,
+    });
+
+    expect([...read.states.keys()].toSorted()).toEqual(["resync-atlas-trelica", "resync-atlas-xero"]);
+    expect(read.definitionProblem).toContain("the store could not");
+    expect(read.isLive({ recipeId: "resync-atlas-xero" })).toBe(true);
+  });
+
+  it("keeps nothing when the definitions register is readable and empty — the store's own answer", async () => {
+    const read = await readActiveResyncStates({ definitions: memoryRecipeDefinitionPort(), home, resyncState });
+
+    expect(read.states.size).toBe(0);
+    expect(read.definitionProblem).toBe(null);
   });
 });

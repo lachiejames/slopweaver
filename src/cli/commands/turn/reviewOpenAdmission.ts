@@ -11,16 +11,17 @@
  * mid-verdict. A Codex review of the harness stage that moved this code built the counterexample: a live reviewer,
  * its session-ledger row open, its record truncated, and a second `turn review` with the same answer.
  *
- * ## The rule, and why it is judged on files
+ * ## The rule, and why it is judged on the stored records
  *
  * - No record (a genuine absence) opens round 1.
- * - A record that is there but will not read REFUSES: it cannot prove no reviewer is live.
+ * - A record that is there but will not read — or a store that cannot be reached — REFUSES: it cannot prove no
+ *   reviewer is live.
  * - A readable record whose round is still IN FLIGHT (`reviewRoundInFlight`: never released, and its recorded
  *   reviewer has not written its OWN verdict) REFUSES, naming `--poll --wait` and `--close`.
  * - Otherwise the next round opens. A round whose reviewer wrote its own verdict — CHANGES included — is done,
  *   so fix-and-re-review needs no `--close` first, exactly as before.
  *
- * Files, not a live harness probe: that is the in-flight predicate the lease posture, the sweep and the watch
+ * Stored records, not a live harness probe: that is the in-flight predicate the lease posture, the sweep and the watch
  * line already read, it fails closed, and the remedy verb `--close` is where live truth is already read — it
  * releases a reviewer whose session is gone and refuses one that is still working. A refusal therefore never
  * strands an ask: a dead reviewer is one `--close` away, and a live one is one `--poll --wait` away.
@@ -51,7 +52,12 @@ import { preflightRefusal } from "../../../live/turn/answerPreflight.js";
 import type { VerdictFileRead } from "../../../live/turn/reviewPoll.js";
 import { reviewRoundInFlight } from "../../../live/turn/reviewRoundInFlight.js";
 import type { CarriedForward } from "../../../live/turn/reviewRounds.js";
-import { type ReviewRecordState, readReviewRecordState, readVerdictFile } from "../../../live/turn/reviewStore.js";
+import {
+  type ReviewRecordState,
+  type ReviewStores,
+  readReviewRecordState,
+  readVerdictFile,
+} from "../../../live/turn/reviewStore.js";
 import type { AnswerFormAnswer } from "../../../outbound/assistant/answerForm.js";
 import { identityRosterPort } from "../../../silver/identityRoster.js";
 import { type TurnCommandError, TurnCommandErrors } from "./errors.js";
@@ -72,14 +78,23 @@ export type OutgoingRound =
  *
  * @param askIdentity the ask a review is being opened on
  * @param home the resolved state home
+ * @param turnRecords the review port; an outage reads as an `unreadable` record, which refuses the open
  * @returns the snapshot {@link outgoingRoundRefusal} and `inheritedRound` both read
  */
-export function readOutgoingRound({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): OutgoingRound {
-  const state = readReviewRecordState({ askIdentity, home });
+export async function readOutgoingRound({
+  askIdentity,
+  home,
+  turnRecords,
+}: {
+  askIdentity: AskIdentity;
+  home: string;
+  turnRecords: ReviewStores;
+}): Promise<OutgoingRound> {
+  const state = await readReviewRecordState({ askIdentity, home, turnRecords });
   if (state.kind !== "present") {
     return state;
   }
-  return { ...state, verdictRead: readVerdictFile({ record: state.record }) };
+  return { ...state, verdictRead: await readVerdictFile({ home, record: state.record, turnRecords }) };
 }
 
 /**
@@ -202,6 +217,7 @@ async function threadRefusals({
  * @param inherited what the outgoing round left, from `inheritedRound`
  * @param subject the ask, its brief and the decision
  * @param threadRead what the caller claimed about its own read of the thread
+ * @param turnRecords the review port the clean round's verdict and reviewed answer are read through
  * @returns the refusal lines, empty when the round may open
  */
 export async function openRefusals({
@@ -210,12 +226,14 @@ export async function openRefusals({
   inherited,
   subject,
   threadRead,
+  turnRecords,
 }: {
   answer: AnswerFormAnswer;
   home: string;
   inherited: CarriedForward;
   subject: ReviewSubject;
   threadRead: ThreadReadClaim;
+  turnRecords: ReviewStores;
 }): Promise<readonly string[]> {
   // The composition root for the roster port: this verb is a CLI shell, so the store row is read here.
   const blocked = await preflightRefusal({ answer, brief: subject.brief, home, identityRoster: identityRosterPort() });
@@ -226,5 +244,12 @@ export async function openRefusals({
   if (moved.length > 0) {
     return moved;
   }
-  return reviewAfterCleanRefusal({ answer, askIdentity: subject.askIdentity, env: process.env, home, inherited });
+  return reviewAfterCleanRefusal({
+    answer,
+    askIdentity: subject.askIdentity,
+    env: process.env,
+    home,
+    inherited,
+    turnRecords,
+  });
 }

@@ -1,9 +1,9 @@
 /**
  * The stranded lane's Slack read — plain fakes for the read seam, no network, no writes.
  *
- * The review posture is the ONE thing here that is genuinely read off disk, so every case passes an explicit
- * throwaway `home` and the open-review case writes a real review record into it through the shipped
- * `writeReview`. A hand-built posture would prove the classifier and nothing about the wiring, which is the
+ * The review posture is the ONE thing here that is genuinely read from a store, so every case passes an explicit
+ * throwaway `home` and in-memory turn records, and the open-review case writes a real review record into them
+ * through the shipped `writeReview`. A hand-built posture would prove the classifier and nothing about the wiring, which is the
  * half that was broken.
  */
 import { mkdtempSync, rmSync } from "node:fs";
@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type SightBuilder, scanStrandedAsks } from "../../../../cli/commands/listen/strandedSurvivors.js";
 import type { SlackApi } from "../../../../corpus/slack/fetch.js";
+import { unwrap } from "../../../../lib/result.js";
 import type { IgnoredAsk } from "../../../../live/ask/ignore.js";
 import type { IgnoredConversation } from "../../../../live/ask/ignoredConversation.js";
 import {
@@ -23,8 +24,10 @@ import {
   type TerminalAskLifecycleEvent,
 } from "../../../../live/ask/lifecycle.js";
 import type { ClassificationContext } from "../../../../live/listen/recoverForegroundMessages.js";
+import type { TurnRecordPorts } from "../../../../live/turn/ports.js";
 import type { ReviewRecord } from "../../../../live/turn/review.js";
 import { writeReview } from "../../../../live/turn/reviewStore.js";
+import { inMemoryTurnStores, type TurnStoreFakes } from "../../../turnStoresFake.js";
 
 const ASK = { channel: "C1", messageTs: "1788606000.000100", threadTs: "1788606000.000100" } as const;
 /** The same instant as the message ts above — `slopweaver slack when 1788606000.000100`. */
@@ -137,9 +140,14 @@ function openReviewRecord(): ReviewRecord {
 
 describe("scanStrandedAsks", () => {
   let home = "";
+  let fakes: TurnStoreFakes;
+  let turnRecords: TurnRecordPorts;
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "stranded-survivors-"));
+    const built = inMemoryTurnStores({ now: () => new Date(NOW) });
+    fakes = built.fakes;
+    turnRecords = built.stores.turnRecords;
   });
 
   afterEach(() => {
@@ -153,6 +161,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: ALIVE_BUILDER,
     });
 
@@ -178,6 +187,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: ALIVE_BUILDER,
     });
 
@@ -198,6 +208,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: ALIVE_BUILDER,
     });
 
@@ -213,6 +224,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: ALIVE_BUILDER,
     });
 
@@ -226,6 +238,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: ALIVE_BUILDER,
     });
 
@@ -240,6 +253,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: ALIVE_BUILDER,
     });
 
@@ -250,7 +264,7 @@ describe("scanStrandedAsks", () => {
     // `C0SYN000001/1790048248.995219`: a warn-tier door refusal wrote `failed` over a worker that was alive
     // on review round 7, and this pass minted a second turn and a second public card over it. The review
     // record is what the sweep reads in the same minute to say DO NOT ROUTE.
-    writeReview({ home, packet: "the round-7 packet", record: openReviewRecord() });
+    unwrap(await writeReview({ home, packet: "the round-7 packet", record: openReviewRecord(), turnRecords }));
     let read = 0;
     const api: Pick<SlackApi, "replies"> = {
       replies: async () => {
@@ -265,6 +279,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: ALIVE_BUILDER,
     });
 
@@ -274,12 +289,42 @@ describe("scanStrandedAsks", () => {
     expect(scan.reviewOpen.map((one) => one.messageTs)).toEqual([ASK.messageTs]);
   });
 
-  it("picks the same ask up once its reviewer has been released", async () => {
-    writeReview({
+  it("holds the ask, reading no thread, when the store cannot say whether a review is open", async () => {
+    // An unreadable review record may still name a live reviewer, so it is held exactly like an open one: picking
+    // the ask up would mint a second turn beside a reviewer this pass simply could not see.
+    fakes.reviewRecords.failNext({ code: "storeUnavailable" });
+    let read = 0;
+    const api: Pick<SlackApi, "replies"> = {
+      replies: async () => {
+        read += 1;
+        return { messages: [ASK_ROW] };
+      },
+    };
+
+    const scan = await scanStrandedAsks({
+      api,
+      classification: classificationFor(),
       home,
-      packet: "the round-7 packet",
-      record: { ...openReviewRecord(), releasedAt: "2026-09-05T11:30:00.000Z" },
+      nowIso: NOW,
+      selfBotId: undefined,
+      turnRecords,
+      sightBuilder: ALIVE_BUILDER,
     });
+
+    expect(read).toBe(0);
+    expect(scan.survivors).toEqual([]);
+    expect(scan.reviewOpen.map((one) => one.messageTs)).toEqual([ASK.messageTs]);
+  });
+
+  it("picks the same ask up once its reviewer has been released", async () => {
+    unwrap(
+      await writeReview({
+        home,
+        packet: "the round-7 packet",
+        record: { ...openReviewRecord(), releasedAt: "2026-09-05T11:30:00.000Z" },
+        turnRecords,
+      }),
+    );
 
     const scan = await scanStrandedAsks({
       api: threadServing({ messages: [ASK_ROW] }),
@@ -287,6 +332,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: ALIVE_BUILDER,
     });
 
@@ -312,6 +358,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: ALIVE_BUILDER,
     });
 
@@ -330,6 +377,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: async () => "unrecorded",
     });
 
@@ -346,6 +394,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: async () => "gone",
     });
 
@@ -361,6 +410,7 @@ describe("scanStrandedAsks", () => {
       home,
       nowIso: NOW,
       selfBotId: undefined,
+      turnRecords,
       sightBuilder: async () => {
         sighted += 1;
         return "alive";

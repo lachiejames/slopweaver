@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import type { SupervisorTickDeps } from "../../../../../../cli/commands/supervisor/tickDeps.js";
 import { ok } from "../../../../../../lib/result.js";
+import { memoryRecipeStorePorts } from "../../../../../recipeStorePortsFake.js";
 import { FILL_LANES } from "../../../../plans/laneFixtures.js";
 import type { FakeValues } from "./harnessTypes.js";
 import { root } from "./workdir.js";
@@ -28,6 +29,7 @@ type ReadDeps = Pick<
   | "readApprovedDrafts"
   | "readUnpickedSteers"
   | "readVoiceUnread"
+  | "recipe"
 >;
 
 /**
@@ -75,5 +77,6 @@ export function readDepsFor({ values }: { values: FakeValues }): ReadDeps {
       unparseable: [],
       words: values.voiceWords,
     }),
+    recipe: memoryRecipeStorePorts(),
   };
 }

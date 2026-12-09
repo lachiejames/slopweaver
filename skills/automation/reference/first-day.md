@@ -7,7 +7,7 @@ how often it posts, that feedback is wanted, and that it gets turned off if it i
 ## Who writes the intro, per kind
 
 - **`alert-summary` and `datadog-alert-digest` rows do it themselves.** Until a run of the row has SUCCEEDED
-  — `firstSucceededIso` in `definition-runs.json`, not merely a run record, because a door-refused or
+  — `firstSucceededIso` in the `recipe-definition-runs` register, not merely a run record, because a door-refused or
   dead firing is stamped too — `automation run-due` passes the read leg `--intro`. The lines are the
   row's own `params.intro` (one to four), or, with none, lines derived from its cadence alone
   (`src/live/automation/firstFiring.ts`). Neither card kind can mention anyone.
@@ -35,7 +35,7 @@ carried a 34-word sentence and a colon-introduced list, so `slack post --as bot`
 and `C0SYN000001` went two days with no daily post, behind an `ASK FAILED · slack post --as bot exited 2`
 line naming neither the rule nor the sentence. `planInvestigate` (`src/live/automation/investigate.ts`) runs
 `aboveFoldFindings` over the cells the door itself builds (`noFoldAboveFoldCells`, so the `trailing` run is
-in scope) and refuses `VOICE_REFUSED`, naming the recipe, every finding and the file to edit.
+in scope) and refuses `VOICE_REFUSED`, naming the recipe, every finding and the `automation edit` command that rewrites it.
 `slopweaver hatch open voice-rules --reason "<why>"`, then `slopweaver automation run-due`, lifts it, exactly as the same hatch lifts the
 same refusal at the door — `automation run-due` IS the invocation somebody types to force one firing, and a
 refusal whose own escape does not work is the wedge `.claude/rules/error-handling.md` exists to avoid. With
@@ -44,7 +44,7 @@ the hatch honoured in both legs, the plan-time check is a strict subset of the d
 **`automation due` runs the same checks on every read, before the slot fires.** The rows are state, so no test
 can see a registered question; `unaskableInvestigateRows` puts every enabled `investigate` row through the
 params parse, the 500-char prompt cap and the packing rules (hatch closed) and prints `automation due · UNASKABLE ·`
-with the refusal and the file to edit. MEASURED: `datadog-regression-hunt-daily` grew to 769
+with the refusal and the `automation edit` command that fixes the row. MEASURED: `datadog-regression-hunt-daily` grew to 769
 characters and was refused only when its slot fired; its first rewrite fit the cap and still packed a colon list.
 
 The residue, stated rather than discovered: the operator's PRIVATE exact voice rules and the measured length

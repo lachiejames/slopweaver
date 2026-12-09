@@ -144,6 +144,9 @@ const REGISTER_CHILD_TABLES: ReadonlySet<string> = new Set([
  * it either. The five `published_page*` tables are written by a publish and by `store pages-import` carrying the old
  * folders in once (`docs/store/published-pages.md`): a page's home is the store, so no home register stands behind them.
  * `store_guard_phase` is the apply's own receipt, written only by the guard phase (`src/store/migrate.ts`).
+ * `keyed_register` and `ledger_line` are the same shape as `grant_row`: every durable record that lived under `live/` is
+ * written through its domain's port, and each retired `live/` file is imported once (`src/stateHome/live.ts`) — `live/`
+ * was never a home register, so none stands behind them.
  */
 const DERIVED_TABLES: ReadonlySet<string> = new Set([
   "autonomy_event",
@@ -155,6 +158,8 @@ const DERIVED_TABLES: ReadonlySet<string> = new Set([
   "door_register",
   "grant_row",
   "home_file_import",
+  "keyed_register",
+  "ledger_line",
   "memories",
   "memory_recalls",
   "organisation",

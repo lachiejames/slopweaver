@@ -13,7 +13,7 @@
  * `atlas vanta sync` exits 1 and publishes a usable generation with a handful of surfaces incomplete. And
  * a run stamp, which is all `automation run-due` writes, cannot tell either of those from a healthy run — a
  * row that has fired every four hours and failed every time carries the same stamp as one that works. So
- * this writes its own record (`live/resync/outcomeStore.ts`) carrying when the target last actually
+ * this writes its own record (`live/resync/resyncStatePort.ts`) carrying when the target last actually
  * SUCCEEDED, which is the number the briefing's freshness page reports.
  *
  * ## A demand-gated atlas asks the corpus first
@@ -28,30 +28,27 @@ import { takeRelayRecoveries, takeWalkCollisions, takeWalkStops } from "../../..
 import { type CorpusSource } from "../../../corpus/types.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { ALL_CORPUS_SOURCES } from "../../../integrations/corpusSources.js";
-import { errorMessage } from "../../../lib/errorMessage.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { readResyncAsOf, readResyncClock } from "../../../live/resync/clock.js";
 import type { ResyncDemandRead } from "../../../live/resync/demand.js";
 import { readResyncDemand } from "../../../live/resync/demandRead.js";
-import { type ResyncAttempt, resyncExitCode } from "../../../live/resync/outcome.js";
-import { readResyncState, writeResyncState } from "../../../live/resync/outcomeStore.js";
 import { findResyncPolicy, type ResyncPolicy } from "../../../live/resync/policy.js";
 import { readResyncRoster } from "../../../live/resync/roster.js";
 import { type ResyncRunDeps, runResync } from "../../../live/resync/run.js";
 import { resyncStepLine } from "../../../live/resync/steps.js";
 import { type ResyncTarget, resyncRecipeId, resyncTargetLabel } from "../../../live/resync/target.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { main } from "../../main.js";
 import { parseFlags } from "../../parseFlags.js";
 import { RECIPE_RESYNC_FLAG_SPEC, RECIPE_RESYNC_USAGE } from "./core.js";
 import { type RecipeCommandError, RecipeCommandErrors, recipeCommandErrorLines } from "./errors.js";
 import { productionCorpusPropagationDeps, propagateCorpusSync, type SyncToPropagate } from "./propagateRun.js";
-import { deferredWhy } from "./resyncDeferredWhy.js";
 import { demandGate, lastSuccessOf } from "./resyncDemandGate.js";
+import { recordAndReportResync } from "./resyncRecord.js";
 
 /** Where the flag tail starts: past the runtime, the script, the `recipe` noun and the `resync` verb. */
 const VERB_ARG_OFFSET = 4;
@@ -84,6 +81,8 @@ export interface RecipeResyncDeps {
   readonly runVerb: (argv: readonly string[]) => Promise<number>;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
+  /** Every recipe register in the store, of which this verb reads and writes the target's resync record. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -93,11 +92,16 @@ export interface RecipeResyncDeps {
  * @internal
  */
 export function productionRecipeResyncDeps(): RecipeResyncDeps {
+  const recipe = recipeStorePorts();
   return {
     now: () => new Date().toISOString(),
     propagateCorpus: async (sync) => {
-      await propagateCorpusSync({ deps: productionCorpusPropagationDeps(), sync });
+      await propagateCorpusSync({
+        deps: productionCorpusPropagationDeps({ propagation: recipe.propagation }),
+        sync,
+      });
     },
+    recipe,
     readDemand: (args) => readResyncDemand(args),
     runVerb: (argv) => main(argv),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
@@ -189,15 +193,15 @@ export function resyncRosterLine({ policy }: { readonly policy: ResyncPolicy }):
  * Run the verb.
  *
  * @param argv the whole process argv, as the CLI received it
- * @param deps the injected edges; omitted takes the production ones
+ * @param deps the injected edges — {@link productionRecipeResyncDeps} in production
  * @returns the process exit code
  */
 export async function runRecipeResync({
   argv,
-  deps = productionRecipeResyncDeps(),
+  deps,
 }: {
   readonly argv: readonly string[];
-  readonly deps?: RecipeResyncDeps;
+  readonly deps: RecipeResyncDeps;
 }): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
@@ -285,16 +289,16 @@ async function resyncOneTarget({
   readonly home: string;
   readonly deps: RecipeResyncDeps;
 }): Promise<number> {
-  const stateDir = stateHomePaths({ home }).live.recipe.resyncStateDir;
-  // A record that is there but corrupt refuses BEFORE any step runs: read as absent, it would be overwritten
-  // by this attempt and the target's last success erased with it.
-  const previous = readResyncState({ recipeId: policy.recipeId, stateDir });
-  if (previous.isErr()) {
-    deps.writeDiagnostic(`automation resync: ${previous.error.message}`);
+  // A record that is there but corrupt — or a store that cannot be read — refuses BEFORE any step runs: read as
+  // absent, it would be overwritten by this attempt and the target's last success erased with it.
+  const stored = await deps.recipe.resyncState.read({ home, recipeId: policy.recipeId });
+  if (stored.isErr()) {
+    deps.writeDiagnostic(`automation resync: ${stored.error.message}`);
     return EXIT_ERROR;
   }
+  const previous = stored.value === undefined ? null : stored.value.document;
   deps.writeOut(`automation resync · ${resyncTargetLabel({ target })}`);
-  const demand = await deps.readDemand({ home, sinceIso: lastSuccessOf({ state: previous.value }), target });
+  const demand = await deps.readDemand({ home, sinceIso: lastSuccessOf({ state: previous }), target });
   const gate = demandGate({ demand });
   if (gate.line !== undefined) {
     deps.writeOut(`automation resync · ${resyncTargetLabel({ target })} · ${gate.line}`);
@@ -307,82 +311,16 @@ async function resyncOneTarget({
     deps: resyncRunDeps({ deps, home, target }),
     home,
     policy,
-    previous: previous.value,
+    previous,
     ...(demand.kind === "wanted" ? { demand: demand.record } : {}),
   });
-
-  const written = writeResyncState({ state: result.state, stateDir });
-  if (written.isErr()) {
-    written.error.forEach((line) => {
-      deps.writeDiagnostic(line);
-    });
-  }
-  result.attempt.problems.forEach((problem) => {
-    deps.writeDiagnostic(`  ${problem}`);
-  });
-  deps.writeOut(
-    `automation resync · ${resyncTargetLabel({ target })} · ${result.attempt.outcome} · ` +
-      `clock ${String(result.attempt.beforeClock)} → ${String(result.attempt.afterClock)}`,
-  );
-  await propagateRecordedSync({
+  return recordAndReportResync({
     deps,
-    sync: corpusSyncToPropagate({ attempt: result.attempt, home, recorded: written.isOk(), target }),
+    expectedRevision: stored.value === undefined ? undefined : stored.value.revision,
+    home,
+    result,
+    target,
   });
-  const exitCode = resyncExitCode({ attempt: result.attempt, recorded: written.isOk() });
-  if (exitCode === EXIT_DEFERRED) {
-    deps.writeOut(`automation resync · ${resyncTargetLabel({ target })} · ${deferredWhy({ attempt: result.attempt })}`);
-  }
-  return exitCode;
-}
-
-/**
- * Every corpus sync ENDS with propagation. It runs only once the verdict is written, and
- * cannot change it — a landing read or a seat that fails is on the propagation record, never a failed sync.
- */
-async function propagateRecordedSync({
-  deps,
-  sync,
-}: {
-  readonly deps: RecipeResyncDeps;
-  readonly sync: ReturnType<typeof corpusSyncToPropagate>;
-}): Promise<void> {
-  if (sync === null) {
-    return;
-  }
-  try {
-    await deps.propagateCorpus(sync);
-  } catch (cause) {
-    deps.writeDiagnostic(`  propagation · threw, and the sync's own outcome stands: ${errorMessage({ error: cause })}`);
-  }
-}
-
-/**
- * The sync a finished attempt hands to propagation — only a corpus target, only one that SUCCEEDED, and only
- * once its verdict is RECORDED. An atlas feeds no corpus surface (`docs/propagation-map.md`), a failed sync
- * changed nothing worth a pass, and an unrecorded one exits 1, so a pass seated for it would outrun the
- * resync state every reader trusts.
- *
- * @param attempt the attempt just judged
- * @param target what was resynced
- * @param home the state home it resynced into
- * @param recorded whether the attempt's verdict reached resync-state
- * @returns the sync to propagate, or null when there is none
- */
-export function corpusSyncToPropagate({
-  attempt,
-  target,
-  home,
-  recorded,
-}: {
-  readonly attempt: Pick<ResyncAttempt, "outcome" | "recipeId" | "finishedAtIso">;
-  readonly target: ResyncTarget;
-  readonly home: string;
-  readonly recorded: boolean;
-}): SyncToPropagate | null {
-  if (target.kind !== "corpus" || attempt.outcome !== "succeeded" || !recorded) {
-    return null;
-  }
-  return { home, recipeId: attempt.recipeId, source: target.source, syncFinishedAtIso: attempt.finishedAtIso };
 }
 
 /** The runner's edges, with the clock read bound to this invocation's own target and home. */
@@ -409,4 +347,6 @@ function resyncRunDeps({
   };
 }
 
-export const recipeResyncCommand = defineCommand({ run: (argv) => runRecipeResync({ argv }) });
+export const recipeResyncCommand = defineCommand({
+  run: (argv) => runRecipeResync({ argv, deps: productionRecipeResyncDeps() }),
+});

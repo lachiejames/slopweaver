@@ -4,8 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { parseTurnArgs, runTurnAnswer } from "../../../../../../cli/commands/turn/run.js";
+import { parseTurnArgs } from "../../../../../../cli/commands/turn/run.js";
 import { EXIT_USAGE } from "../../../../../../cli/exitCodes.js";
+import { runTurnAnswer } from "./harness.js";
 
 describe("turn answer refusals", () => {
   it("refuses with a usage code when the required flags are absent, before any effect", async () => {

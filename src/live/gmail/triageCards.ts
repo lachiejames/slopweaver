@@ -4,22 +4,28 @@
  * A card names a sender group, but the group moves: mail arrives after the card is made, and snoozed mail comes back
  * into the inbox with its ORIGINAL received time. Acting on a fresh reading of the group — even one bounded by time —
  * would archive mail the owner never saw on the card. So `gmail triage --key <k> --pin <card-slug>` writes the group's ids as
- * they stand into `live/gmail/triage-cards/<card-slug>.json`, ONCE, and `gmail triage --card <card-slug>` later prints
- * the pinned ids a fresh reading still finds in the inbox (`pinnedStillInInbox`, `./triageActs.ts`). Nothing else.
+ * they stand into the store's `gmail-triage-cards` register, keyed by the card slug, ONCE, and `gmail triage --card <card-slug>`
+ * later prints the pinned ids a fresh reading still finds in the inbox (`pinnedStillInInbox`, `./triageActs.ts`).
+ * Nothing else.
  *
- * Write-once, because a re-pin under a slug the owner has already been shown would silently widen what their answer covers.
- * Ids only, never a subject: a message id names a message without saying anything about it. The directory is still
- * forced to `0700` and the file made `0600`, because a set of ids is the owner's mailbox's shape.
+ * Write-once, because a re-pin under a slug the owner has already been shown would silently widen what their answer covers:
+ * a pin is an insert-if-absent, and a slug already taken is `CARD_ALREADY_PINNED`. Ids only, never a subject: a message id
+ * names a message without saying anything about it.
+ *
+ * The pins of an install made before the store were files under `live/gmail/triage-cards/`; they are imported ONCE
+ * (`./triageCardHomeImport.ts`) and never read again. A store that cannot be reached is `CARD_STORE_UNAVAILABLE`, never
+ * that directory.
  */
-import { chmodSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
-import type { IngestError } from "../../lib/ingestError.js";
+
 import { err, ok, type Result } from "../../lib/result.js";
-import { safeFs } from "../../lib/safeBoundary.js";
-import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
-import { createFileExclusive, ensureDirectory } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
+import {
+  type KeyedRegisterOperations,
+  type KeyedRegisterSeams,
+  keyedRegister,
+  productionKeyedRegisterSeams,
+} from "../../store/keyedRegister.js";
+import { readTriageCardImport } from "./triageCardHomeImport.js";
 
 /** One card's pinned set. */
 export interface GmailTriageCard {
@@ -54,23 +60,34 @@ interface TriageCardAlreadyPinnedError {
   readonly slug: string;
 }
 
-/** The pin file is there and is not a pin. */
+/** The stored row is there and is not a pin. */
 interface TriageCardMalformedError {
   readonly code: "CARD_MALFORMED";
   readonly message: string;
   readonly slug: string;
 }
 
-/** The filesystem refused the read or the write. */
-interface TriageCardIoError {
-  readonly code: "CARD_IO";
+/** The store could not be reached or queried. */
+interface TriageCardStoreUnavailableError {
+  readonly code: "CARD_STORE_UNAVAILABLE";
   readonly message: string;
-  readonly cause: IngestError;
+  readonly reason: string;
+}
+
+/** A retired pin file, or the listing of them, would not read; none was imported. */
+interface TriageCardImportUnreadableError {
+  readonly code: "CARD_IMPORT_UNREADABLE";
+  readonly message: string;
+  readonly source: string;
 }
 
 /** Every way pinning or reading a triage card fails. */
 export type TriageCardError =
-  TriageCardNotPinnedError | TriageCardAlreadyPinnedError | TriageCardMalformedError | TriageCardIoError;
+  | TriageCardNotPinnedError
+  | TriageCardAlreadyPinnedError
+  | TriageCardMalformedError
+  | TriageCardStoreUnavailableError
+  | TriageCardImportUnreadableError;
 
 /** How to raise one. */
 export const TriageCardErrors = {
@@ -79,7 +96,11 @@ export const TriageCardErrors = {
     message: `a card is already pinned as ${slug}, and a pin is written once — card the group under a new slug`,
     slug,
   }),
-  io: ({ cause }: { cause: IngestError }): TriageCardIoError => ({ cause, code: "CARD_IO", message: cause.message }),
+  importUnreadable: ({ source, detail }: { source: string; detail: string }): TriageCardImportUnreadableError => ({
+    code: "CARD_IMPORT_UNREADABLE",
+    message: `the retired triage pin ${source} would not read, so no pin was imported: ${detail}`,
+    source,
+  }),
   malformed: ({ slug }: { slug: string }): TriageCardMalformedError => ({
     code: "CARD_MALFORMED",
     message: `the pin for card ${slug} is not a pin — act on nothing, and card the group again`,
@@ -90,96 +111,133 @@ export const TriageCardErrors = {
     message: `no ids are pinned for card ${slug} — act on nothing, and card the group again`,
     slug,
   }),
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): TriageCardStoreUnavailableError => ({
+    code: "CARD_STORE_UNAVAILABLE",
+    message: `the store could not ${doing} (Gmail triage cards), so act on nothing: ${reason}`,
+    reason,
+  }),
 } as const;
 
-/**
- * The directory the pins live in, made if absent and forced to `0700` either way — a mode given to `mkdir` only
- * reaches a directory it creates, so the directory is tightened explicitly every time.
- */
-function ensureTriageCardsDirectory({ home }: { home: string }): Result<string, IngestError> {
-  const directory = stateHomePaths({ home }).live.gmail.triageCards;
-  return safeFs({
-    execute: () => {
-      ensureDirectory({ directory });
-      chmodSync(directory, 0o700);
-      return directory;
-    },
-    operation: "ensureTriageCardsDirectory",
-    path: directory,
-  });
+/** The triage cards behind one port. */
+export interface TriageCardPort {
+  /** Pin a card's ids, once: a slug already taken is `CARD_ALREADY_PINNED`. */
+  readonly pin: (request: {
+    readonly home: string;
+    readonly card: GmailTriageCard;
+  }) => Promise<Result<void, TriageCardError>>;
+  /** One card's pinned set: absent, malformed or unreachable are three different refusals. */
+  readonly read: (request: {
+    readonly home: string;
+    readonly slug: string;
+  }) => Promise<Result<GmailTriageCard, TriageCardError>>;
+  /** Every pinned card by slug, each decoded on its own so one rotten pin is reported beside the good ones. */
+  readonly listAll: (request: { readonly home: string }) => Promise<
+    Result<
+      readonly {
+        readonly slug: string;
+        readonly card: Result<GmailTriageCard, TriageCardError>;
+      }[],
+      TriageCardError
+    >
+  >;
 }
 
-/**
- * Pin a card's ids, once.
- *
- * @param card the set to pin; its slug names the file
- * @param home the state home
- * @returns the path written, or why nothing was
- */
-export function pinTriageCard({
-  card,
-  home,
-}: {
-  card: GmailTriageCard;
-  home: string;
-}): Result<{ readonly path: string }, TriageCardError> {
-  const directory = ensureTriageCardsDirectory({ home });
-  if (directory.isErr()) {
-    return err(TriageCardErrors.io({ cause: directory.error }));
-  }
-  const path = join(directory.value, `${card.slug}.json`);
-  const contents = `${safeJsonStringify({ label: "gmail triage card", space: 2, value: card })}\n`;
-  const written = safeFs({
-    execute: () => {
-      createFileExclusive({ contents, path });
-      chmodSync(path, 0o600);
-      return { path };
-    },
-    operation: "pinTriageCard",
-    path,
-  });
-  if (written.isErr()) {
-    if (written.error.code === "EEXIST") {
-      return err(TriageCardErrors.alreadyPinned({ slug: card.slug }));
-    }
-    return err(TriageCardErrors.io({ cause: written.error }));
-  }
-  return ok(written.value);
-}
+/** The register's seams bar the connection, as the keyed adapter takes them. */
+export type TriageCardSeams = Omit<KeyedRegisterSeams<GmailTriageCard, TriageCardError>, "connect">;
+
+/** Pins fetched per page when every card is listed. */
+const LIST_PAGE_ROWS = 500;
 
 /**
- * Read a card's pinned set.
+ * Decode one stored pin: the schema, and a slug that is the row's own key.
  *
- * @param slug the card slug it was pinned under
- * @param home the state home
- * @returns the pin, or which of absent, malformed or unreadable it was
+ * @param key the row's key
+ * @param value the stored document
+ * @returns the card, or `CARD_MALFORMED`
  */
-export function readTriageCard({
-  slug,
-  home,
-}: {
-  slug: string;
-  home: string;
-}): Result<GmailTriageCard, TriageCardError> {
-  const path = join(stateHomePaths({ home }).live.gmail.triageCards, `${slug}.json`);
-  const text = safeFs({ execute: () => readFileSync(path, "utf8"), operation: "readTriageCard", path });
-  if (text.isErr()) {
-    if (text.error.code === "ENOENT") {
-      return err(TriageCardErrors.notPinned({ slug }));
-    }
-    return err(TriageCardErrors.io({ cause: text.error }));
-  }
-  const parsed = safeFs({
-    execute: () => safeJsonParse({ label: "gmail triage card", text: text.value }),
-    operation: "readTriageCard",
-    path,
-  });
-  if (parsed.isErr()) {
-    return err(TriageCardErrors.malformed({ slug }));
-  }
-  const card = CARD_SCHEMA.safeParse(parsed.value);
-  if (!card.success || card.data.slug !== slug) {
-    return err(TriageCardErrors.malformed({ slug }));
+function decodeCard({ key, value }: { key: string; value: unknown }): Result<GmailTriageCard, TriageCardError> {
+  const card = CARD_SCHEMA.safeParse(value);
+  if (!card.success || card.data.slug !== key) {
+    return err(TriageCardErrors.malformed({ slug: key }));
   }
   return ok(card.data);
+}
+
+/**
+ * The register's seams bar the connection: the retired directory's import, the decoder and the errors.
+ *
+ * @returns the import read, decoder and error factories
+ */
+export function triageCardDomainSeams(): TriageCardSeams {
+  return {
+    decodeStored: decodeCard,
+    errors: {
+      alreadyExists: ({ key }) => TriageCardErrors.alreadyPinned({ slug: key }),
+      importUnreadable: TriageCardErrors.importUnreadable,
+      invalid: ({ key }) => TriageCardErrors.malformed({ slug: key }),
+      // A pin is only ever inserted, never compare-and-set: a moved row can only be the store misbehaving.
+      revisionConflict: ({ key }) =>
+        TriageCardErrors.storeUnavailable({ doing: "change a pin", reason: `${key} moved while it was read` }),
+      storeUnavailable: TriageCardErrors.storeUnavailable,
+    },
+    readImport: ({ home }) => readTriageCardImport({ home, importUnreadable: TriageCardErrors.importUnreadable }),
+  };
+}
+
+/**
+ * The port over whichever register operations it is handed — production's or a unit test's in-memory ones.
+ *
+ * @param register the register's operations
+ * @returns the port
+ */
+export function triageCardPortOver({
+  register,
+}: {
+  register: KeyedRegisterOperations<GmailTriageCard, TriageCardError>;
+}): TriageCardPort {
+  return {
+    listAll: async ({ home }) => {
+      const cards: { slug: string; card: Result<GmailTriageCard, TriageCardError> }[] = [];
+      let afterKey: string | undefined;
+      for (;;) {
+        const page = await register.list({ afterKey, home, keyPrefix: undefined, limit: LIST_PAGE_ROWS });
+        if (page.isErr()) {
+          return err(page.error);
+        }
+        for (const row of page.value) {
+          cards.push({ card: row.decoded.map((stored) => stored.document), slug: row.key });
+        }
+        const last = page.value.at(-1);
+        if (last === undefined || page.value.length < LIST_PAGE_ROWS) {
+          return ok(cards);
+        }
+        afterKey = last.key;
+      }
+    },
+    pin: async ({ home, card }) =>
+      (await register.insertIfAbsent({ document: card, home, key: card.slug })).map(() => undefined),
+    read: async ({ home, slug }) => {
+      const row = await register.get({ home, key: slug });
+      if (row.isErr()) {
+        return err(row.error);
+      }
+      if (row.value === undefined) {
+        return err(TriageCardErrors.notPinned({ slug }));
+      }
+      return ok(row.value.document);
+    },
+  };
+}
+
+/**
+ * The production port: the store the home selects.
+ *
+ * @returns the port the Gmail triage verbs are handed at their composition root
+ */
+export function triageCardPort(): TriageCardPort {
+  return triageCardPortOver({
+    register: keyedRegister({
+      seams: productionKeyedRegisterSeams({ ...triageCardDomainSeams(), register: "gmail-triage-cards" }),
+    }),
+  });
 }

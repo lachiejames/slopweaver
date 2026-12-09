@@ -13,6 +13,7 @@ import { MONITOR_WITNESS } from "../../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../../hand/store.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { handRuntimePaths } from "../../../../../../stateRuntime.js";
+import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import { unavailableHandSingletonPorts } from "../../../../../handSingletonStoresFixture.js";
 import { FIXTURE_OUTAGE_REASON } from "../../../../../singletonRegisterFixture.js";
@@ -73,7 +74,9 @@ describe("hand push, with a kind the owner muted among the arrivals", () => {
     mkdirSync(join(unwrap(handRuntimePaths({ home })).dismissDir, "mon-chair-unpinned.mute-kind", "inside"), {
       recursive: true,
     });
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_ERROR,
+    );
     expect(diagnostics.some((line) => line.includes("the press would not read"))).toBe(true);
     // The unreadable press keeps the chair's note down, so the slot goes to the next arrival.
     expect(drawnIds()).toEqual(["mon-fsev-97860"]);
@@ -83,13 +86,17 @@ describe("hand push, with a kind the owner muted among the arrivals", () => {
     await postBoth();
     // A regular file where the mutes directory belongs: every lookup under it throws ENOTDIR.
     writeFileSync(join(home, "hand-steps", "mutes"), "not a directory");
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_ERROR,
+    );
     expect(diagnostics.some((line) => line.includes(join("hand-steps", "mutes")))).toBe(true);
   });
 
   it("draws the first arrival's note when nothing is kept down — the chair's", async () => {
     await postBoth();
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(drawnIds()).toEqual(["mon-chair-unpinned"]);
   });
 
@@ -102,14 +109,18 @@ describe("hand push, with a kind the owner muted among the arrivals", () => {
         value: { from: { kind: "command" }, monitorId: "chair-off-fable", mutedIso: NOW },
       }),
     );
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(drawnIds()).toEqual(["mon-fsev-97860"]);
   });
 
   it("draws no note, and exits 1 naming the outage, while the mutes register will not answer", async () => {
     await postBoth();
     const down = deps({ ports: { noteMutes: unavailableHandSingletonPorts().noteMutes } });
-    expect(await runHandPush({ deps: down, rest: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: down, rest: ["--home", home] })).toBe(
+      EXIT_ERROR,
+    );
     expect([drawnIds(), diagnostics.some((line) => line.includes(FIXTURE_OUTAGE_REASON))]).toEqual([[], true]);
   });
 });

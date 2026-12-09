@@ -15,10 +15,12 @@ The sync's own verdict is written first and nothing below changes it or its exit
 1. **Re-derive in code.** After a `github` or `slack` sync the resync takes a fresh `github landing` reading, as
    `corpus-propagation:<id>`, without `--press` or `--register` — so the pull-requests page and the queue's `pr`
    rows read review state from after the sync, not from the last tick.
-2. **Record.** One record per sync lands in `$SLOPWEAVER_HOME/live/recipe/propagation/records/`, carrying each
-   surface's outcome and the reading's receipt (`readingId`, `observedAtIso`). A failed read is on the record.
-3. **Join or seat ONE pass.** Under the `corpus-propagation-batch` lock the sync joins the open batch
-   (`batch.json`). Only OPENING a batch seats a session: a dispatch board row, then `cmux spawn <slug> --model
+2. **Record.** One record per sync lands in the store's `recipe-propagation-records` register, written once,
+   carrying each surface's outcome and the reading's receipt (`readingId`, `observedAtIso`). A failed read is on
+   the record.
+3. **Join or seat ONE pass.** Under the `corpus-propagation-batch` lock the sync joins the open batch (the one
+   `recipe-propagation-batches` row with no `retiredAtIso`, each change one compare-and-set, never retried; the
+   store admits only one open). Only OPENING a batch seats a session: a dispatch board row, then `cmux spawn <slug> --model
 opus --harness <h>`, the harness recorded on the batch's seat. Seven corpus syncs in one seat open one pass. A resync outside a visible session, or against a
    `--home` other than the ambient one, records the batch and prints `automation propagate --seat` instead (rule 2).
    `--seat --harness app` opens it as a desktop app card; unnamed, a pass reseats where it was seated, a new one in cmux.

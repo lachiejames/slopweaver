@@ -5,15 +5,16 @@
  * Split from the ledger along that seam: nothing here takes the lock or writes, and every caller is on a
  * release or seated path, never a tick. A scan that found a row is evidence to act on under the ledger's
  * own compare-and-set, never a verdict.
+ *
+ * A row that will not decode is skipped here, exactly as an unreadable file was: it cannot be an attempt a release
+ * or a seated run could act on, and the locked read that follows refuses it by name. A store outage is NOT skipped —
+ * an empty answer there would read as "nothing is held", so it refuses.
  */
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
+import { err, ok, type Result } from "#lib/result.js";
 
-import { readFileIfPresent } from "../../atlas/atlasFile.js";
-import { safeJsonParse } from "../../lib/safeJson.js";
-import { stateHomePaths } from "../../stateHome.js";
 import type { RecipeSlotAttempt } from "./slotAttempt.js";
-import { attemptOf } from "./slotAttemptCodec.js";
+import type { RecipeSlotAttemptError } from "./slotAttemptErrors.js";
+import type { RecipeSlotAttemptPort } from "./slotAttemptPort.js";
 
 /**
  * The OPEN attempt on one row, whichever firing it belongs to — what a release has to find.
@@ -24,9 +25,9 @@ import { attemptOf } from "./slotAttemptCodec.js";
  * firing from the clock would look up an attempt that does not exist and release nothing — silently, which
  * is the failure this whole ledger exists to remove. Measured against exactly that case.
  *
- * It is a SCAN of the ledger rather than an index, and the trade is stated rather than hidden: an index
- * would be a second file that can disagree with the first, which is the two-mechanism defect one layer
- * down. The scan reads one small file per firing and runs only on the release path — a hand-typed
+ * It is a SCAN of the register rather than an index, and the trade is stated rather than hidden: an index
+ * would be a second record that can disagree with the first, which is the two-mechanism defect one layer
+ * down. The scan pages the register and runs only on the release path — a hand-typed
  * `automation claim --release` and a seat whose session never opened — never on a tick.
  *
  * **The ledger grows with time and nothing prunes it yet.** That is a real follow-up rather than an
@@ -34,18 +35,21 @@ import { attemptOf } from "./slotAttemptCodec.js";
  * being worth keeping. Until there is, this scan's cost grows with the number of firings the install has
  * ever had.
  *
- * @param home the state home the ledger lives under
+ * @param slotAttempts the slot ledger's port
+ * @param home the state home the ledger belongs to
  * @param recipeId the row being asked about
- * @returns the open attempt, or `null` when this row has none
+ * @returns the open attempt, `null` when this row has none, or why the ledger could not be read
  */
-export function findOpenSlotAttempt({
+export async function findOpenSlotAttempt({
+  slotAttempts,
   home,
   recipeId,
 }: {
+  readonly slotAttempts: RecipeSlotAttemptPort;
   readonly home: string;
   readonly recipeId: string;
-}): RecipeSlotAttempt | null {
-  return firstOpenAttempt({ home, matches: () => true, recipeId });
+}): Promise<Result<RecipeSlotAttempt | null, RecipeSlotAttemptError>> {
+  return firstOpenAttempt({ home, matches: () => true, recipeId, slotAttempts });
 }
 
 /**
@@ -63,55 +67,55 @@ export function findOpenSlotAttempt({
  * The same scan as {@link findOpenSlotAttempt}, with the same stated trade, and it runs only on the seated
  * path after the due firing's own row has already refused — at most once per seated row, never on a tick.
  *
- * @param home the state home the ledger lives under
+ * @param slotAttempts the slot ledger's port
+ * @param home the state home the ledger belongs to
  * @param recipeId the row being asked about
  * @param holderToken the token the seat minted for the session asking
- * @returns the open attempt that token holds, or `null` when no open attempt on this row carries it
+ * @returns the open attempt that token holds, `null` when none on this row carries it, or why the ledger failed
  */
-export function findAttemptHeldBy({
+export async function findAttemptHeldBy({
+  slotAttempts,
   home,
   recipeId,
   holderToken,
 }: {
+  readonly slotAttempts: RecipeSlotAttemptPort;
   readonly home: string;
   readonly recipeId: string;
   readonly holderToken: string;
-}): RecipeSlotAttempt | null {
-  return firstOpenAttempt({ home, matches: (attempt) => attempt.holderToken === holderToken, recipeId });
+}): Promise<Result<RecipeSlotAttempt | null, RecipeSlotAttemptError>> {
+  return firstOpenAttempt({
+    home,
+    matches: (attempt) => attempt.holderToken === holderToken,
+    recipeId,
+    slotAttempts,
+  });
 }
 
-/** The first OPEN attempt on one row that `matches`, in the ledger directory's own order. */
-function firstOpenAttempt({
+/** The first OPEN attempt on one row that `matches`, in the register's key order. */
+async function firstOpenAttempt({
+  slotAttempts,
   home,
   matches,
   recipeId,
 }: {
+  slotAttempts: RecipeSlotAttemptPort;
   home: string;
   matches: (attempt: RecipeSlotAttempt) => boolean;
   recipeId: string;
-}): RecipeSlotAttempt | null {
-  const directory = stateHomePaths({ home }).live.recipe.slotAttemptsDir;
-  let names: readonly string[] = [];
-  try {
-    names = readdirSync(directory).filter((name) => name.endsWith(".json"));
-  } catch {
-    return null;
+}): Promise<Result<RecipeSlotAttempt | null, RecipeSlotAttemptError>> {
+  const scanned = await slotAttempts.scan({ home });
+  if (scanned.isErr()) {
+    return err(scanned.error);
   }
-  for (const name of names) {
-    const raw = readFileIfPresent({ path: join(directory, name) });
-    if (raw.isErr() || raw.value === null) {
+  for (const row of scanned.value) {
+    if (row.attempt.isErr()) {
       continue;
     }
-    let decoded: unknown;
-    try {
-      decoded = safeJsonParse({ label: name, text: raw.value });
-    } catch {
-      continue;
-    }
-    const parsed = attemptOf({ value: decoded });
-    if (parsed?.recipeId === recipeId && parsed.outcome === null && matches(parsed)) {
-      return parsed;
+    const attempt = row.attempt.value;
+    if (attempt.recipeId === recipeId && attempt.outcome === null && matches(attempt)) {
+      return ok(attempt);
     }
   }
-  return null;
+  return ok(null);
 }

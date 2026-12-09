@@ -5,7 +5,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runGithubEnqueue } from "../../../../../../cli/commands/github/enqueueRun.js";
-import { heldPr, pairedCheckout, pr } from "./fixtures.js";
+import { MergeHoldStoreErrors } from "../../../../../../outbound/github/mergeHoldErrors.js";
+import { memoryMergeHoldDeps, unavailableMergeHoldPort } from "../../../../../mergeHoldFake.js";
+import { FIXTURE_OUTAGE_REASON } from "../../../../../singletonRegisterFixture.js";
+import { HOLD_NOW, heldPr, pairedCheckout, pr } from "./fixtures.js";
 import { api, type Calls, depsFor, noCalls, removeHomes, scratchHome } from "./harness.js";
 
 afterEach(() => {
@@ -39,6 +42,30 @@ describe("runGithubEnqueue", () => {
       "refused: wait for acme/widget#366 to land, or clear the hold with " +
         "`slopweaver github release --pr 366 --repo acme/widget`.",
     );
+  });
+
+  it("refuses when the hold register cannot be read, before it reads anything — it fails closed", async () => {
+    const out: string[] = [];
+    const diagnostic: string[] = [];
+    const calls: Calls = noCalls();
+    const home = scratchHome({ label: "hold-down" });
+    const { deps } = memoryMergeHoldDeps({ home, nowIso: HOLD_NOW });
+    const code = await runGithubEnqueue({
+      deps: depsFor({
+        diagnostic,
+        holdDeps: { ...deps, holds: unavailableMergeHoldPort() },
+        home,
+        out,
+        surface: api({ calls, reads: [pr()] }),
+      }),
+      rest: ["--pr", "9", "--repo", "acme/widget"],
+    });
+
+    expect(code).toBe(1);
+    expect(calls.enqueued).toEqual([]);
+    expect(diagnostic).toEqual([
+      `refused: ${MergeHoldStoreErrors.storeUnavailable({ doing: "be opened", reason: FIXTURE_OUTAGE_REASON }).message}`,
+    ]);
   });
 
   it("lets the HELD pull request queue itself, which is how the holder releases the lane", async () => {

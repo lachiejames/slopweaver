@@ -11,7 +11,7 @@
  * not is the queries themselves. A query names this organisation's services, its log wording and its
  * invariant keys; a query set shipped in the repository would put one install's estate in everyone's
  * source, which is the step the v2 audit called a hard gate. So the set arrives as `params` on a recipe
- * definition (`$SLOPWEAVER_HOME/live/recipe/definitions`) or as a `--probes` document, and this file
+ * definition (a row of the store's `recipe-definitions` register) or as a `--probes` document, and this file
  * decides only what may be run and what the result means.
  *
  * ## The severity rule is arithmetic, never a judgement

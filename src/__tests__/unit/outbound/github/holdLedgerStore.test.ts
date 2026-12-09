@@ -1,22 +1,26 @@
 /**
- * The hold journal's durable edge, against a real `mkdtempSync` home — a round-trip, not a mock. The
- * properties that matter are that a home which has never held anything reports an empty journal, that an
- * append never replaces what is already there, and that the bound is honoured from the END of the file.
+ * The hold journal's store port over an in-memory ledger (`../../../mergeHoldFake.ts`) — the REAL port, ledger
+ * orchestration and retired-file import, the database alone swapped. A throwaway `mkdtempSync` home carries the
+ * retired `hold-ledger.jsonl` where a case needs one, so the one-time import reads a real file.
  */
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
-import { type HoldLedgerKind, type HoldLedgerRow, holdLedgerRow } from "../../../../outbound/github/holdLedger.js";
-import { HOLD_LEDGER_DEFAULT_LIMIT } from "../../../../outbound/github/holdLedgerLimits.js";
 import {
-  appendHoldLedgerRow,
-  holdLedgerPath,
-  readHoldLedgerRows,
-} from "../../../../outbound/github/holdLedgerStore.js";
+  type HoldLedgerKind,
+  type HoldLedgerRow,
+  holdLedgerLine,
+  holdLedgerRow,
+} from "../../../../outbound/github/holdLedger.js";
 import { DEFAULT_HOLD_STALE_MINUTES, type MergeHold } from "../../../../outbound/github/mergeHold.js";
+import { MergeHoldStoreErrors } from "../../../../outbound/github/mergeHoldErrors.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../ledgerFake.js";
+import { inMemoryHoldLedger } from "../../../mergeHoldFake.js";
 
 let home: string;
 beforeEach(() => {
@@ -45,76 +49,92 @@ function row({ kind, nowIso, pr }: { kind: HoldLedgerKind; nowIso: string; pr?: 
   return holdLedgerRow({ hold: hold(pr === undefined ? {} : { pr }), kind, nowIso });
 }
 
-describe("holdLedgerPath", () => {
-  it("is the one spelling the state home declares, never a second guess at it", () => {
-    expect(holdLedgerPath({ home })).toBe(stateHomePaths({ home }).live.github.holdLedgerJsonl);
-  });
-});
+/** Write the retired journal under the throwaway home, as a build before the move left it. */
+function writeRetired({ lines }: { lines: readonly string[] }): void {
+  const path = stateHomePaths({ home }).live.github.holdLedgerJsonl;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${lines.join("\n")}\n`);
+}
 
-describe("readHoldLedgerRows", () => {
-  it("reports an empty journal for a home that has never held anything", () => {
-    expect(readHoldLedgerRows({ home })).toEqual([]);
+describe("the hold journal port", () => {
+  it("reports an empty journal for a home that has never held anything", async () => {
+    expect(unwrap(await inMemoryHoldLedger().port.recent({ home, limit: 20 }))).toEqual([]);
   });
 
-  it("reads back exactly what was appended, in file order", () => {
+  it("reads back exactly what was appended, oldest first", async () => {
+    const { port } = inMemoryHoldLedger();
     const held = row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" });
     const released = row({ kind: "released", nowIso: "2026-08-28T02:00:00.000Z" });
 
-    unwrap(appendHoldLedgerRow({ home, row: held }));
-    unwrap(appendHoldLedgerRow({ home, row: released }));
+    unwrap(await port.append({ home, row: held }));
+    unwrap(await port.append({ home, row: released }));
 
-    expect(readHoldLedgerRows({ home })).toEqual([held, released]);
+    expect(unwrap(await port.recent({ home, limit: 20 }))).toEqual([held, released]);
   });
 
-  it("keeps the LAST rows when the journal is longer than the bound", () => {
+  it("keeps the NEWEST rows when the journal is longer than the bound", async () => {
+    const { port } = inMemoryHoldLedger();
     for (const pr of [1, 2, 3]) {
-      unwrap(appendHoldLedgerRow({ home, row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z", pr }) }));
+      unwrap(await port.append({ home, row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z", pr }) }));
     }
 
-    expect(readHoldLedgerRows({ home, limit: 2 }).map((entry) => entry.pr)).toEqual([2, 3]);
+    expect(unwrap(await port.recent({ home, limit: 2 })).map((entry) => entry.pr)).toEqual([2, 3]);
   });
 
-  it("reads nothing at all for a non-positive bound", () => {
-    unwrap(appendHoldLedgerRow({ home, row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" }) }));
+  it("reads nothing at all for a non-positive bound, opening no connection", async () => {
+    const { port, ledger } = inMemoryHoldLedger();
 
-    expect(readHoldLedgerRows({ home, limit: 0 })).toEqual([]);
+    expect(unwrap(await port.recent({ home, limit: 0 }))).toEqual([]);
+    expect(ledger.store.opened).toBe(0);
   });
 
-  it("drops the one line that will not decode and keeps the rest", () => {
-    const path = holdLedgerPath({ home });
-    unwrap(appendHoldLedgerRow({ home, row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" }) }));
-    appendFileSync(path, '{"kind":"held","repo":\n');
+  it("imports the retired hold-ledger.jsonl once, line for line, and a later change to it is ignored", async () => {
+    const held = row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" });
+    writeRetired({ lines: [holdLedgerLine({ row: held })] });
+    const { port, ledger } = inMemoryHoldLedger();
+
+    expect(unwrap(await port.recent({ home, limit: 20 }))).toEqual([held]);
+    writeRetired({
+      lines: [holdLedgerLine({ row: held }), holdLedgerLine({ row: row({ kind: "stale", nowIso: "x" }) })],
+    });
+
+    expect(unwrap(await port.recent({ home, limit: 20 }))).toEqual([held]);
+    expect(ledger.store.marker).toEqual({ records: 1 });
+  });
+
+  it("imports a torn line verbatim and the reader skips it, keeping the rest", async () => {
+    const held = row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" });
     const released = row({ kind: "released", nowIso: "2026-08-28T02:00:00.000Z" });
-    unwrap(appendHoldLedgerRow({ home, row: released }));
+    writeRetired({
+      lines: [holdLedgerLine({ row: held }), '{"kind":"held","repo":', holdLedgerLine({ row: released })],
+    });
 
-    expect(readHoldLedgerRows({ home }).map((entry) => entry.kind)).toEqual(["held", "released"]);
+    const read = unwrap(await inMemoryHoldLedger().port.recent({ home, limit: 20 }));
+
+    expect(read.map((entry) => entry.kind)).toEqual(["held", "released"]);
   });
 
-  it("defaults its bound to the journal's own, so a caller that asks for none still gets a bounded read", () => {
-    for (let pr = 1; pr <= HOLD_LEDGER_DEFAULT_LIMIT + 3; pr += 1) {
-      unwrap(appendHoldLedgerRow({ home, row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z", pr }) }));
-    }
+  it("refuses on an outage and never reads the retired file, though a different one is in place", async () => {
+    writeRetired({ lines: [holdLedgerLine({ row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" }) })] });
+    const { port, ledger } = inMemoryHoldLedger();
+    ledger.failNext({ code: "storeUnavailable" });
 
-    expect(readHoldLedgerRows({ home })).toHaveLength(HOLD_LEDGER_DEFAULT_LIMIT);
-  });
-});
-
-describe("appendHoldLedgerRow", () => {
-  it("creates the directory owner-only, matching the hold document it sits beside", () => {
-    unwrap(appendHoldLedgerRow({ home, row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" }) }));
-
-    expect(statSync(dirname(holdLedgerPath({ home }))).mode & 0o777).toBe(0o700);
+    expect(unwrapErr(await port.recent({ home, limit: 20 }))).toEqual(
+      MergeHoldStoreErrors.holdLedgerStoreUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON }),
+    );
+    expect(ledger.store.marker).toBe(undefined);
+    expect(ledger.store.lines).toEqual([]);
   });
 
-  it("reports the failure rather than throwing when the path cannot be written", () => {
-    const path = holdLedgerPath({ home });
-    mkdirSync(path, { recursive: true });
+  it("refuses an append on an outage, writing nothing", async () => {
+    const { port, ledger } = inMemoryHoldLedger();
+    ledger.failNext({ code: "storeUnavailable" });
 
-    const result = appendHoldLedgerRow({ home, row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" }) });
-
-    expect(unwrapErr(result)).toEqual([
-      `could not append to the hold ledger at ${path}: Error: EISDIR: illegal operation on a directory, ` +
-        `open '${path}'`,
-    ]);
+    expect(
+      unwrapErr(await port.append({ home, row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" }) })),
+    ).toEqual(
+      MergeHoldStoreErrors.holdLedgerStoreUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON }),
+    );
+    expect(ledger.store.lines).toEqual([]);
   });
 });

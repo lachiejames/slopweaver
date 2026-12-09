@@ -1,3 +1,6 @@
+// The arm journal and the Socket Mode connection reading left this file's module for the store; their cases are the
+// port's own, over the in-memory registers, in `./ports.test.ts`.
+// deleted-with-code: readSocketConnectionObservation, writeSocketConnectionObservation, appendListenerArmEvent, readListenerArmEvents
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,20 +10,15 @@ import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import type { ListenerHeartbeat } from "../../../../../live/listen/supervise/heartbeat.js";
 import type { ListenerArm } from "../../../../../live/listen/supervise/liveness.js";
 import {
-  appendListenerArmEvent,
   clearListenerArm,
   listenerLogPath,
   listenerLogsDir,
   listenerMentionsPath,
   readListenerArm,
-  readListenerArmEvents,
   readListenerHeartbeat,
-  readSocketConnectionObservation,
   writeListenerArm,
   writeListenerHeartbeat,
-  writeSocketConnectionObservation,
 } from "../../../../../live/listen/supervise/store.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
 import { liveRuntimePaths } from "../../../../../stateRuntime.js";
 
 const runtimeListener = ({ home: dir }: { home: string }) => unwrap(liveRuntimePaths({ home: dir })).listener;
@@ -121,91 +119,6 @@ describe("the heartbeat file", () => {
     const second: ListenerHeartbeat = { ...heartbeat, armId: "arm-2", writtenAtIso: "2026-08-23T03:05:00.000Z" };
     writeListenerHeartbeat({ heartbeat: second, home: dir });
     expect(unwrap(readListenerHeartbeat({ home: dir }))).toEqual(second);
-  });
-});
-
-describe("the arm journal", () => {
-  it("is empty before anything has been journalled", () => {
-    expect(unwrap(readListenerArmEvents({ home: home() }))).toEqual([]);
-  });
-
-  it("appends events and reads them back in order", () => {
-    const dir = home();
-    appendListenerArmEvent({ event: { armId: "a", atIso: heartbeat.writtenAtIso, kind: "armed", pid: 1 }, home: dir });
-    appendListenerArmEvent({
-      event: { armId: "a", atIso: heartbeat.writtenAtIso, kind: "died", pid: 1, reason: "process-dead" },
-      home: dir,
-    });
-    const events = unwrap(readListenerArmEvents({ home: dir }));
-    expect(events.length).toBe(2);
-    expect(events[0]!.kind).toBe("armed");
-    expect(events[1]!.kind).toBe("died");
-  });
-
-  it("drops a torn line and keeps every other entry — evidence must survive a kill mid-write", () => {
-    const dir = home();
-    mkdirSync(join(dir, "live", "listener"), { recursive: true });
-    writeFileSync(
-      stateHomePaths({ home: dir }).live.listener.armsJsonl,
-      `{"armId":"a","atIso":"${heartbeat.writtenAtIso}","kind":"armed","pid":1}\n{"armId":\n`,
-      "utf8",
-    );
-    expect(unwrap(readListenerArmEvents({ home: dir })).length).toBe(1);
-  });
-});
-
-describe("the Socket Mode connection reading", () => {
-  it("is absent before any listener has ever connected", () => {
-    expect(unwrap(readSocketConnectionObservation({ home: home() }))).toBe(undefined);
-  });
-
-  it("round-trips whole", () => {
-    const dir = home();
-    unwrap(
-      writeSocketConnectionObservation({
-        home: dir,
-        observation: { armId: "613dcc8e", connections: 10, observedAtIso: "2026-09-09T17:55:53.000Z", pid: 15770 },
-      }),
-    );
-
-    const read = unwrap(readSocketConnectionObservation({ home: dir }))!;
-    expect(read.connections).toBe(10);
-    expect(read.armId).toBe("613dcc8e");
-    expect(read.observedAtIso).toBe("2026-09-09T17:55:53.000Z");
-    expect(read.pid).toBe(15770);
-  });
-
-  it("keeps only the LAST reading — an older count says nothing about now", () => {
-    const dir = home();
-    unwrap(
-      writeSocketConnectionObservation({
-        home: dir,
-        observation: { connections: 10, observedAtIso: "2026-09-09T17:55:53.000Z", pid: 15770 },
-      }),
-    );
-    unwrap(
-      writeSocketConnectionObservation({
-        home: dir,
-        observation: { connections: 1, observedAtIso: "2026-09-09T18:08:06.000Z", pid: 37660 },
-      }),
-    );
-
-    expect(unwrap(readSocketConnectionObservation({ home: dir }))!.connections).toBe(1);
-  });
-
-  it("reports a corrupt record as MALFORMED rather than as never-observed", () => {
-    const dir = home();
-    mkdirSync(join(dir, "live", "listener"), { recursive: true });
-    writeFileSync(stateHomePaths({ home: dir }).live.listener.connectionsJson, `{"connections":`, "utf8");
-
-    expect(unwrapErr(readSocketConnectionObservation({ home: dir })).code).toBe("LISTENER_STATE_MALFORMED_JSON");
-  });
-
-  it("lives in its OWN file, not in the heartbeat — it outlives the arm that observed it", () => {
-    const dir = home();
-    expect(stateHomePaths({ home: dir }).live.listener.connectionsJson).not.toBe(
-      runtimeListener({ home: dir }).heartbeatJson,
-    );
   });
 });
 

@@ -201,7 +201,8 @@ function unreadableRecord({
   readonly recipeId: string;
   readonly unreadable: readonly ResyncStateReadError[];
 }): string | null {
-  const hit = unreadable.find((error) => error.code === "RESYNC_STATE_DIR_UNREADABLE" || error.recipeId === recipeId);
+  // Anything but one target's corrupt row is the whole register unreadable, so it applies to every row.
+  const hit = unreadable.find((error) => error.code !== "RESYNC_STATE_CORRUPT" || error.recipeId === recipeId);
   return hit === undefined ? null : hit.message;
 }
 

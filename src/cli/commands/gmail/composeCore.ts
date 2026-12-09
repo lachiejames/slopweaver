@@ -34,6 +34,8 @@ export interface GmailDraftArgs {
   readonly replyToId: string | undefined;
   readonly dryRun: boolean;
   readonly json: boolean;
+  /** Delete the abandoned claim on the board row's mail instead of drafting; set only beside {@link GmailDraftArgs.board}. */
+  readonly clearAbandonedClaim: boolean;
 }
 
 /**
@@ -51,12 +53,15 @@ export interface GmailSendArgs {
 
 /** `gmail draft` usage. */
 const DRAFT_USAGE =
-  "usage: slopweaver gmail draft (--form <json|-> [--reply-to <message-id>] | --board <slug> --expect <digest>) " +
+  "usage: slopweaver gmail draft (--form <json|-> [--reply-to <message-id>] | --board <slug> --expect <digest> [--clear-abandoned-claim]) " +
   "[--dry-run] [--json] [--home <dir>]\n" +
   "  Composes a message and stores it as a draft in your own mailbox. Nothing is sent\n" +
   "  --form     the message as JSON: { to, cc, bcc, subject, body }. `-` reads it from stdin\n" +
   "  --board    draft the MAIL action a board row's open ask offers, instead of a form — a reply when it records one\n" +
   "  --expect   the digest its console preview printed; a row whose mail changed since is refused\n" +
+  "  --clear-abandoned-claim  with --board: delete the claim a press left behind when it died, drafting nothing. Look in\n" +
+  "             your Gmail drafts FIRST — the dead press may have stored the draft before it died. Refused while the\n" +
+  "             holder process is alive\n" +
   "  --reply-to compose as a reply to this message id, inheriting its thread and subject\n" +
   "  --dry-run  print the composed message and store nothing\n" +
   "  Prefer `--form -`: a body on a command line is a body the shell rewrites";
@@ -83,12 +88,16 @@ function homeOf({ values }: { values: Readonly<Record<string, string>> }): strin
 export function parseGmailDraftArgs({ rest }: { rest: readonly string[] }): Result<GmailDraftArgs, GmailArgsError> {
   const parsed = parseFlagTail({
     rest,
-    spec: { boolean: ["dry-run", "json"], value: ["board", "expect", "form", "home", "reply-to"] },
+    spec: {
+      boolean: ["clear-abandoned-claim", "dry-run", "json"],
+      value: ["board", "expect", "form", "home", "reply-to"],
+    },
   });
   if (parsed.isErr()) {
     return err(GmailArgsErrors.flagsInvalid({ reasons: parsed.error, usage: DRAFT_USAGE }));
   }
   const common = {
+    clearAbandonedClaim: parsed.value.flags.has("clear-abandoned-claim"),
     dryRun: parsed.value.flags.has("dry-run"),
     home: homeOf({ values: parsed.value.values }),
     json: parsed.value.flags.has("json"),
@@ -98,6 +107,14 @@ export function parseGmailDraftArgs({ rest }: { rest: readonly string[] }): Resu
   const expect = parsed.value.values["expect"];
   if (slug !== undefined || expect !== undefined) {
     return boardDraftArgs({ common, expect, formSource, replyToId: parsed.value.values["reply-to"], slug });
+  }
+  if (common.clearAbandonedClaim) {
+    return err(
+      GmailArgsErrors.boardArgsInvalid({
+        reasons: ["--clear-abandoned-claim names a board row's claim, so it needs --board <slug> --expect <digest>"],
+        usage: DRAFT_USAGE,
+      }),
+    );
   }
   if (formSource === undefined) {
     return err(GmailArgsErrors.formMissing({ usage: DRAFT_USAGE }));
@@ -117,7 +134,7 @@ function boardDraftArgs({
   formSource,
   replyToId,
 }: {
-  common: { dryRun: boolean; home: string | undefined; json: boolean };
+  common: { clearAbandonedClaim: boolean; dryRun: boolean; home: string | undefined; json: boolean };
   slug: string | undefined;
   expect: string | undefined;
   formSource: string | undefined;

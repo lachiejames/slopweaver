@@ -22,7 +22,6 @@ import type { NoteCommand } from "../../../../../hand/note/raise.js";
 import { appendHandRow } from "../../../../../hand/store.js";
 import { slopweaverHome } from "../../../../../homeDir.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
-import { appendRepairTake } from "../../../../../live/automation/repairTake.js";
 import { RECIPE_STEERS } from "../../../../../live/automation/steers.js";
 import { meetingPrepKey } from "../../../../../monitor/meetingPrepDue.js";
 import { MONITORS } from "../../../../../monitor/registry.js";
@@ -42,10 +41,11 @@ import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { fileHandRegister, unavailableHandRegister } from "../../../../handRegisterFixture.js";
 import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
+import { memoryMonitorStorePorts } from "../../../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../../../processesFake.js";
-import { dailyRow, stampRecipeRuns, writeRecipeDefinitions } from "../../../live/automation/recipeHome.js";
+import { dailyRow, seedRepairs, stampRecipeRuns, writeRecipeDefinitions } from "../../../live/automation/recipeHome.js";
 
 const NOW = "2026-09-19T06:00:00.000Z";
 
@@ -101,6 +101,7 @@ function deps({ consoleBase = "http://localhost:3000" }: { consoleBase?: string 
     pagePublished: async ({ slug }) => ok(publishedSlugs.includes(slug)),
     registerPort: memoryPlanRegisterPort(),
     ...memoryPlanHealthPorts(),
+    ...memoryMonitorStorePorts({ now: () => new Date(0) }),
     processes: NO_FSEVENTSD,
     cmuxConfigPath,
     hand: {
@@ -469,9 +470,8 @@ describe("runMonitorCheck — a stop the owner already chose for", () => {
       join(paths.runs, "fix-the-digest.jsonl"),
       `${JSON.stringify({ atIso: NOW, branch: "b", docHash: "h", kind: "started" })}\n`,
     );
-    unwrap(
-      appendRepairTake({ home, take: { recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest", takenIso: NOW } }),
-    );
+    // Seeded as the retired file the repairs register imports on its first read, as every other row here is.
+    seedRepairs({ home, takes: [{ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest", takenIso: NOW }] });
 
     expect(await runMonitorCheck({ deps: deps(), rest: atHome({ tail: ["--fire", "--now", NOW] }) })).toBe(EXIT_OK);
 

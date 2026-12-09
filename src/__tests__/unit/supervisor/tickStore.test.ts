@@ -17,6 +17,7 @@ import {
   appendSupervisorTick,
   readSupervisorTickWindow,
   readSupervisorTickWindowFromLines,
+  supervisorTickLedgerHas,
   supervisorTickLedgerPath,
   supervisorTickLine,
   TICK_WINDOW_PRIOR_DAYS,
@@ -100,6 +101,18 @@ describe("the supervisor tick ledger", () => {
 
     const lines = readFileSync(supervisorTickLedgerPath({ home }), "utf8").trimEnd().split("\n");
     expect(lines.length).toBe(2);
+  });
+
+  it("says whether the ledger holds a tick id, and that an absent ledger holds none", async () => {
+    const home = freshHome();
+    const before = await supervisorTickLedgerHas({ home, tickId: "t1" });
+    unwrap(appendSupervisorTick({ home, row: tickAt({ finalisedIso: "2026-09-10T02:00:00.000Z", tickId: "t1" }) }));
+
+    expect([
+      before,
+      await supervisorTickLedgerHas({ home, tickId: "t1" }),
+      await supervisorTickLedgerHas({ home, tickId: "t2" }),
+    ]).toEqual([false, true, false]);
   });
 
   it("refuses to read a ledger that is not there, rather than reporting an empty history", () => {

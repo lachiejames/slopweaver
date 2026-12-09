@@ -12,13 +12,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { runTurnBrief } from "../../../../../cli/commands/turn/brief.js";
 import { EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import type { AppendableAskLifecycleEvent, CapturedEvent } from "../../../../../live/ask/lifecycle.js";
-import { appendAskLifecycleEvent } from "../../../../../live/ask/store.js";
 import { defaultBriefPath } from "../../../../../live/turn/briefStore.js";
 import { reRouteCommand } from "../../../../../live/turn/unroutedReport.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { appendIn, briefIn } from "./briefHarness.js";
 
 const ASK = { channel: "C0SYN000001", messageTs: "1789348656.323469", threadTs: "1789348656.323469" } as const;
 const ASKER = "U0SYN000001";
@@ -43,7 +42,7 @@ function homeAdmittingAsker(): string {
  * Write the exact ledger the incident left behind: captured with its question, carded, then finalised by
  * the sweep as never-dispatched 33 minutes later.
  */
-function incidentLedger({ home, withText }: { home: string; withText: boolean }): void {
+async function incidentLedger({ home, withText }: { home: string; withText: boolean }): Promise<void> {
   const captured: CapturedEvent = {
     ...ASK,
     kind: "captured",
@@ -64,7 +63,7 @@ function incidentLedger({ home, withText }: { home: string; withText: boolean })
     { ...ASK, kind: "dispatch-failed", reason: "no session ever picked this up", tsIso: "2026-09-14T02:45:27.414Z" },
   ];
   for (const event of events) {
-    appendAskLifecycleEvent({ event, home });
+    await appendIn({ event, home });
   }
 }
 
@@ -99,15 +98,15 @@ function briefAt({ home }: { home: string }): { readonly question: string; reado
 describe("re-routing an ask the sweep called over", () => {
   it("reuses the capture-time card, so the re-route never posts a second one", async () => {
     const home = homeAdmittingAsker();
-    incidentLedger({ home, withText: true });
+    await incidentLedger({ home, withText: true });
 
-    expect(await runTurnBrief([...reRouteArgv({ home })])).toBe(0);
+    expect(await briefIn({ argv: reRouteArgv({ home }) })).toBe(0);
     expect(briefAt({ home }).started).toEqual({ turnId: "turn-1789351938440", workingTs: "1789351938.864729" });
   });
 
   it("recovers the question from the ledger when the command carries no --text at all", async () => {
     const home = homeAdmittingAsker();
-    incidentLedger({ home, withText: true });
+    await incidentLedger({ home, withText: true });
     const argv = [
       "node",
       "slopweaver",
@@ -131,7 +130,7 @@ describe("re-routing an ask the sweep called over", () => {
       home,
     ];
 
-    expect(await runTurnBrief(argv)).toBe(0);
+    expect(await briefIn({ argv })).toBe(0);
     const brief = briefAt({ home });
     expect(brief.question).toBe(QUESTION);
     expect(brief.started).toEqual({ turnId: "turn-1789351938440", workingTs: "1789351938.864729" });
@@ -139,7 +138,7 @@ describe("re-routing an ask the sweep called over", () => {
 
   it("prefers an explicit --text over the ledger's copy, for a message that was edited and re-briefed", async () => {
     const home = homeAdmittingAsker();
-    incidentLedger({ home, withText: true });
+    await incidentLedger({ home, withText: true });
     const argv = [
       "node",
       "slopweaver",
@@ -161,13 +160,13 @@ describe("re-routing an ask the sweep called over", () => {
       home,
     ];
 
-    expect(await runTurnBrief(argv)).toBe(0);
+    expect(await briefIn({ argv })).toBe(0);
     expect(briefAt({ home }).question).toBe("@(U0SYN000005) actually just the top three");
   });
 
   it("refuses as usage when neither the flag nor the ledger carries the question", async () => {
     const home = homeAdmittingAsker();
-    incidentLedger({ home, withText: false });
+    await incidentLedger({ home, withText: false });
     const argv = [
       "node",
       "slopweaver",
@@ -187,6 +186,6 @@ describe("re-routing an ask the sweep called over", () => {
       home,
     ];
 
-    expect(await runTurnBrief(argv)).toBe(EXIT_USAGE);
+    expect(await briefIn({ argv })).toBe(EXIT_USAGE);
   });
 });

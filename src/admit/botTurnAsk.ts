@@ -2,13 +2,13 @@
  * Is this Claude Code session a bot turn right now, and for whose ask? The state read behind the bot-turn
  * live-write guard (`./botLiveWriteGuardRunner.ts`).
  *
- * ## What it reads, and why those two files
+ * ## What it reads, and why those two stores
  *
- * The same pair `../cli/commands/github/answerFirstGate.ts` reads, for the same reason: the ask-lifecycle log
- * says which asks still hold an unsuperseded dispatch and WHO asked each one, and the per-ask worker-session
- * record (`../live/turn/workerSessionStore.ts#currentGenerationWorkerSession`) says which visible session is
- * holding it — generation-bound by `leaseExpiresAt`, so a record an earlier dispatch of the same ask left
- * behind never matches this one. The hook payload's own `session_id` is the key.
+ * The same pair `../cli/commands/github/answerFirstGate.ts` reads, for the same reason: the `slack-asks` ledger
+ * says which asks still hold an unsuperseded dispatch and WHO asked each one, and the per-ask worker-session row
+ * (`../live/turn/workerSessionStore.ts#currentGenerationWorkerSession`) says which visible session is holding it —
+ * generation-bound by `leaseExpiresAt`, so a row an earlier dispatch of the same ask left behind never matches this
+ * one. The hook payload's own `session_id` is the key.
  *
  * ## The blind spot, stated rather than discovered
  *
@@ -18,27 +18,20 @@
  * checkout (`answerFirstGate.ts` measured why). A tripwire that misses is `AGENTS.md` rule 3's shape: a block
  * confirms you were wrong; its absence means nothing.
  *
- * ## Absent is no bot turn; there but unreadable is NOT
+ * ## Absent is no bot turn; a store that cannot answer is NOT
  *
- * A state file that does not exist is a fresh home or an ask with no worker, and folds to not a bot turn. One
- * that exists and cannot be read answers `unreadable`, which the guard HOLDS on: read as empty, a log chmod-ed
- * out of reach turned a colleague's live bot turn into no bot turn and let its migration through. A torn log LINE is the same case one level down — it may be the very dispatch — and holds only
- * a session some worker record names, so an old torn line never reaches the owner's own sessions. Holding costs little, because it is asked only after a command already classified as a
- * live write. A file DELETED or rewritten by a process on this machine still reads as no bot turn — that is
- * tampering, not drift, and this guard is a tripwire against an honest mistake, never a fence against it.
+ * An empty ledger, or an ask with no worker row, folds to not a bot turn. A store that cannot be reached, or a
+ * worker row that will not read, answers `unreadable`, which the guard HOLDS on: read as empty, an unreadable log once
+ * turned a colleague's live bot turn into no bot turn and let its migration through. A torn ledger LINE is the same
+ * case one level down — it may be the very dispatch — and holds only a session some worker row names (the indexed
+ * `findBySessionId` lookup), so an old torn line never reaches the owner's own sessions. Holding costs little,
+ * because it is asked only after a command already classified as a live write. A row deleted or rewritten by a
+ * process on this machine still reads as no bot turn — that is tampering, not drift, and this guard is a tripwire
+ * against an honest mistake, never a fence against it.
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
-import { isRecord } from "#lib/parsers.js";
-import { isAbsentError } from "#lib/presentFile.js";
-
 import { askIdentityOf } from "../live/ask/identity.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../live/ask/lifecycle.js";
-import { askLifecyclePath } from "../live/ask/store.js";
-import { dispatchRecordPath } from "../live/turn/dispatchStore.js";
-import { currentGenerationWorkerSession, workerSessionPath } from "../live/turn/workerSessionStore.js";
-import { stateHomePaths } from "../stateHome.js";
+import type { TurnStores } from "../live/turn/ports.js";
 
 /** One ask this session is the dispatched worker for. */
 export interface BotTurnAsk {
@@ -59,67 +52,63 @@ export type BotTurnAskMatch =
   | { readonly kind: "unreadable"; readonly what: string }
   | { readonly kind: "bot-turn"; readonly asks: readonly [BotTurnAsk, ...BotTurnAsk[]] };
 
-/** A state file's text: `""` when it is genuinely absent, `undefined` when it is there and cannot be read. */
-function stateText({ path }: { path: string }): string | undefined {
-  try {
-    return readFileSync(path, "utf8");
-  } catch (error) {
-    return isAbsentError({ error, path }) ? "" : undefined;
-  }
-}
-
-/** Whether one worker record names this session — or cannot be read or parsed, which counts as naming it. */
-function recordNames({ path, sessionId }: { path: string; sessionId: string }): boolean {
-  const text = stateText({ path });
-  if (text === undefined) return true;
-  try {
-    const raw: unknown = JSON.parse(text);
-    return !isRecord(raw) || raw["sessionId"] === sessionId;
-  } catch {
-    return true;
-  }
-}
-
 /**
- * Whether ANY worker record names this session, current or not. Asked only when the ask log has a line that
- * will not parse: the line may be the very dispatch that makes this session a bot turn, so a session some
- * worker record names holds, while one no record names — the owner's own, a fleet seat — never meets an old torn line.
+ * Whether ANY worker row names this session, current or not — or the lookup cannot answer, which counts as naming
+ * it. Asked only when the ask ledger has a line that will not parse: the line may be the very dispatch that makes
+ * this session a bot turn, so a session some worker row names holds, while one no row names — the owner's own, a
+ * fleet seat — never meets an old torn line.
+ *
+ * @param home the state home
+ * @param sessionId the session to look up
+ * @param stores the turn stores
+ * @returns whether the session is, or may be, a named worker
  */
-function namedAsWorker({ home, sessionId }: { home: string; sessionId: string }): boolean {
-  const dir = stateHomePaths({ home }).live.slack.workerSessions;
-  let names: readonly string[];
-  try {
-    names = readdirSync(dir);
-  } catch (error) {
-    return !isAbsentError({ error, path: dir });
-  }
-  return names.some((name) => recordNames({ path: join(dir, name), sessionId }));
+async function namedAsWorker({
+  home,
+  sessionId,
+  stores,
+}: {
+  home: string;
+  sessionId: string;
+  stores: TurnStores;
+}): Promise<boolean> {
+  const found = await stores.turnRecords.workerSessions.findBySessionId({ home, sessionId });
+  return found.isErr() || found.value.length > 0;
 }
 
 /**
  * The asks this session is the dispatched, announced worker for.
  *
- * @param home the resolved state home holding the ask lifecycle log
+ * @param home the resolved state home the stores are selected under
  * @param sessionId the PreToolUse payload's `session_id`
- * @returns every matched ask, `not-bot-turn`, or the first state file (or log line) that is there but unreadable
+ * @param stores the turn records and the ask ledgers
+ * @returns every matched ask, `not-bot-turn`, or the first store (or ledger line) that cannot answer
  */
-export function botTurnAskForSession({ home, sessionId }: { home: string; sessionId: string }): BotTurnAskMatch {
-  const logPath = askLifecyclePath({ home });
-  const text = stateText({ path: logPath });
-  if (text === undefined) return { kind: "unreadable", what: logPath };
-  const parsed = parseAskLifecycleLog({ text });
-  if (parsed.unreadable.length > 0 && namedAsWorker({ home, sessionId })) {
-    return { kind: "unreadable", what: `${logPath} line ${parsed.unreadable.join(", ")}` };
+export async function botTurnAskForSession({
+  home,
+  sessionId,
+  stores,
+}: {
+  home: string;
+  sessionId: string;
+  stores: TurnStores;
+}): Promise<BotTurnAskMatch> {
+  const text = await stores.askLedgers.asks.readAll({ home });
+  if (text.isErr()) return { kind: "unreadable", what: text.error.message };
+  const parsed = parseAskLifecycleLog({ text: text.value });
+  if (parsed.unreadable.length > 0 && (await namedAsWorker({ home, sessionId, stores }))) {
+    return { kind: "unreadable", what: `the slack-asks ledger line ${parsed.unreadable.join(", ")}` };
   }
+  // Loaded here, never at the top: its module reaches the store client and through it the integration registry, and
+  // this file sits on the `PreToolUse` hook's eager path (`unit/integrations/manifestLaziness.test.ts`).
+  const { currentGenerationWorkerSession } = await import("../live/turn/workerSessionStore.js");
   const asks: BotTurnAsk[] = [];
   for (const entry of foldAskLifecycle({ events: parsed.events }).values()) {
     if (entry.activeDispatch === undefined) continue;
     const askIdentity = askIdentityOf({ source: entry });
-    const paths = [workerSessionPath({ askIdentity, home }), dispatchRecordPath({ askIdentity, home })];
-    const blocked = paths.find((path) => stateText({ path }) === undefined);
-    if (blocked !== undefined) return { kind: "unreadable", what: blocked };
-    const worker = currentGenerationWorkerSession({ askIdentity, home });
-    if (worker?.sessionId !== sessionId) continue;
+    const worker = await currentGenerationWorkerSession({ askIdentity, home, stores });
+    if (worker.isErr()) return { kind: "unreadable", what: worker.error.message };
+    if (worker.value?.sessionId !== sessionId) continue;
     asks.push({ askerUserId: entry.userId, channel: entry.channel, messageTs: entry.messageTs, text: entry.text });
   }
   const [first, ...rest] = asks;

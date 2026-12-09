@@ -14,6 +14,7 @@
 import { logger } from "#lib/logger.js";
 import { slackBotToken } from "../../../config.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
+import { type WitnessJournalPort, witnessJournalPort } from "../../../live/witness/journalStore.js";
 import {
   standDownThread,
   standDownWitness,
@@ -53,12 +54,30 @@ export function witnessStandDownExitCode({ error }: { error: WitnessStandDownErr
 }
 
 /**
- * Run `witness stand-down`.
+ * Run `witness stand-down` over the store's witness journal.
  *
  * @param argv the full process argv
  * @returns the process exit code
  */
 export async function runWitnessStandDown(argv: readonly string[]): Promise<number> {
+  return runWitnessStandDownOver({ argv, journal: witnessJournalPort() });
+}
+
+/**
+ * Run `witness stand-down` with its whole-thread form over a given witness journal — the store's in production, an
+ * in-memory ledger's in a test. The per-message form reacts in Slack, so it always journals through the store.
+ *
+ * @param argv the full process argv
+ * @param journal the witness journal a whole-thread stand-down is read from and appended to
+ * @returns the process exit code
+ */
+export async function runWitnessStandDownOver({
+  argv,
+  journal,
+}: {
+  argv: readonly string[];
+  journal: WitnessJournalPort;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: WITNESS_STAND_DOWN_USAGE });
@@ -74,7 +93,7 @@ export async function runWitnessStandDown(argv: readonly string[]): Promise<numb
   }
   const home = resolveHome({ named: parsed.value.home });
   if (parsed.value.scope === "thread") {
-    return standDownWholeThread({ home, request: parsed.value.request });
+    return standDownWholeThread({ home, journal, request: parsed.value.request });
   }
   const { request } = parsed.value;
   const token = slackBotToken({ home });
@@ -103,12 +122,14 @@ export async function runWitnessStandDown(argv: readonly string[]): Promise<numb
 /** The whole-thread form: the journal alone, so no Slack token is needed — it makes no Slack call. */
 async function standDownWholeThread({
   home,
+  journal,
   request,
 }: {
   home: string;
+  journal: WitnessJournalPort;
   request: WitnessThreadStandDownRequest;
 }): Promise<number> {
-  const stood = await standDownThread({ deps: productionWitnessJournalDeps({ home }), request });
+  const stood = await standDownThread({ deps: productionWitnessJournalDeps({ home, journal }), request });
   if (stood.isErr()) {
     logger.error({ msg: `witness stand-down: ${stood.error.code} — ${stood.error.message}` });
     return witnessStandDownExitCode({ error: stood.error });

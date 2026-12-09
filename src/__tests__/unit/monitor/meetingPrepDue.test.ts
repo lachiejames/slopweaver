@@ -41,6 +41,7 @@ import {
   memoryHandStatePorts,
   unavailableHandSingletonPorts,
 } from "../../handSingletonStoresFixture.js";
+import { memoryMonitorStorePorts } from "../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
@@ -287,6 +288,7 @@ describe("meeting-prep-due through the real pass", () => {
       fire: true,
       holds,
       inputs: {
+        ...memoryMonitorStorePorts({ now: () => new Date(0) }),
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),

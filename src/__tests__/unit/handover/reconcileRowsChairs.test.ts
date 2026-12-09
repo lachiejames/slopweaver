@@ -46,7 +46,7 @@ describe("rankedRows", () => {
 
   it("still ranks both chairs, and calls neither superseded one NOT ready", () => {
     const rows = rankedRows({
-      home,
+      tags: [],
       deferred: new Map(),
       disconnected: new Set(),
       priorities: [],
@@ -61,7 +61,7 @@ describe("rankedRows", () => {
 
   it("drops `ready` on the superseded chair ALONE, leaving the row itself on the board", () => {
     const rows = rankedRows({
-      home,
+      tags: [],
       deferred: new Map(),
       disconnected: new Set(),
       priorities: [],
@@ -80,7 +80,7 @@ describe("rankedRows", () => {
   // chair costs one row's availability for that tick; the other direction costs a duplicate chair.
   it("holds EVERY chair when the read could not be made, since which one is retired is unknown", () => {
     const rows = rankedRows({
-      home,
+      tags: [],
       deferred: new Map(),
       disconnected: new Set(),
       priorities: [],
@@ -104,7 +104,7 @@ describe("rankedRows", () => {
       roots: [ordinaryDoc({ slug: "atlas-resync" })],
     });
     const rows = rankedRows({
-      home,
+      tags: [],
       deferred: new Map(),
       disconnected: new Set(),
       priorities: [],
@@ -220,7 +220,7 @@ describe("a registered ask carrying its whole shape, with no run", () => {
     };
     const docs = [unshaped, shaped];
     const rows = rankedRows({
-      home,
+      tags: [],
       deferred: new Map(),
       disconnected: new Set(),
       priorities: [],

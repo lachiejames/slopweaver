@@ -1,18 +1,17 @@
 /**
  * The two reads `slopweaver github lap` makes before any lane runs, as production edges: whether the running
- * CLI's own plan sources match the head's, and the merge hold read FAIL-CLOSED. What each read MEANS is judged in
+ * CLI's own plan sources match the head's, and the merge hold read FAIL-CLOSED through its store port. What each read MEANS is judged in
  * `./lapVerdict.ts`; the rest of the lap's edges are `./lapShell.ts`'s.
  */
 
 import { lstatSync, readdirSync, readFileSync, readlinkSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { safeJsonParse } from "../../../lib/safeJson.js";
-import { mergeHoldPath } from "../../../outbound/github/mergeHoldStore.js";
+import { MERGE_HOLD_STORE_SOURCE, type MergeHoldPort } from "../../../outbound/github/mergeHoldStore.js";
 import { type LapError, LapErrors } from "./lapErrors.js";
 import { LAP_PLAN_SOURCES } from "./lapPlanSources.js";
 import { runLapCommand, runLapRead } from "./lapProcess.js";
-import { differingPlanSources, presentUnderExactName, type StandingHold, standingHoldOf } from "./lapVerdict.js";
+import { differingPlanSources, presentUnderExactName, type StandingHold, standingHolderOf } from "./lapVerdict.js";
 
 /** The names one directory holds, or `undefined` when it is absent; any other failure throws. */
 function directoryEntries({ path }: { path: string }): readonly string[] | undefined {
@@ -75,33 +74,35 @@ function blobAtHead({ cwd, headSha, path }: { cwd: string; headSha: string; path
 }
 
 /**
- * The hold document read FAIL-CLOSED, never through the shared store's tolerant read: only a missing file is
- * `clear`; a file that exists but cannot be read (EACCES, a directory) or parsed is `unreadable`, so a lap can
- * never take, merge under and release a hold over one it could not see.
+ * The hold register read FAIL-CLOSED through its port: only a register that read whole is `clear` or `held`; a
+ * store that cannot be reached, a stored document that will not decode, or a retired file whose one-time import
+ * would not read is `unreadable`, so a lap can never take, merge under and release a hold over one it could not
+ * see. The port's own read is strict (`decodeMergeHoldDocument`), so this is the same reading `github merge` and
+ * `github enqueue` refuse on.
  *
- * @param home the state home whose hold document is read
+ * @param holds the merge hold's port
+ * @param home the state home whose hold register is read
  * @param slug the `owner/repo` the lap was invoked on, in whatever case the caller typed
  * @returns clear, held and by whom, or unreadable and why
  */
-export function readStandingHold({ home, slug }: { home: string; slug: string }): StandingHold {
-  const path = mergeHoldPath({ home });
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (error: unknown) {
-    const code = error instanceof Error && "code" in error ? error.code : undefined;
-    if (code === "ENOENT") {
-      return { kind: "clear" };
-    }
-    return { kind: "unreadable", path, why: String(error) };
+export async function readStandingHold({
+  holds,
+  home,
+  slug,
+}: {
+  holds: MergeHoldPort;
+  home: string;
+  slug: string;
+}): Promise<StandingHold> {
+  const read = await holds.read({ home });
+  if (read.isErr()) {
+    return { kind: "unreadable", path: MERGE_HOLD_STORE_SOURCE, why: read.error.message };
   }
-  let raw: unknown;
-  try {
-    raw = safeJsonParse({ label: "the merge hold", text });
-  } catch (error: unknown) {
-    return { kind: "unreadable", path, why: String(error) };
+  const holder = standingHolderOf({ holds: read.value.holds, slug });
+  if (holder === undefined) {
+    return { kind: "clear" };
   }
-  return standingHoldOf({ path, raw, slug });
+  return { holder, kind: "held" };
 }
 
 /**

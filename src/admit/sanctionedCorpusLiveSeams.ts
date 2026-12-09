@@ -163,20 +163,6 @@ export const CORPUS_LIVE_SEAMS = {
   // the caller's process group. Its callers — the unasked worktree prune and an app-hosted `desktop install` — are
   // each `local-state`, so routing both here concentrated that seam rather than adding one. No provider is reached.
   "src/lib/detachedProcess.ts": "local-state",
-  // The permanent ignore registry: fsync'd JSONL under `$SLOPWEAVER_HOME/live/slack/ignored-asks.jsonl`.
-  // Local bookkeeping only — nothing here ever reaches Slack, GitHub or Linear, so there is no door to route
-  // through.
-  "src/live/ask/ignoreStore.ts": "local-state",
-  // The channel-keyed sibling: fsync'd JSONL under `$SLOPWEAVER_HOME/live/slack/ignored-conversations.jsonl`.
-  // Same reasoning as `ignoreStore.ts` immediately above.
-  "src/live/ask/ignoredConversationStore.ts": "local-state",
-  // The ask-lifecycle log: fsync'd JSONL under `$SLOPWEAVER_HOME/live/slack/asks.jsonl`, recording what
-  // already happened to a real Slack tag. Same reasoning as `briefStore.ts`/`completionStore.ts` below — the
-  // external write it records (the answer itself) already went through the door before this ever appends.
-  "src/live/ask/store.ts": "local-state",
-  // `listen`'s `--queue` durability writer: an ordinary file at a path the CALLER chose, not this program.
-  // Local state, never a network seam — the whole point of the queue is that it survives without Slack or
-  // any door at all, which is exactly why nothing here is routed through one.
   // The SHARED OAuth consent flow's ONE seam — Gmail's, Drive's and Outlook's alike: a blocking exec of the
   // platform opener, handing the owner's own browser a consent page, beside the one-request loopback listener
   // the redirect lands on. It drives a LOCAL application and reaches no provider — the same class as
@@ -195,103 +181,24 @@ export const CORPUS_LIVE_SEAMS = {
   // could not be written. Nothing in the mailbox changes; the Gmail reads route through `safeProviderCall` in
   // `live/gmail/api.ts`.
   "src/live/gmail/cardMail.ts": "local-state",
-  "src/live/listen/queueFile.ts": "local-state",
-  // The supervised listener's own durable state: the arm record, the heartbeat file and the append-only arm
-  // journal, all under $SLOPWEAVER_HOME/live/listener. Exactly the class of `queueFile.ts` above and
-  // `recoverScheduleStore.ts` below — nothing here reaches Slack, GitHub or Linear.
+  // The supervised listener's process state: the current arm record and the heartbeat file, both in the home's
+  // runtime directory (`<runtime>/listener`). Its durable journal is the store's `listener-arms` ledger. Nothing here
+  // reaches Slack, GitHub or Linear.
   "src/live/listen/supervise/store.ts": "local-state",
-  // The SUPERVISOR STREAM and its named cursors: one append-only JSONL file and one JSON file per reader,
-  // both under `$SLOPWEAVER_HOME/live/events`. Exactly the class of `supervise/store.ts` above — a
-  // notification a local session reads, never a Slack/GitHub/Linear write, so there is no door to route
-  // through. See `docs/supervisor-events.md`.
-  "src/events/store.ts": "local-state",
-  // The ANOMALOUS-LOAD dispatch register: one append-only JSONL file under `$SLOPWEAVER_HOME/live/machine`,
-  // written with the same mkdir-plus-append pair as `events/store.ts` directly above and for the same
-  // reason. A finding row about this machine's own load is read by the supervisor gate and the capacity
-  // verb on this device, never written to a provider, so there is no door to route through. See
-  // `skills/supervisor/reference/load-dispatch.md`.
-  "src/live/machine/dispatchStore.ts": "local-state",
-  "src/events/cursor.ts": "local-state",
   // Starts the detached `slopweaver listen --follow --queue` process the supervisor watches. Same class as
   // `cmux/client.ts` above, which likewise starts a LOCAL process (a terminal multiplexer) rather than
   // writing to a provider: the listener it launches routes its own Slack writes through the door itself, so
   // arming one performs no external write. See `docs/listener-supervision/runtime-and-watching.md`.
   "src/live/listen/supervise/arm.ts": "local-state",
-  // The scheduled recovery sweep's durable cadence state: one JSON file (temp-file-plus-rename) under
-  // `$SLOPWEAVER_HOME/live/slack/recovery-sweep.json`. Local bookkeeping only — a watermark, a next-due
-  // instant, and (schema V2 on) recovery's own per-thread checkpoint inventory, never a Slack/GitHub/Linear
-  // write, so there is no door to route through.
-  "src/live/listen/recoverScheduleStore.ts": "local-state",
   // The one real write path for `responders.json` (`slopweaver responders add`/`remove`) — atomic
   // temp-file-plus-rename, entirely under `$SLOPWEAVER_HOME`. Never an external write itself: the effect it
   // eventually unlocks is a Slack reply, which still goes through the door in the ordinary way when it sends.
   "src/live/listen/whitelistWrite.ts": "local-state",
-  // The exactly-once slot ledger: one small JSON row per cadence firing under
-  // $SLOPWEAVER_HOME/live/recipe/slot-attempts, saying who took that firing and how it ended. Local state
-  // that decides whether an external write may happen at all — never an external write itself.
-  "src/live/automation/slotLedger.ts": "local-state",
-  // The repairs register: one appended line per seat taking a stopped recipe's repair, under
-  // `$SLOPWEAVER_HOME/live/recipe/repairs.jsonl`, which the recipe-stopped and recipe-repairing monitors read.
-  // Local machine state exclusively — it reaches no provider, and nothing it records is sent anywhere.
-  "src/live/automation/repairTake.ts": "local-state",
-  // The finding debt: one `<finding>.json` per failed firing whose finding did not land, under
-  // `$SLOPWEAVER_HOME/live/recipe/finding-debt`, written and removed once the board holds the row. Local machine
-  // state exclusively — the `handover register` it replays is its own verb, and nothing it records is sent anywhere.
-  "src/live/automation/findingDebt.ts": "local-state",
-  // The failure-explanations register: one appended line per failed firing a visible session explained with
-  // `automation explain`, under `$SLOPWEAVER_HOME/live/recipe/failure-explanations.jsonl`, which the Automations
-  // page reads. Local machine state exclusively — it reaches no provider, and nothing it records is sent anywhere.
-  "src/live/automation/failureExplanation.ts": "local-state",
-  // The standing-row writer: `<recipeId>.json` under `$SLOPWEAVER_HOME/live/recipe/definitions`, the same
-  // directory `live/resync/registrationStore.ts` below already writes and `definitionStore.ts` reads. It is
-  // narrower than either — create-if-absent only, no update, no retire, no `rmSync` — and it REFUSES any
-  // path it cannot prove empty rather than writing over somebody's file. Local machine state exclusively:
-  // it reaches no provider, and the verb a row it writes eventually runs has its own door.
-  "src/live/automation/standingRowStore.ts": "local-state",
-  // `automation retire`: the one `rmSync` of a standing row's canonical `<recipeId>.json` under
-  // `$SLOPWEAVER_HOME/live/recipe/definitions`, made only AFTER the retirement registry beside it records the row
-  // retired, under the definition hold lock. Local machine state exclusively — it reaches no provider.
-  "src/cli/commands/automation/retireDefinitionFile.ts": "local-state",
-  // `automation enable|disable`: the switch journal, one appended line per row switched under
-  // `$SLOPWEAVER_HOME/live/recipe/switches.jsonl`, and the one-key `enabled` write of a canonical `<recipeId>.json`
-  // through `writeAtomic.ts`. Local machine state exclusively — it reaches no provider, and a row it turns on runs
-  // its own verb through that verb's own door.
-  "src/live/automation/rowSwitchStore.ts": "local-state",
-  // `automation repoint`: one atomic rewrite of a canonical `<recipeId>.json` under
-  // `$SLOPWEAVER_HOME/live/recipe/definitions` whose one `--repo` drifted, every other field kept, made only AFTER the
-  // own-repository history beside it records the new address, under the definition hold lock. Local machine state
-  // exclusively — it reaches no provider, and the verb the row runs has its own door.
-  "src/cli/commands/automation/repoint.ts": "local-state",
   // `automation run-due`'s verb child: one `spawn` of THIS SAME CLI (`process.execPath`, its own exec arguments and
   // entry script) with a due row's already-planned verb argv, so the verb runs with default signal disposition.
   // The child passes `cli/main.ts` exactly as a typed invocation does, its own door and ruling gate included; this
   // seam writes nothing and reaches no provider itself.
   "src/cli/commands/automation/runDueVerbProcess.ts": "local-state",
-  // The resync outcome record: one `<recipeId>.json` per scheduled target under
-  // `$SLOPWEAVER_HOME/live/recipe/resync-state`, holding that target's last attempt, its last SUCCESS and
-  // any recorded blocker. Local machine state exclusively — it reaches no provider, and the syncs it
-  // describes each route through their own verbs and their own doors.
-  "src/live/resync/outcomeStore.ts": "local-state",
-  // The sync-run ledger: one append-only `<start>-<runId>.jsonl` per refresh run per source under
-  // `$SLOPWEAVER_HOME/live/sync-runs/<source>/`, recording what the run started on, its progress, what each bronze
-  // commit wrote per container, and how it finished. Local machine state exclusively — the sync it describes
-  // reached its provider through its own connector, and these rows reach nothing.
-  "src/syncRun/store.ts": "local-state",
-  // The corpus-propagation store: one record per successful corpus sync, the one open judgement pass
-  // (`batch.json`), and each retired pass, under `$SLOPWEAVER_HOME/live/recipe/propagation`. The `renameSync`
-  // retires a confirmed batch into `batches/`. Local machine state exclusively — the landing reading it
-  // receipts went through its own verb, and the pass it records seats through `cmux spawn`.
-  "src/live/resync/propagationStore.ts": "local-state",
-  // The scheduled-resync definition writer: `<recipeId>.json` files and one ownership record under
-  // `$SLOPWEAVER_HOME/live/recipe`, the same directory `live/automation/definitionStore.ts` already reads. The
-  // `rmSync` retires a row this registrar itself recorded writing and nothing else — a managed-looking row
-  // it did not write is reported as a conflict rather than removed, which is `registrationPlan.ts`'s rule.
-  "src/live/resync/registrationStore.ts": "local-state",
-  // `automation retire` on a managed resync id: the one `rmSync` of that id's `<recipeId>.json` under
-  // `$SLOPWEAVER_HOME/live/recipe/definitions`, made only when the registrar's ownership record names the id, and
-  // that id's release from the record, both after the retirement registry records it, under the definition hold
-  // lock. Local machine state exclusively — it reaches no provider.
-  "src/live/resync/retiredRowFile.ts": "local-state",
   // `slack channel-view`'s picture cache: a READ verb's writer, same class as `read-thread`'s below. It keeps
   // Slack's own preview renditions, content-addressed, under the home's cache directory (`<cache>/homes/<key>/slack/channel-media`)
   // (0700/0600) for the console's channel window to serve by hash; nothing goes out to Slack.
@@ -310,42 +217,22 @@ export const CORPUS_LIVE_SEAMS = {
   // `$SLOPWEAVER_HOME/briefs`; the external write it feeds is `turn answer`'s Slack post, which goes through
   // the door in the ordinary way.
   "src/live/turn/briefStore.ts": "local-state",
-  // The review store: one directory per ask under `$SLOPWEAVER_HOME/live/slack/reviews` holding the
-  // reviewer's locator, the packet code composed for it, and where its verdict lands. Local files only — the
-  // reviewer session reads them, and the external write the verdict licenses (the answer) goes through the
-  // door in `turn answer`. Same reasoning as `briefStore.ts` above.
+  // The review store: its records are the store's `slack-review-*` registers, and the one file it touches is the
+  // verdict DROP a reviewer writes into the home's runtime directory, claimed with a rename before it is read. Local
+  // files only — the external write the verdict licenses (the answer) goes through the door in `turn answer`. Same
+  // reasoning as `briefStore.ts` above.
   "src/live/turn/reviewStore.ts": "local-state",
+  // The review's drop, split out of `reviewStore.ts` above: it claims the verdict file a reviewer wrote with a rename
+  // and removes the drop's working files, all under the home's runtime directory. Local files only, same reasoning.
+  "src/live/turn/reviewDrop.ts": "local-state",
+  // The per-ask DROP: one owner-only directory per ask in the home's runtime directory (`<runtime>/turn-drops`), where
+  // a review packet, a resumed worker's draft and a reviewer's verdict sit as files a model session can open. Every
+  // file is materialised from a store row or waiting to be ingested into one; nothing reaches a provider.
+  "src/live/turn/turnDrop.ts": "local-state",
   // The turn-completion ledger. Writes only under `$SLOPWEAVER_HOME/ledgers` (0700/0600); the external write
   // it durably records — the Slack answer/notice — already went through the door in `poster.ts` before this
   // ever appends, same reasoning as `briefStore.ts` and `queueStore.ts` above.
   "src/live/turn/completionStore.ts": "local-state",
-  // The supersession journal — one row per correction that declared it replaced an earlier answer, and what
-  // became of the delete. Appends only under `$SLOPWEAVER_HOME/live/slack/supersessions.jsonl` (0700/0600)
-  // and reaches no provider: the Slack DELETE a row records is made by `./deleteOwnedMessage.ts` through the
-  // door, and this file is what makes that irreversible act auditable afterwards. Same class and same
-  // reasoning as `completionStore.ts` above — it RECORDS an external write, it never performs one.
-  "src/live/turn/supersession/store.ts": "local-state",
-  // The fresh-visible-session dispatch-record store. Writes only under
-  // `$SLOPWEAVER_HOME/live/slack/dispatches` (0700/0600), atomically (temp file + rename) — an address and
-  // request facts, never a Slack effect of its own; the external write it eventually feeds is `turn
-  // answer`'s post, which goes through the door in the ordinary way.
-  "src/live/turn/dispatchStore.ts": "local-state",
-  // Appends one turn's own progress log under `$SLOPWEAVER_HOME/live/slack/progress` — the stages the worker
-  // declared and every card write that landed. Writes nothing outside the home and reaches no provider; the
-  // Slack edits the log RECORDS are made by `turn status`/`turn watch`/the sweep, each routed through the
-  // door in the usual way.
-  "src/live/turn/progressLog.ts": "local-state",
-  // The turn journal — every edit to an answer a reviewer had already been given, with the reason its author
-  // stated. Appends only under `$SLOPWEAVER_HOME/live/slack/turn-journal`, reaches
-  // no provider, and is read only by this program's own refusals and tests. Same class and same
-  // reasoning as `progressLog.ts` directly above; unlike that file it never even RECORDS an external write.
-  "src/live/turn/turnJournalStore.ts": "local-state",
-  // Writes one turn's validated DRAFTS under `$SLOPWEAVER_HOME/live/slack/checkpoints` — the answer bytes a
-  // worker got past validate, and the append-only log that orders them. Writes nothing outside the home and
-  // reaches no provider: what it holds is the material a later session on the same ask reads back so a
-  // dropped connection costs a retry rather than the whole investigation. The answer it eventually posts
-  // goes through the door in the ordinary way.
-  "src/live/turn/checkpointStore.ts": "local-state",
   // The browser-door guard's VERDICT journal: `$SLOPWEAVER_HOME/ledgers/browser-verdicts.jsonl`, one line per
   // refused `mcp__claude-in-chrome__*` call. A PreToolUse hook is a fresh process every call, so what it
   // decided has to be written down to exist at all. Reaches no provider; the call it records is refused.
@@ -376,10 +263,4 @@ export const CORPUS_LIVE_SEAMS = {
   // profile hold and the door's profile-load gate read back. Same class as the two above, reaching no provider.
   "src/admit/firstBootSession.ts": "local-state",
   "src/admit/ownerProfileWritten.ts": "local-state",
-  // The durable turn-marker store — `turn resume`'s completion signal, persisted so a poller isn't blind
-  // whenever a host TUI collapses the stdout line the marker rode in on. Writes only under
-  // `$SLOPWEAVER_HOME/live/slack/turn-markers` (0700/0600), atomically (temp file + rename), same reasoning
-  // as `dispatchStore.ts` above: no Slack effect of its own, the eventual external write is `turn answer`'s
-  // post, which goes through the door in the ordinary way.
-  "src/live/turn/turnMarkerStore.ts": "local-state",
 } as const satisfies Readonly<Record<string, "door-internal" | "local-state" | "read-only-tool">>;

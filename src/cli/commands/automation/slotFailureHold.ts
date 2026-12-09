@@ -32,20 +32,17 @@
  *   The supervisor's `unseated-recipe-failure` gate (`../../../supervisor/recipeFailureGate.ts`) refuses every
  *   tick that leaves such a row with no seat and no reason, so the gap is loud on the chair's next pass too.
  */
-import { resolve } from "node:path";
-
 import { errorMessage } from "#lib/errorMessage.js";
-import { fitOnOneLine, printableOneLine } from "#lib/oneLineSummary.js";
 import type { Result } from "#lib/result.js";
-import { shellCommandLine } from "#lib/shellCommandLine.js";
 
-import { summaryWrittenFit } from "../../../handover/summaryCap.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { failureFindingSlug, failureHoldReason } from "../../../live/automation/failureHold.js";
-import { placeFailureHold } from "../../../live/automation/failureHoldStore.js";
+import { definitionRowLabel, placeFailureHold } from "../../../live/automation/failureHoldStore.js";
 import { findingOnBoard, recordFindingDebt, whyNotOnBoard } from "../../../live/automation/findingDebt.js";
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
+import { slotAttemptKey } from "../../../live/automation/slotKey.js";
 import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { failureFindingAsk } from "./slotFailureAsk.js";
 
 /** The edges a failure hold reaches. Every dispatcher's deps carry them. */
 export interface FailureHoldDeps {
@@ -55,6 +52,11 @@ export interface FailureHoldDeps {
    */
   readonly checkoutFor: (args: { readonly home: string }) => Result<string>;
   readonly now: () => string;
+  /**
+   * Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. On this
+   * base so every dispatcher's deps carry the same bundle into the hold, the settle and the stamp.
+   */
+  readonly recipe: RecipeStorePorts;
   /** Writes the finding's board row — `slopweaver handover register` in production. */
   readonly register: (args: { readonly argv: readonly string[] }) => Promise<number>;
   readonly writeDiagnostic: (line: string) => void;
@@ -102,106 +104,6 @@ export async function registerFinding({
   }
 }
 
-/** The most of a recipe id the compact ask prints, when the id is too long for the take to fit. */
-const COMPACT_RECIPE_CHARS = 200;
-
-/**
- * One failure finding's ask, which `handover register` writes as the row's `summary:`: the failure, the exact take
- * command — shell-quoted whole with `--home`, so the seat the card spawns runs it as written against this store
- * — and the failure's detail. Every value is printable on one line.
- *
- * The result ALWAYS fits the cap `handover start` enforces, since a row over it is one no seat can start.
- * Only the trailing detail is cut while the take fits whole. A recipe id is unbounded, though: one too long for the
- * take to fit is said in prose naming its row and home, the id cut — never a command with a placeholder for the id —
- * since the row and home still identify the failure exactly. Only if even that cannot fit is the line cut. Nothing
- * before the take is a value a definition chose, so the command opens at one fixed place. PURE.
- *
- * @param finding the finding's own slug, which the take names as its row
- * @param home the state home the hold wrote to, which the take must read
- * @param what the failure's kind, in parentheses after the attempt
- * @param detail what the firing recorded, cut first when the summary would not fit
- * @returns the ask
- */
-export function failureFindingAsk({
-  attempt,
-  detail,
-  finding,
-  home,
-  recipeId,
-  slotIso,
-  what,
-}: {
-  readonly attempt: number;
-  readonly detail: string;
-  readonly finding: string;
-  readonly home: string;
-  readonly recipeId: string;
-  readonly slotIso: string;
-  readonly what: string;
-}): string {
-  // Only a canonical instant, a number and a closed failure kind sit before the take, never the recipe id the command
-  // names: a prose id could otherwise carry the words that open the command, or a shell separator.
-  const failed =
-    `A scheduled recipe failed its ${printableOneLine({ text: slotIso })} firing on attempt ${String(attempt)} ` +
-    `(${printableOneLine({ text: what })}) and is held until this is fixed; `;
-  // Absolute, so the take reads this store from any directory the seat runs in, and a relative home such as `--state`
-  // can never print as a flag.
-  const absoluteHome = resolve(home);
-  const tail = printableOneLine({ text: detail });
-  // The id never opens with `-`: the definition schema refuses one, since a verb would read it as a flag.
-  const take = shellCommandLine({
-    command: ["slopweaver", "automation", "repair", recipeId, "--row", finding, "--home", absoluteHome],
-  });
-  const full = longestFitting({ head: `${failed}take it with ${take}, which prints how to explain it — `, tail });
-  if (full !== null) {
-    return full;
-  }
-  // Prose, not a command, and never opened with the words that open one: a command the shell would run with a
-  // placeholder for the id is worse than none.
-  const compactHead =
-    `${failed}run automation repair naming this recipe (its id is too long to print; it opens ` +
-    `${fitOnOneLine({ maxChars: COMPACT_RECIPE_CHARS, text: printableOneLine({ text: recipeId }) })}), ` +
-    `row ${printableOneLine({ text: finding })} and home ${printableOneLine({ text: absoluteHome })}, ` +
-    "which prints how to explain it — ";
-  const compact = longestFitting({ head: compactHead, tail });
-  if (compact !== null) {
-    return compact;
-  }
-  // An empty head always fits beside a lone `…`, so this cut is never null.
-  return longestFitting({ head: "", tail: `${compactHead}${tail}` })!;
-}
-
-/**
- * `head` then as much of `tail` as the written summary can hold, cut with an ellipsis — or `null` when `head` and a
- * lone ellipsis already overflow. The written size only grows with the tail's length, so the longest cut is found by
- * bisection.
- *
- * @returns the longest fitting summary, or `null`
- */
-function longestFitting({ head, tail }: { head: string; tail: string }): string | null {
-  const whole = `${head}${tail}`;
-  if (summaryWrittenFit({ summary: whole }).fits) {
-    return whole;
-  }
-  let best = `${head}…`;
-  if (!summaryWrittenFit({ summary: best }).fits) {
-    return null;
-  }
-  let low = 1;
-  let high = Array.from(tail).length - 1;
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const candidate = `${head}${fitOnOneLine({ maxChars: mid, text: tail })}`;
-    if (summaryWrittenFit({ summary: candidate }).fits) {
-      best = candidate;
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-  return best;
-}
-
 /**
  * The `handover register` argv for one failure's p0 finding, under the slug the hold names. PURE. `checkout` is
  * `null` only when it did not resolve: the finding is still filed, and the caller says it cannot be seated.
@@ -227,13 +129,12 @@ function findingArgv({
   readonly slotIso: string;
   readonly what: string;
 }): readonly string[] {
-  const paths = stateHomePaths({ home }).live.recipe;
   return [
     "--ask",
     failureFindingAsk({ attempt, detail, finding, home, recipeId, slotIso, what }),
     "--finding",
     "--evidence",
-    `slot ledger ${paths.slotAttemptsDir},definition ${paths.definitionsDir}/${recipeId}.json`,
+    `slot ledger recipe-slot-attempts/${slotAttemptKey({ recipeId, slotIso })},definition ${definitionRowLabel({ recipeId })}`,
     "--observed-by",
     observedBy,
     "--slug",
@@ -313,7 +214,11 @@ async function registerAndOwe({
     `recipe ${recipeId} · slot ${slotIso} failed and its finding could not be registered (${why}) — ` +
       `register it by hand: slopweaver handover register ${argv.map((arg) => JSON.stringify(arg)).join(" ")}`,
   );
-  const recorded = recordFindingDebt({ debt: { argv, finding, recipeId, recordedIso: deps.now() }, home });
+  const recorded = await recordFindingDebt({
+    debt: { argv, finding, recipeId, recordedIso: deps.now() },
+    findingDebts: deps.recipe.findingDebts,
+    home,
+  });
   if (recorded.isErr()) {
     deps.writeDiagnostic(recorded.error.message);
     return {
@@ -371,6 +276,36 @@ function holdLine({
 }
 
 /**
+ * The checkout a failure's finding names as its repo, saying on stderr how to give it one when none resolves.
+ *
+ * @param deps the checkout resolver and the diagnostic sink
+ * @param finding the finding's slug, which the printed `handover set-repo` names
+ * @returns the checkout, or why none resolved
+ */
+function findingCheckout({
+  deps,
+  finding,
+  home,
+  recipeId,
+  slotIso,
+}: {
+  readonly deps: Pick<FailureHoldDeps, "checkoutFor" | "writeDiagnostic">;
+  readonly finding: string;
+  readonly home: string;
+  readonly recipeId: string;
+  readonly slotIso: string;
+}): Result<string> {
+  const checkout = deps.checkoutFor({ home });
+  if (checkout.isErr()) {
+    deps.writeDiagnostic(
+      `recipe ${recipeId} · slot ${slotIso} failed and its finding names no repo, so no seat can open on it ` +
+        `(${checkout.error.join("; ")}) — give it one: slopweaver handover set-repo ${finding} --repo <main checkout>`,
+    );
+  }
+  return checkout;
+}
+
+/**
  * Hold a row whose firing failed, and file the one finding whose fix lifts it.
  *
  * @param definition the row whose firing failed
@@ -404,7 +339,8 @@ export async function holdOnFailure({
 }): Promise<FailureHoldResult> {
   const { recipeId } = definition;
   const finding = failureFindingSlug({ attempt, recipeId, slotIso });
-  const placed = placeFailureHold({
+  const placed = await placeFailureHold({
+    definitions: deps.recipe.definitions,
     finding,
     home,
     nowIso: deps.now(),
@@ -419,13 +355,7 @@ export async function holdOnFailure({
     deps.writeDiagnostic(placed.error.message);
   }
 
-  const checkout = deps.checkoutFor({ home });
-  if (checkout.isErr()) {
-    deps.writeDiagnostic(
-      `recipe ${recipeId} · slot ${slotIso} failed and its finding names no repo, so no seat can open on it ` +
-        `(${checkout.error.join("; ")}) — give it one: slopweaver handover set-repo ${finding} --repo <main checkout>`,
-    );
-  }
+  const checkout = findingCheckout({ deps, finding, home, recipeId, slotIso });
   const argv = findingArgv({
     attempt,
     checkout: checkout.isOk() ? checkout.value : null,

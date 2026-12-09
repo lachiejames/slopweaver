@@ -21,10 +21,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
 const SLUG = "owner-sarcasm-after-a-backtest-answer";
+const lane = replayStoreLane({ prefix: "replay_owner_sarcasm" });
 
 /** The owner's reply, with the bot's own sentence quoted back — blanked by the freeze, so the test carries it. */
 const DISMISSAL =
@@ -35,12 +37,13 @@ let workspace: string;
 let home: string;
 let ask: { channel: string; messageTs: string; threadTs: string; askedBy: string };
 
-beforeEach(() => {
+beforeEach(async () => {
   workspace = mkdtempSync(join(tmpdir(), "slop-replay-sarcasm-"));
   home = join(workspace, "home");
   const manifest = materialiseFixture({ into: home, slug: SLUG });
   ask = manifest.ask;
   writeFileSync(join(home, "responders.json"), JSON.stringify([ask.askedBy]), "utf8");
+  await lane.select({ home });
 });
 
 afterEach(() => {

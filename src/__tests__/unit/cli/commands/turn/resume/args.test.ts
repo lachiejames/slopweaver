@@ -25,11 +25,11 @@ describe("parseTurnResumeArgs", () => {
 });
 
 describe("turn resume — usage refusals", () => {
-  it("refuses with a usage code when --dispatch is absent", () => {
-    expect(runTurnResume(["node", "slopweaver", "turn", "resume"])).toBe(EXIT_USAGE);
+  it("refuses with a usage code when --dispatch is absent", async () => {
+    expect(await runTurnResume(["node", "slopweaver", "turn", "resume"])).toBe(EXIT_USAGE);
   });
 
-  it("refuses an unknown flag with a usage code", () => {
-    expect(runTurnResume(["node", "slopweaver", "turn", "resume", "--not-a-flag", "x"])).toBe(EXIT_USAGE);
+  it("refuses an unknown flag with a usage code", async () => {
+    expect(await runTurnResume(["node", "slopweaver", "turn", "resume", "--not-a-flag", "x"])).toBe(EXIT_USAGE);
   });
 });

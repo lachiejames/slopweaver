@@ -17,24 +17,21 @@
  * asks the handle whether this run's token still stands, and stops if not. A dry run takes no lock at all,
  * because taking one is a write; it is a preview of the store as it stood, and a real run plans again under the lock.
  */
-import { lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { errorMessage } from "#lib/errorMessage.js";
 import { logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
-import { safeJsonStringify } from "#lib/safeJson.js";
-import { writeFileAtomic } from "#lib/writeAtomic.js";
+import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { declaredStandingRows } from "../../../live/automation/declaredStandingRows.js";
+import type { RecipeDefinitionPort } from "../../../live/automation/definitionPort.js";
 import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../live/automation/failureHoldStore.js";
 import { ownRepositoryStateOf, ownRepositoryUnresolvedLine } from "../../../live/automation/ownRepository.js";
-import { recordOwnRepository } from "../../../live/automation/ownRepositoryStore.js";
+import { type OwnRepositoryPort, recordOwnRepository } from "../../../live/automation/ownRepositoryStore.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { planRepoint, type RepointPlan, repointLine } from "../../../live/automation/standingRowRepositoryRepoint.js";
 import { acquireWaitingLock } from "../../../live/automation/waitingLock.js";
 import { originSlugOf } from "../../../live/checkout/checkoutForRepo.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { recipeCommandErrorLines } from "./errors.js";
@@ -53,6 +50,8 @@ export interface RepointDeps {
   readonly originOf: (args: { cwd: string }) => string | undefined;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
+  /** Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -65,6 +64,7 @@ export function productionRepointDeps(): RepointDeps {
   return {
     now: () => new Date().toISOString(),
     originOf: originSlugOf,
+    recipe: recipeStorePorts(),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
     writeOut: (line) => {
       logger.out({ line });
@@ -72,30 +72,22 @@ export function productionRepointDeps(): RepointDeps {
   };
 }
 
-/** The canonical file's text, `""` when it is absent, or why it is not an ordinary file this verb may replace. */
-function canonicalText({ path }: { readonly path: string }): Result<string, RepointRunError> {
-  try {
-    if (!lstatSync(path).isFile()) {
-      return err(RepointRunErrors.notRegularFile({ path }));
-    }
-    return ok(readFileSync(path, "utf8"));
-  } catch (cause) {
-    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") {
-      return ok("");
-    }
-    return err(RepointRunErrors.fileUnreadable({ cause: errorMessage({ error: cause }), path }));
-  }
+/** A plan, and the revision of the row it was planned from — the one its write is pinned to. */
+interface PlannedRepoint {
+  readonly plan: RepointPlan;
+  /** `undefined` when no row stood at the key — a plan the planner refuses, so never written. */
+  readonly revision: number | undefined;
 }
 
 /** Compose the declaration, read the store and plan the repoint — the whole read half, run under the lock for a write. */
-function planIn({
+async function planIn({
   deps,
   options,
 }: {
   readonly deps: RepointDeps;
   readonly options: RepointOptions;
-}): Result<RepointPlan, RepointRunError> {
-  const declared = declaredStandingRows({ home: options.home, originOf: deps.originOf });
+}): Promise<Result<PlannedRepoint, RepointRunError>> {
+  const declared = await declaredStandingRows({ home: options.home, originOf: deps.originOf, recipe: deps.recipe });
   if (declared.isErr()) {
     return err(RepointRunErrors.declarationUnreadable({ cause: declared.error.message }));
   }
@@ -103,22 +95,28 @@ function planIn({
   if (state.kind === "unresolved") {
     return err(RepointRunErrors.ownRepositoryUnresolved({ line: ownRepositoryUnresolvedLine({ state }) }));
   }
-  const directory = stateHomePaths({ home: options.home }).live.recipe.definitionsDir;
-  const roster = loadRecipeDefinitions({ board: null, directory });
-  if (roster.directoryError !== null) {
-    return err(RepointRunErrors.definitionsUnlisted({ cause: roster.directoryError }));
+  const definitions = deps.recipe.definitions;
+  const roster = await loadRecipeDefinitions({ board: null, definitions, home: options.home });
+  if (roster.isErr()) {
+    return err(RepointRunErrors.definitionsUnlisted({ cause: roster.error.message }));
   }
-  const text = canonicalText({ path: join(directory, `${options.recipeId}.json`) });
-  if (text.isErr()) {
-    return err(text.error);
+  const stored = await definitions.get({ home: options.home, recipeId: options.recipeId });
+  if (stored.isErr()) {
+    return err(RepointRunErrors.definitionsUnlisted({ cause: stored.error.message }));
   }
   return planRepoint({
     declared: declared.value.ownRepositoryRows,
-    definitionFiles: roster.definitionFiles,
-    definitions: roster.definitions,
-    rawText: text.value,
+    definitionFiles: roster.value.definitionFiles,
+    definitions: roster.value.definitions,
+    // The stored document as JSON text: the planner reads the row exactly as stored, key order and all.
+    rawText:
+      stored.value === undefined
+        ? ""
+        : safeJsonStringify({ label: "automation repoint", value: stored.value.document }),
     recipeId: options.recipeId,
-  }).mapErr((refusal) => RepointRunErrors.planRefused({ refusal }));
+  })
+    .map((plan) => ({ plan, revision: stored.value?.revision }))
+    .mapErr((refusal) => RepointRunErrors.planRefused({ refusal }));
 }
 
 /**
@@ -127,39 +125,51 @@ function planIn({
  * so the takeover is detected here rather than written through.
  *
  * @param stillHeld the lock handle's own check that this run's token still stands
+ * @param ownRepositories the own-repository history's port
+ * @param definitions the definitions register's port, the row written by one compare-and-set
+ * @param revision the revision the plan read the row at
  * @returns nothing on a write, or why the store was left as it stood
  * @internal
  */
-export function writePlan({
+export async function writePlan({
   home,
   plan,
   stillHeld,
+  ownRepositories,
+  definitions,
+  revision,
 }: {
   readonly home: string;
   readonly plan: RepointPlan;
   readonly stillHeld: () => boolean;
-}): Result<void, RepointRunError> {
+  readonly ownRepositories: OwnRepositoryPort;
+  readonly definitions: RecipeDefinitionPort;
+  readonly revision: number | undefined;
+}): Promise<Result<void, RepointRunError>> {
   if (!stillHeld()) {
     return err(RepointRunErrors.lockLostBeforeHistory());
   }
-  const recorded = recordOwnRepository({ home, repository: plan.afterRepository });
+  const recorded = await recordOwnRepository({ home, ownRepositories, repository: plan.afterRepository });
   if (recorded.isErr()) {
     return err(RepointRunErrors.historyUnwritten({ cause: recorded.error.message }));
   }
-  const path = join(stateHomePaths({ home }).live.recipe.definitionsDir, plan.file);
   if (!stillHeld()) {
     return err(RepointRunErrors.lockLostBeforeRow({ repository: plan.afterRepository }));
   }
+  const unwritten = ({ cause }: { cause: string }): RepointRunError =>
+    RepointRunErrors.rowUnwritten({ cause, file: plan.file, repository: plan.afterRepository });
+  if (revision === undefined) {
+    return err(unwritten({ cause: "no row stood at that key when the plan read it" }));
+  }
+  let document: unknown;
   try {
-    writeFileAtomic({ contents: plan.contents, path });
+    document = safeJsonParse({ label: "automation repoint", text: plan.contents });
   } catch (cause) {
-    return err(
-      RepointRunErrors.rowUnwritten({
-        cause: errorMessage({ error: cause }),
-        file: plan.file,
-        repository: plan.afterRepository,
-      }),
-    );
+    return err(unwritten({ cause: errorMessage({ error: cause }) }));
+  }
+  const written = await definitions.replace({ document, expectedRevision: revision, home, recipeId: plan.recipeId });
+  if (written.isErr()) {
+    return err(unwritten({ cause: written.error.message }));
   }
   return ok(undefined);
 }
@@ -217,13 +227,13 @@ function reportWritten({
  * @param options the resolved invocation
  * @returns the process exit code
  */
-export function repointAutomation({
+export async function repointAutomation({
   deps,
   options,
 }: {
   readonly deps: RepointDeps;
   readonly options: RepointOptions;
-}): number {
+}): Promise<number> {
   const fail = ({ line }: { readonly line: string }): number => {
     deps.writeDiagnostic(`automation repoint · ${line}`);
     return EXIT_ERROR;
@@ -233,11 +243,11 @@ export function repointAutomation({
     return fail({ line: escape });
   }
   if (options.dryRun) {
-    const plan = planIn({ deps, options });
+    const plan = await planIn({ deps, options });
     if (plan.isErr()) {
       return fail({ line: plan.error.message });
     }
-    report({ deps, options, plan: plan.value });
+    report({ deps, options, plan: plan.value.plan });
     return EXIT_OK;
   }
   const lock = acquireWaitingLock({
@@ -250,15 +260,22 @@ export function repointAutomation({
     return fail({ line: `the definition hold lock is busy, nothing changed: ${lock.error}` });
   }
   try {
-    const plan = planIn({ deps, options });
+    const plan = await planIn({ deps, options });
     if (plan.isErr()) {
       return fail({ line: plan.error.message });
     }
-    const written = writePlan({ home: options.home, plan: plan.value, stillHeld: lock.value.stillHeld });
+    const written = await writePlan({
+      definitions: deps.recipe.definitions,
+      home: options.home,
+      ownRepositories: deps.recipe.ownRepositories,
+      plan: plan.value.plan,
+      revision: plan.value.revision,
+      stillHeld: lock.value.stillHeld,
+    });
     if (written.isErr()) {
       return fail({ line: written.error.message });
     }
-    return reportWritten({ deps, options, plan: plan.value });
+    return reportWritten({ deps, options, plan: plan.value.plan });
   } finally {
     lock.value.release();
   }
@@ -271,13 +288,13 @@ export function repointAutomation({
  * @param deps the injected edges; omitted takes the production ones
  * @returns the process exit code
  */
-export function runRecipeRepoint({
+export async function runRecipeRepoint({
   argv,
   deps = productionRepointDeps(),
 }: {
   readonly argv: readonly string[];
   readonly deps?: RepointDeps;
-}): number {
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(RECIPE_REPOINT_USAGE);

@@ -5,23 +5,23 @@
  *
  * `register` and `writeDiagnostic` are plain functions that record what they were handed, never mocks.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  type FailureHoldDeps,
-  failureFindingAsk,
-  holdOnFailure,
-} from "../../../../../cli/commands/automation/slotFailureHold.js";
+import { failureFindingAsk } from "../../../../../cli/commands/automation/slotFailureAsk.js";
+import { type FailureHoldDeps, holdOnFailure } from "../../../../../cli/commands/automation/slotFailureHold.js";
 import { MAX_SUMMARY_BYTES, summaryWrittenFit } from "../../../../../handover/summaryCap.js";
-import { err, ok, type Result } from "../../../../../lib/result.js";
+import { err, ok, type Result, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../../live/automation/definition.js";
 import { failureFindingSlug } from "../../../../../live/automation/failureHold.js";
-import { readFindingDebts } from "../../../../../live/automation/findingDebt.js";
+import { type FindingDebts, readFindingDebts } from "../../../../../live/automation/findingDebt.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
+import { recipeStoreErrors } from "../../../../../live/automation/storeErrors.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 const RECIPE = "vanta-sync";
 const SLOT = "2026-09-29T16:00:00.000Z";
@@ -40,10 +40,30 @@ const DEFINITION: RecipeDefinition = {
 };
 
 let home: string;
+/** The recipe registers every call of a test shares, fresh for each test. */
+let store: RecipeStorePorts = memoryRecipeStorePorts();
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "failure-hold-"));
+  store = memoryRecipeStorePorts();
 });
+
+/** A finding-debts register whose store refuses every write, so an owed finding cannot be recorded. */
+function refuseDebts(): void {
+  const refusal = recipeStoreErrors({ register: "finding-debts" }).storeUnavailable({
+    doing: "insert the row",
+    reason: "connect ECONNREFUSED (a test outage)",
+  });
+  store = {
+    ...store,
+    findingDebts: { ...store.findingDebts, record: () => Promise.resolve(err(refusal)) },
+  };
+}
+
+/** The owed findings, as the store holds them. */
+async function owedDebts(): Promise<FindingDebts> {
+  return unwrap(await readFindingDebts({ findingDebts: store.findingDebts, home }));
+}
 
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
@@ -78,6 +98,7 @@ function deps({
     checkoutFor: () => checkout,
     diag,
     now: () => "2026-09-29T16:10:00.000Z",
+    recipe: store,
     register: ({ argv }) => {
       registered.push(argv);
       if (writesRow) {
@@ -92,7 +113,10 @@ function deps({
   };
 }
 
-/** Put the row's definition on disk, where the hold is written, carrying `hold` when one already stands. */
+/**
+ * Put the row's definition in the RETIRED definitions directory — imported once into the store on the first read —
+ * carrying `hold` when one already stands.
+ */
 function writeDefinition({ hold }: { hold?: Record<string, unknown> } = {}): void {
   const dir = stateHomePaths({ home }).live.recipe.definitionsDir;
   mkdirSync(dir, { recursive: true });
@@ -100,20 +124,15 @@ function writeDefinition({ hold }: { hold?: Record<string, unknown> } = {}): voi
   writeFileSync(join(dir, `${RECIPE}.json`), JSON.stringify(stored), "utf8");
 }
 
-/** The definition file as it stands on disk, raw. */
-function storedDefinition(): Record<string, unknown> {
-  const path = join(stateHomePaths({ home }).live.recipe.definitionsDir, `${RECIPE}.json`);
-  return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+/** The `hold` key the stored row carries, or `undefined` when it carries none. */
+async function storedHold(): Promise<unknown> {
+  const row = unwrap(await store.definitions.get({ home, recipeId: RECIPE }))!;
+  return (row.document as Record<string, unknown>)["hold"];
 }
 
-/** The `hold` key on disk, or `undefined` when the file carries none. */
-function storedHold(): unknown {
-  return storedDefinition()["hold"];
-}
-
-/** The hold's finding on disk. */
-function heldOn(): string {
-  return (storedHold() as { finding: string }).finding;
+/** The hold's finding, as the store holds it. */
+async function heldOn(): Promise<string> {
+  return ((await storedHold()) as { finding: string }).finding;
 }
 
 /** One failure of SLOT's first attempt. */
@@ -138,7 +157,7 @@ describe("holdOnFailure", () => {
     const held = await fail({ edges });
 
     expect(held).toEqual({ failed: false, line: `HELD on finding ${FINDING} until its fix lands` });
-    expect(heldOn()).toBe(FINDING);
+    expect(await heldOn()).toBe(FINDING);
     expect(edges.registered).toHaveLength(1);
     const argv = edges.registered[0]!;
     expect(argv[argv.indexOf("--priority") + 1]).toBe("p0");
@@ -201,8 +220,8 @@ describe("holdOnFailure", () => {
         `HELD on finding ${FINDING}, which could not be registered (handover register exited 1) — OWED: every ` +
         "automation run-due retries it until it lands",
     });
-    expect(heldOn()).toBe(FINDING);
-    const owed = readFindingDebts({ home });
+    expect(await heldOn()).toBe(FINDING);
+    const owed = await owedDebts();
     expect(owed.unread).toEqual([]);
     expect(owed.debts).toEqual([
       { argv: edges.registered[0], finding: FINDING, recipeId: RECIPE, recordedIso: "2026-09-29T16:10:00.000Z" },
@@ -221,8 +240,8 @@ describe("holdOnFailure", () => {
       failed: true,
       line: `HELD on finding ${FINDING} until its fix lands (on the board, though handover register exited 1)`,
     });
-    expect(heldOn()).toBe(FINDING);
-    expect(readFindingDebts({ home }).debts).toEqual([]);
+    expect(await heldOn()).toBe(FINDING);
+    expect((await owedDebts()).debts).toEqual([]);
     expect(edges.diag).toEqual([]);
   });
 
@@ -238,13 +257,13 @@ describe("holdOnFailure", () => {
         `HELD on finding ${FINDING}, which could not be registered (handover register exited 0 and still no row ` +
         "by that slug is on the board) — OWED: every automation run-due retries it until it lands",
     });
-    expect(readFindingDebts({ home }).debts.map((debt) => debt.finding)).toEqual([FINDING]);
+    expect((await owedDebts()).debts.map((debt) => debt.finding)).toEqual([FINDING]);
   });
 
   it("keeps the hold naming the finding when the debt will not write either, so run-due reads it orphaned", async () => {
     writeDefinition();
-    // A FILE where the debt directory goes, so creating the directory fails while the definition still writes.
-    writeFileSync(join(stateHomePaths({ home }).live.recipe.root, "finding-debt"), "", "utf8");
+    // The debts register's store refuses, while the definition still writes.
+    refuseDebts();
     const edges = deps({ registerExit: 1 });
 
     const held = await fail({ edges });
@@ -256,9 +275,9 @@ describe("holdOnFailure", () => {
         "did not record either (diagnostics above); every automation run-due reports its hold orphaned until a row " +
         "by that slug is on the board",
     });
-    expect(heldOn()).toBe(FINDING);
+    expect(await heldOn()).toBe(FINDING);
     expect(edges.diag).toHaveLength(2);
-    expect(edges.diag[1]).toContain("could not write the owed finding at");
+    expect(edges.diag[1]).toContain("the store could not insert the row for the recipe finding-debts register");
   });
 
   it("files the finding beneath an owner hold, which names none and outranks a failure hold", async () => {
@@ -272,7 +291,7 @@ describe("holdOnFailure", () => {
       failed: false,
       line: `already HELD by the owner's own hold; finding ${FINDING} filed, so the breakage is seated while they hold it`,
     });
-    expect(storedHold()).toEqual(ownerHold);
+    expect(await storedHold()).toEqual(ownerHold);
     expect(edges.registered).toHaveLength(1);
     expect(edges.registered[0]![edges.registered[0]!.indexOf("--slug") + 1]).toBe(FINDING);
   });
@@ -290,8 +309,8 @@ describe("holdOnFailure", () => {
         `already HELD by the owner's own hold; finding ${FINDING} could not be registered (handover register ` +
         "exited 1) — OWED: every automation run-due retries it until it lands",
     });
-    expect(storedHold()).toEqual(ownerHold);
-    expect(readFindingDebts({ home }).debts.map((debt) => debt.finding)).toEqual([FINDING]);
+    expect(await storedHold()).toEqual(ownerHold);
+    expect((await owedDebts()).debts.map((debt) => debt.finding)).toEqual([FINDING]);
   });
 
   it("still owes the finding when the hold did not write either — a dry run or a healed firing files nothing", async () => {
@@ -305,12 +324,11 @@ describe("holdOnFailure", () => {
         "NOT held (the hold did not write) — it fires again; NO finding filed either (handover register exited 1) " +
         "— OWED: every automation run-due retries it until it lands",
     });
-    expect(readFindingDebts({ home }).debts.map((debt) => debt.finding)).toEqual([FINDING]);
+    expect((await owedDebts()).debts.map((debt) => debt.finding)).toEqual([FINDING]);
   });
 
   it("says nothing durable names the finding when neither the hold, the row nor the debt wrote", async () => {
-    mkdirSync(stateHomePaths({ home }).live.recipe.root, { recursive: true });
-    writeFileSync(join(stateHomePaths({ home }).live.recipe.root, "finding-debt"), "", "utf8");
+    refuseDebts();
     const edges = deps({ registerExit: 1 });
 
     const held = await fail({ edges });

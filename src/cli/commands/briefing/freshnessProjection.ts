@@ -4,8 +4,8 @@
  *
  * Every input is LOCAL. The roster comes from the repository's own descriptors, the atlas clocks from each
  * atlas's published manifest, the corpus clocks from the local store's newest row per source (one open for
- * all of them — `store/newest.ts`), the registration from the definition store, and the outcomes from the
- * resync state directory. No provider is called, which is why a sweep can ask for this section on every
+ * all of them — `store/newest.ts`), the registration from the store's recipe definitions, and the outcomes from
+ * its resync records (`live/resync/resyncStatePort.ts`). No provider is called, which is why a sweep can ask for this section on every
  * render without it becoming a thing that costs something.
  *
  * The atlas half deliberately goes through `atlas freshness`'s own sweep rather than re-judging windows
@@ -18,13 +18,13 @@ import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { judgeRecipeTolerance } from "../../../live/automation/definitionTolerance.js";
 import { recipeBoardOf } from "../../../live/automation/failureHoldStore.js";
-import type { ResyncState } from "../../../live/resync/outcome.js";
-import { readAllResyncState } from "../../../live/resync/outcomeStore.js";
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
+import { ResyncErrors, type ResyncState, type ResyncStateReadError } from "../../../live/resync/outcome.js";
+import { type ResyncStateReport, readAllResyncState } from "../../../live/resync/outcomeStore.js";
 import type { ResyncPolicy } from "../../../live/resync/policy.js";
 import { rowRunsTarget } from "../../../live/resync/registrationPlan.js";
 import { readResyncRoster } from "../../../live/resync/roster.js";
 import { resyncRecipeId } from "../../../live/resync/target.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { readStoreNewest } from "../../../store/newest.js";
 import { productionAtlasFreshnessDeps, sweepAtlasFreshness } from "../atlas/freshnessRun.js";
 
@@ -103,17 +103,20 @@ export function schedulingState({
  *
  * @param home the state home to read
  * @param nowIso the instant ages are measured against
+ * @param recipe the recipe registers, of which the definitions and the resync records are read
  * @returns the rows and the collapsed section
  */
 export async function gatherFreshnessSection({
   home,
   nowIso,
+  recipe,
 }: {
   readonly home: string;
   readonly nowIso: string;
+  readonly recipe: RecipeStorePorts;
 }): Promise<FreshnessProjection> {
   const roster = await readResyncRoster({ home });
-  const { registered, paused, storedCadences } = scheduledOf({ home, nowIso, roster });
+  const { registered, paused, storedCadences, unreadable } = await scheduledOf({ home, nowIso, recipe, roster });
   const atlasPolicies = roster.policies.filter((policy) => policy.target.kind === "atlas");
   const sweep = await sweepAtlasFreshness({
     deps: productionAtlasFreshnessDeps(),
@@ -123,7 +126,7 @@ export async function gatherFreshnessSection({
   });
   // The resync records are read AFTER the sweep, which can run long: a resync finishing mid-sweep is then judged
   // on its new success rather than on the record it replaced.
-  const { states, corrupt } = recordedOutcomes({ home });
+  const { states, corrupt } = await recordedOutcomes({ home, recipe });
   const atlasObservations = sweep.verdicts.map((verdict): FreshnessObservation => {
     const recipeId = resyncRecipeId({ target: { kind: "atlas", platform: verdict.platform } });
     return {
@@ -143,7 +146,7 @@ export async function gatherFreshnessSection({
     policies: roster.policies,
     registered,
     states,
-    unreadable: corrupt,
+    unreadable: [...unreadable, ...corrupt],
   });
 }
 
@@ -156,18 +159,21 @@ export async function gatherFreshnessSection({
  *
  * @param home the state home to read
  * @param nowIso the instant ages are measured against
+ * @param recipe the recipe registers, of which the definitions and the resync records are read
  * @returns the corpus rows, and every target the roster could not build a policy for
  */
 export async function gatherCorpusFreshness({
   home,
   nowIso,
+  recipe,
 }: {
   readonly home: string;
   readonly nowIso: string;
+  readonly recipe: RecipeStorePorts;
 }): Promise<{ readonly projection: FreshnessProjection; readonly rosterProblems: readonly string[] }> {
   const roster = await readResyncRoster({ home });
-  const { registered, paused, storedCadences } = scheduledOf({ home, nowIso, roster });
-  const { states, corrupt } = recordedOutcomes({ home });
+  const { registered, paused, storedCadences, unreadable } = await scheduledOf({ home, nowIso, recipe, roster });
+  const { states, corrupt } = await recordedOutcomes({ home, recipe });
   const policies = roster.policies.filter((policy) => policy.target.kind === "corpus");
   const corpus = await corpusObservations({ home, nowIso, policies, states, storedCadences });
   const projection = projectFreshness({
@@ -177,31 +183,49 @@ export async function gatherCorpusFreshness({
     policies,
     registered,
     states,
-    unreadable: corrupt,
+    unreadable: [...unreadable, ...corrupt],
   });
   return { projection, rosterProblems: roster.problems };
 }
 
-/** What the store schedules for the roster's targets, read from the recipe definitions on disk. */
-function scheduledOf({
+/** What the store schedules for the roster's targets, and — when the definitions would not read — why not. */
+async function scheduledOf({
   home,
   nowIso,
   roster,
+  recipe,
 }: {
   readonly home: string;
   readonly nowIso: string;
   readonly roster: Awaited<ReturnType<typeof readResyncRoster>>;
-}): ReturnType<typeof schedulingState> {
-  const definitions = loadRecipeDefinitions({
-    board: recipeBoardOf({ home }),
-    directory: stateHomePaths({ home }).live.recipe.definitionsDir,
-  }).definitions;
-  return schedulingState({ definitions, nowIso, policies: roster.policies });
+  readonly recipe: RecipeStorePorts;
+}): Promise<ReturnType<typeof schedulingState> & { readonly unreadable: readonly ResyncStateReadError[] }> {
+  const loaded = await loadRecipeDefinitions({ board: recipeBoardOf({ home }), definitions: recipe.definitions, home });
+  if (loaded.isErr()) {
+    // Never an empty roster presented as "nothing scheduled": the reason rides as a whole-register problem, which the
+    // projection prints beside every target.
+    const unreadable = ResyncErrors.storeUnavailable({
+      doing: "read the recipe definitions",
+      reason: loaded.error.message,
+      register: "resync-state",
+    });
+    return { ...schedulingState({ definitions: [], nowIso, policies: roster.policies }), unreadable: [unreadable] };
+  }
+  return {
+    ...schedulingState({ definitions: loaded.value.definitions, nowIso, policies: roster.policies }),
+    unreadable: [],
+  };
 }
 
-/** Each target's recorded resync outcome, and every record that could not be believed. */
-function recordedOutcomes({ home }: { readonly home: string }): ReturnType<typeof readAllResyncState> {
-  return readAllResyncState({ stateDir: stateHomePaths({ home }).live.recipe.resyncStateDir });
+/** Each target's recorded resync outcome, and every record (or the register) that could not be believed. */
+async function recordedOutcomes({
+  home,
+  recipe,
+}: {
+  readonly home: string;
+  readonly recipe: RecipeStorePorts;
+}): Promise<ResyncStateReport> {
+  return readAllResyncState({ home, resyncState: recipe.resyncState });
 }
 
 /**

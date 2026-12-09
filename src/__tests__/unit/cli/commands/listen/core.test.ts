@@ -25,12 +25,12 @@ describe("parseListenArgs", () => {
       home: undefined,
       json: false,
       once: false,
-      queuePath: undefined,
+      queue: false,
     });
   });
 
   it("reads every flag it advertises", () => {
-    const rest = ["--check", "--once", "--emit", "--json", "--home", "/tmp/home", "--queue", "/tmp/queue.jsonl"];
+    const rest = ["--check", "--once", "--emit", "--json", "--home", "/tmp/home", "--queue"];
     const parsed = unwrap(parseListenArgs({ rest }));
 
     expect(listenOptions({ parsed })).toEqual({
@@ -40,7 +40,7 @@ describe("parseListenArgs", () => {
       home: "/tmp/home",
       json: true,
       once: true,
-      queuePath: "/tmp/queue.jsonl",
+      queue: true,
     });
   });
 
@@ -54,14 +54,14 @@ describe("parseListenArgs", () => {
       home: undefined,
       json: true,
       once: false,
-      queuePath: undefined,
+      queue: false,
     });
   });
 
-  it("treats an empty --queue as no override", () => {
-    const parsed = unwrap(parseListenArgs({ rest: ["--queue", ""] }));
-
-    expect(listenOptions({ parsed }).queuePath).toBe(undefined);
+  it("takes --queue as a switch, not a path: a value beside it is an unexpected argument", () => {
+    expect(unwrapErr(parseListenArgs({ rest: ["--queue", "/tmp/queue.jsonl"] }))).toEqual([
+      "unexpected argument: /tmp/queue.jsonl",
+    ]);
   });
 
   /**

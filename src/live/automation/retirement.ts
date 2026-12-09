@@ -14,6 +14,7 @@
  * owner to read back on the page the retirement ends in.
  */
 import { err, ok, type Result } from "../../lib/result.js";
+import type { StoredRecipeDefinitionRow } from "./definitionPort.js";
 import type { AutomationRetirement } from "./retirementStore.js";
 
 /** The recipe is neither a declared standing row nor a managed resync row this build derives. */
@@ -172,6 +173,32 @@ export function retirementTarget({
     return err(AutomationRetirementRuleErrors.definitionAmbiguous({ files, recipeId }));
   }
   return ok(files.length === 0 ? null : canonical);
+}
+
+/**
+ * {@link retirementTarget} over the one stored row a recipe id names — the row both retirement paths read, the
+ * standing row's under the lock before the registry write and a managed resync row's after it.
+ *
+ * @param recipeId the row being retired
+ * @param row the stored row at that id, or `undefined` when the register holds none
+ * @returns the canonical row to remove, `null` when there is none, or why nothing may be removed
+ */
+export function storedRowRetirementTarget({
+  recipeId,
+  row,
+}: {
+  readonly recipeId: string;
+  readonly row: Pick<StoredRecipeDefinitionRow, "definition"> | undefined;
+}): Result<string | null, AutomationRetirementRuleError> {
+  if (row === undefined) {
+    return retirementTarget({ definitionFiles: [], definitionIds: [], recipeId, rejected: [] });
+  }
+  const { definition } = row;
+  if (definition.isErr()) {
+    const rejected = [{ file: `${recipeId}.json`, why: definition.error.message }];
+    return retirementTarget({ definitionFiles: [], definitionIds: [], recipeId, rejected });
+  }
+  return retirementTarget({ definitionFiles: [`${recipeId}.json`], definitionIds: [recipeId], recipeId, rejected: [] });
 }
 
 /**

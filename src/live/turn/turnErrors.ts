@@ -117,13 +117,6 @@ export interface ReactionUnsettledError {
   readonly message: string;
 }
 
-/** The ask's progress log exists but could not be read. */
-export interface ProgressLogUnreadableError {
-  readonly code: "PROGRESS_LOG_UNREADABLE";
-  readonly message: string;
-  readonly path: string;
-}
-
 /**
  * A declared plan, or the step a status names in it, would break the card's above-the-fold budget or point at
  * nothing — refused, never truncated (`AGENTS.md` rule 7). One line per problem.
@@ -159,8 +152,7 @@ export type TurnError =
   | PresentStateUncheckedError
   | TierInadmissibleError
   | ThreadNameRefusedError
-  | ReactionUnsettledError
-  | ProgressLogUnreadableError;
+  | ReactionUnsettledError;
 
 /** One list-carrying variant, its message the lines joined the way the `string[]` it replaced was. */
 function listed<C extends string>({
@@ -239,11 +231,6 @@ export const TurnErrors = {
   }),
   planRefused: ({ reasons }: { reasons: readonly string[] }): PlanRefusedError =>
     listed({ code: "PLAN_REFUSED", reasons }),
-  progressLogUnreadable: ({ cause, path }: { cause: string; path: string }): ProgressLogUnreadableError => ({
-    code: "PROGRESS_LOG_UNREADABLE",
-    message: `could not read the progress log at ${path}: ${cause}`,
-    path,
-  }),
   reactionDeclined: ({ action, emoji }: { action: "add" | "remove"; emoji: string }): ReactionUnsettledError => ({
     code: "REACTION_UNSETTLED",
     message:

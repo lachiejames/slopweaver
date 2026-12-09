@@ -20,6 +20,7 @@ import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { slackBotToken } from "../../../config.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import type { AskLifecycle } from "../../../live/ask/lifecycle.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { capturedAskFor } from "../../../live/ask/store.js";
 import { PENDING_ROUTE_STEPS, turnStepsForTier } from "../../../live/turn/answer.js";
 import { finaliseIndicators, type TurnTerminalState } from "../../../live/turn/indicators.js";
@@ -106,6 +107,7 @@ function ignoredTurnId({ entry, messageTs }: { entry: AskLifecycle; messageTs: s
  * `settleIgnoredAskIndicators` and its conversation-keyed sibling (`./ignoreConversationIndicators.ts`)
  * perform, extracted so neither duplicates the `finaliseIndicators`/`liveIndicatorSeams` wiring.
  *
+ * @param asks the ask lifecycle port the card settle reads for another ask still holding the card
  * @param botToken the resolved Slack bot token
  * @param entry the ask's own identity — its `channel`/`messageTs` name what `liveIndicatorSeams` settles
  * @param home the resolved state home
@@ -114,12 +116,14 @@ function ignoredTurnId({ entry, messageTs }: { entry: AskLifecycle; messageTs: s
  * @returns every failure this settle reported, if any
  */
 export async function settleOneAskIndicatorPlan({
+  asks,
   botToken,
   entry,
   home,
   operatorId,
   plan,
 }: {
+  asks: AskLifecyclePort;
   botToken: string;
   entry: AskLifecycle;
   home: string;
@@ -132,6 +136,7 @@ export async function settleOneAskIndicatorPlan({
   const finalisation = await finaliseIndicators({
     seams: liveIndicatorSeams({
       askIdentity: entry,
+      asks,
       doorLedger: doorLedgerPort(),
       home,
       ...(plan.posted === undefined ? {} : { posted: plan.posted }),
@@ -157,6 +162,10 @@ export async function settleOneAskIndicatorPlan({
  * write still stands on its own. What it must never do is fail the verb — the ignore itself has already
  * been recorded by the time this runs.
  *
+ * An ask ledger that cannot be read is reported like any unsettled indicator: whether the ask was captured cannot be
+ * told, so nothing is corrected, and the registry write stands.
+ *
+ * @param asks the ask lifecycle port
  * @param channel the ask's channel
  * @param home the resolved state home
  * @param messageTs the addressing message's own ts
@@ -166,6 +175,7 @@ export async function settleOneAskIndicatorPlan({
  *   injects `{}` here instead of relying on the ambient shell (defaults to `process.env`)
  */
 export async function settleIgnoredAskIndicators({
+  asks,
   channel,
   home,
   messageTs,
@@ -173,6 +183,7 @@ export async function settleIgnoredAskIndicators({
   report,
   env,
 }: {
+  asks: AskLifecyclePort;
   channel: string;
   home: string;
   messageTs: string;
@@ -180,7 +191,12 @@ export async function settleIgnoredAskIndicators({
   report: (input: { failure: string }) => void;
   env?: Readonly<Record<string, string | undefined>>;
 }): Promise<void> {
-  const entry = capturedAskFor({ channel, home, messageTs });
+  const captured = await capturedAskFor({ asks, channel, home, messageTs });
+  if (captured.isErr()) {
+    report({ failure: `could not settle its indicators — ${captured.error.message}` });
+    return;
+  }
+  const entry = captured.value;
   const plan = ignoredAskIndicatorPlan({ entry, messageTs, reason });
   if (plan.kind === "nothing-raised" || entry === undefined) {
     return;
@@ -190,7 +206,7 @@ export async function settleIgnoredAskIndicators({
     report({ failure: "could not settle its indicators — no Slack bot token is configured" });
     return;
   }
-  const failures = await settleOneAskIndicatorPlan({ botToken, entry, home, operatorId: "turn ignore", plan });
+  const failures = await settleOneAskIndicatorPlan({ asks, botToken, entry, home, operatorId: "turn ignore", plan });
   for (const failure of failures) {
     report({ failure });
   }

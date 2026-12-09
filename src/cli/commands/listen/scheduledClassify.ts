@@ -4,11 +4,12 @@
  * `./scheduledRecover.ts`, whose own header carries why a partial scan captures nothing; this module only ever
  * classifies, and capture stays with the sweep.
  */
+import { err, ok, type Result } from "#lib/result.js";
 import type { SlackApi } from "../../../corpus/slack/fetch.js";
-import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
-import { currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
-import { foldAskLifecycle, parseAskLifecycleLog, terminalAskEventsByKey } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
+import { readAskContext } from "../../../live/ask/askContext.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
+import { foldAskLifecycle, terminalAskEventsByKey } from "../../../live/ask/lifecycle.js";
+import type { SlackAskLedgers } from "../../../live/ask/ports.js";
 import { type RecoveryReport, recoveryReport } from "../../../live/listen/recover.js";
 import type { ClassificationContext } from "../../../live/listen/recoverForegroundMessages.js";
 import type { RecoveryWindow } from "../../../live/listen/recoverSchedule.js";
@@ -33,6 +34,7 @@ import { type ScheduledIncidentDetect, scanWorkspace, type WorkspaceScan } from 
  */
 export async function classifyWorkspace({
   api,
+  askLedgers,
   botUserId,
   channels,
   home,
@@ -43,6 +45,7 @@ export async function classifyWorkspace({
   selfBotId,
 }: {
   api: Pick<SlackApi, "history" | "replies" | "listChannels">;
+  askLedgers: SlackAskLedgers;
   botUserId: string;
   channels: readonly string[];
   home: string;
@@ -51,14 +54,21 @@ export async function classifyWorkspace({
   threadCheckpoints: RecoveryThreadCheckpoints;
   window: RecoveryWindow;
   selfBotId: string | undefined;
-}): Promise<{
-  readonly classification: ClassificationContext;
-  readonly report: RecoveryReport;
-  readonly scan: WorkspaceScan;
-}> {
-  const ignored = currentlyIgnoredAsks({ home });
-  const ignoredConversations = currentlyIgnoredConversations({ home });
-  const events = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events;
+}): Promise<
+  Result<
+    {
+      readonly classification: ClassificationContext;
+      readonly report: RecoveryReport;
+      readonly scan: WorkspaceScan;
+    },
+    AskLedgerError
+  >
+> {
+  const context = await readAskContext({ askLedgers, home });
+  if (context.isErr()) {
+    return err(context.error);
+  }
+  const { events, ignoredAsks: ignored, ignoredConversations } = context.value;
   const lifecycles = foldAskLifecycle({ events });
   const terminalByAsk = terminalAskEventsByKey({ events });
   const classification: ClassificationContext = {
@@ -75,5 +85,5 @@ export async function classifyWorkspace({
   // Spread rather than restated: `ClassificationContext` IS the bag `recoveryReport` classifies with, and a
   // ninth field listed in one place and forgotten in the other is how a whole exclusion goes silent.
   const report = recoveryReport({ ...classification, candidates: scan.candidates });
-  return { classification, report, scan };
+  return ok({ classification, report, scan });
 }

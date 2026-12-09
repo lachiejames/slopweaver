@@ -13,7 +13,7 @@ import {
   type RecoveryWindow,
 } from "../../../live/listen/recoverSchedule.js";
 import { type RecoveryThreadCheckpoints, seedThreadCheckpointKeys } from "../../../live/listen/recoverThreads.js";
-import { readPlacementJournal } from "../../../live/slack/placementJournal.js";
+import type { PlacementJournalPort } from "../../../live/slack/placementJournal.js";
 
 /** Recovery's own thread-checkpoint inventory carried by a durable state, whichever version it is. */
 function checkpointsFromState({ state }: { state: RecoverySweepState | undefined }): RecoveryThreadCheckpoints {
@@ -92,14 +92,23 @@ export function nextSweepState({
  * @param window this sweep's own window, whose upper bound the look-back is measured from
  * @returns the registrations, possibly empty
  */
-function ownThreadSeeds({ home, window }: { home: string; window: RecoveryWindow }): RecoveryThreadCheckpoints {
-  const journal = readPlacementJournal({ home });
-  if (journal.readFailure !== undefined) {
+async function ownThreadSeeds({
+  home,
+  placements,
+  window,
+}: {
+  home: string;
+  placements: PlacementJournalPort;
+  window: RecoveryWindow;
+}): Promise<RecoveryThreadCheckpoints> {
+  const read = await placements.read({ home });
+  if (read.isErr()) {
     logger.warn({
-      msg: `listen recover: placement journal unreadable, the bot's own threads are not re-read: ${journal.readFailure}`,
+      msg: `listen recover: placement journal unreadable, the bot's own threads are not re-read: ${read.error.message}`,
     });
     return {};
   }
+  const journal = read.value;
   if (journal.unreadable.length > 0) {
     logger.warn({
       msg:
@@ -123,18 +132,20 @@ function ownThreadSeeds({ home, window }: { home: string; window: RecoveryWindow
  * @param window this sweep's own window
  * @returns the checkpoint inventory to scan with
  */
-export function startingCheckpoints({
+export async function startingCheckpoints({
   home,
   migrating,
+  placements,
   previous,
   window,
 }: {
   home: string;
   migrating: boolean;
+  placements: PlacementJournalPort;
   previous: RecoverySweepState | undefined;
   window: RecoveryWindow;
-}): RecoveryThreadCheckpoints {
-  const own = ownThreadSeeds({ home, window });
+}): Promise<RecoveryThreadCheckpoints> {
+  const own = await ownThreadSeeds({ home, placements, window });
   if (!migrating) {
     return { ...own, ...checkpointsFromState({ state: previous }) };
   }

@@ -20,8 +20,8 @@
  * decides what a row IS and whether anyone is on it, with the verb left holding only its own surface.
  */
 
+import { err, ok, type Result } from "#lib/result.js";
 import { shellCommandLine } from "#lib/shellCommandLine.js";
-
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { settledAskOf } from "../../../handover/askRow.js";
 import { isClosedBoardSection } from "../../../handover/boardRefusal.js";
@@ -36,11 +36,11 @@ import { standingOf } from "../../../handover/rowStanding.js";
 import { isSafeSlug } from "../../../handover/runStore.js";
 import type { SupervisorSupersession } from "../../../handover/supervisorSupersession.js";
 import { trunkMovedLines } from "../../../handover/trunkMoved.js";
+import { readAskContext } from "../../../live/ask/askContext.js";
 import { activeAsks } from "../../../live/ask/burst.js";
-import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
-import { currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
-import { askLifecycleKey, foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
+import { askLifecycleKey, foldAskLifecycle } from "../../../live/ask/lifecycle.js";
+import type { SlackAskLedgers } from "../../../live/ask/ports.js";
 import { foldSessions, parseSessionLog, type SessionItem } from "../../../sessions/session.js";
 import { readSessionLogText } from "../../../sessions/sessionStore.js";
 import { type DisconnectedRead, readDisconnected } from "./disconnectedRead.js";
@@ -282,38 +282,48 @@ export function heldLines({
 /**
  * The Slack tags still waiting, projected from the ask-lifecycle stream.
  *
- * A read failure yields no rows rather than throwing: a machine with no listener has never written the file,
- * and a board that refuses to rank because nobody has ever tagged the bot would be useless on a fresh
- * install. The corresponding risk — a real read error reading as "no tags" — is why the ONLY thing consulted
- * here is the same stream every other tag surface reads, rather than a second store this verb maintains.
+ * A home that has never captured a tag yields no rows: a board that refuses to rank because nobody has ever tagged
+ * the bot would be useless on a fresh install. A ledger the store cannot give is NOT that case — it is the refusal,
+ * so a real read error never reads as "no tags". The ONLY thing consulted here is the same stream every other tag
+ * surface reads, rather than a second store this verb maintains.
  *
- * @param home the state home holding the ask-lifecycle stream and both ignore lists
+ * @param askLedgers the Slack ask ledgers: the lifecycle stream and both ignore lists
+ * @param home the state home the ledgers are selected by
  * @param nowIso the instant a tag's age is measured against
- * @returns one row per tag still waiting
+ * @returns one row per tag still waiting, or the ledger's refusal
  */
-function tagRows({ home, nowIso }: { home: string; nowIso: string }): readonly BoardRow[] {
-  const parsed = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
-  const folded = foldAskLifecycle({ events: parsed.events });
-  const active = activeAsks({
-    events: parsed.events,
-    ignored: currentlyIgnoredAsks({ home }),
-    ignoredConversations: currentlyIgnoredConversations({ home }),
-    nowIso,
-  });
-  return active.map((ask) => {
-    const key = askLifecycleKey({ askIdentity: ask });
-    return rowOfTag({
-      nowIso,
-      tag: { capturedIso: folded.get(key)?.capturedIso, id: key, state: ask.state, userId: ask.userId },
-    });
-  });
+export async function readTagRows({
+  askLedgers,
+  home,
+  nowIso,
+}: {
+  askLedgers: SlackAskLedgers;
+  home: string;
+  nowIso: string;
+}): Promise<Result<readonly BoardRow[], AskLedgerError>> {
+  const context = await readAskContext({ askLedgers, home });
+  if (context.isErr()) {
+    return err(context.error);
+  }
+  const { events, ignoredAsks, ignoredConversations } = context.value;
+  const folded = foldAskLifecycle({ events });
+  const active = activeAsks({ events, ignored: ignoredAsks, ignoredConversations, nowIso });
+  return ok(
+    active.map((ask) => {
+      const key = askLifecycleKey({ askIdentity: ask });
+      return rowOfTag({
+        nowIso,
+        tag: { capturedIso: folded.get(key)?.capturedIso, id: key, state: ask.state, userId: ask.userId },
+      });
+    }),
+  );
 }
 
 /**
  * Every live board row, ranked — tags and asks projected in beside the docs.
  *
  * @param models the composed board
- * @param home the state home the projected tag rows are read from
+ * @param tags the Slack tags still waiting, as board rows
  * @param nowIso the instant every row's age is measured against
  * @param supersession which supervisor chairs a later one already retired
  * @param trunkMoved the doc PATHS of ready findings the trunk has moved under since they were asked — a path, since
@@ -330,25 +340,26 @@ export function rankedRows({
   deferred,
   disconnected,
   models,
-  home,
   nowIso,
   priorities,
   supersession,
+  tags,
   trunkMoved,
 }: {
   deferred: ReadonlyMap<string, string>;
   disconnected: ReadonlySet<string>;
   models: readonly BoardModel[];
-  home: string;
   nowIso: string;
   priorities: readonly string[];
   supersession: SupervisorSupersession;
+  /** The Slack tags still waiting, read from the ask ledgers by {@link readTagRows}. */
+  tags: readonly BoardRow[];
   trunkMoved: ReadonlySet<string>;
 }): readonly BoardRow[] {
   return rankRows({
     deferred,
     facts: boardQueueFacts({ deferred: new Set(deferred.keys()), models, priorities }),
-    rows: [...tagRows({ home, nowIso }), ...liveDocRows({ disconnected, models, nowIso, supersession, trunkMoved })],
+    rows: [...tags, ...liveDocRows({ disconnected, models, nowIso, supersession, trunkMoved })],
   });
 }
 

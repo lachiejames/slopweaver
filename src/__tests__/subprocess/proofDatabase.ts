@@ -36,6 +36,24 @@ export function proofAdminUrl(): string | undefined {
   return url;
 }
 
+/**
+ * The admin connection for a file whose cases only ever ran over a store's predecessor and now need one — a case that
+ * proved something before cannot become one that skips, so it FAILS locally without the service instead (the
+ * `test-enshittification` gate counts a conditional skip as a suite switched off). Call it from a `beforeAll`, never
+ * at collection, so the file's other cases still run.
+ *
+ * @returns the admin URL
+ */
+export function requiredProofAdminUrl(): string {
+  const url = proofAdminUrl();
+  if (url === undefined) {
+    throw new Error(
+      `${PROOF_ADMIN_URL_ENV} is unset: these cases read and write a real store, so they need a Postgres admin connection (this file's header has the local command)`,
+    );
+  }
+  return url;
+}
+
 /** One migrated throwaway database: the URL a spawned verb is handed, and how to drop it. */
 export interface ProofDatabase {
   /** The connection a spawned verb receives as `SLOPWEAVER_STORE_URL`. */

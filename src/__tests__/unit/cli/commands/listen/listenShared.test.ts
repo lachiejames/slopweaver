@@ -107,17 +107,12 @@ describe("parseListenReconcileArgs", () => {
 });
 
 describe("resolveTargets", () => {
-  it("uses a non-empty --home and --queue exactly as given", () => {
-    expect(resolveTargets({ homeFlag: "/fixture/home", queueFlag: "/fixture/q.jsonl" })).toEqual({
-      home: "/fixture/home",
-      queuePath: "/fixture/q.jsonl",
-    });
+  it("uses a non-empty --home exactly as given", () => {
+    expect(resolveTargets({ homeFlag: "/fixture/home" })).toEqual({ home: "/fixture/home" });
   });
 
-  it("puts the queue under the given home's listener directory when --queue is empty", () => {
-    expect(resolveTargets({ homeFlag: "/fixture/home", queueFlag: "" })).toEqual({
-      home: "/fixture/home",
-      queuePath: "/fixture/home/live/listener/queue.jsonl",
-    });
+  it("falls back to the ambient home when --home is empty or absent", () => {
+    const ambient = resolveTargets({ homeFlag: undefined }).home;
+    expect(resolveTargets({ homeFlag: "" })).toEqual({ home: ambient });
   });
 });

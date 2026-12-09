@@ -1,7 +1,7 @@
 /**
  * The MERGE HOLD — one pull request that owns the merge queue, and every decision about it, as pure
- * functions. The file it lives in is written by `./mergeHoldStore.ts`; nothing here touches the filesystem,
- * the network or the clock.
+ * functions. The store row it lives in is read and written by `./mergeHoldStore.ts`; nothing here touches the
+ * store, the filesystem, the network or the clock.
  *
  * ## Why a record rather than nine messages
  *
@@ -25,7 +25,7 @@
  * twenty-seven minutes and another pull request landed underneath it, queued by a `verb:github.enqueue`
  * door record that the hold never saw.
  * The hold refused the verb nobody in that lane was using. Reproduce both halves:
- * `grep github-hold "$SLOPWEAVER_HOME/live/events/stream.jsonl"` and
+ * `slopweaver events tail --since 0 --source github-hold` and
  * `grep verb:github.enqueue "$SLOPWEAVER_HOME/ledgers/door.jsonl"`.
  *
  * `--dequeue` is deliberately NOT gated, on `enqueue`'s own reasoning: leaving a queue only ever narrows
@@ -86,16 +86,21 @@ export interface MergeHold {
 /** Milliseconds in a minute, named so the two age computations below cannot disagree. */
 const MS_PER_MINUTE = 60_000;
 
+/** The whole hold document, as the store row holds it: a layout marker and every standing hold. */
+export interface MergeHoldDocument {
+  readonly version: number;
+  readonly holds: readonly MergeHold[];
+}
+
 /**
  * Decode the hold document, dropping anything that is not a whole, usable hold.
  *
- * Tolerant rather than strict, and for the same reason the supervisor stream's parser is: this file is read
- * on the refusal path of a verb whose job is to protect a merge, and a hand-edited or half-written document
- * that made every merge in the repository throw would be far worse than one that reports no hold. A dropped
- * entry is a hold that does not refuse — which is exactly the pre-existing behaviour.
+ * Tolerant: it answers what it COULD decode and never says what it dropped. So no landing decision reads through it
+ * — `decodeMergeHoldDocument` (`./mergeHoldDecode.ts`) is the strict reading the store and its one-time import use, and a document
+ * carrying an entry no hold verb can decode is refused there rather than read as fewer holds.
  *
- * @param raw the parsed JSON document, or `undefined` when the file is absent
- * @returns every decodable hold, in file order
+ * @param raw the parsed JSON document, or `undefined` when there is none
+ * @returns every decodable hold, in document order
  */
 export function parseMergeHolds({ raw }: { raw: unknown }): readonly MergeHold[] {
   if (!isRecord(raw)) {
@@ -156,11 +161,41 @@ function parseOneHold({ raw }: { raw: unknown }): MergeHold | undefined {
  * @param holds every hold that should stand after this write
  * @returns the JSON-serialisable document
  */
-export function mergeHoldDocument({ holds }: { holds: readonly MergeHold[] }): {
-  readonly version: number;
-  readonly holds: readonly MergeHold[];
-} {
+export function mergeHoldDocument({ holds }: { holds: readonly MergeHold[] }): MergeHoldDocument {
   return { holds, version: MERGE_HOLD_DOCUMENT_VERSION };
+}
+
+/** One stale hold's warning, owed once its marking is written. */
+export interface OwedStaleWarning {
+  /** The hold as it stood BEFORE it was marked, which the journal row is written about. */
+  readonly hold: MergeHold;
+  readonly event: GithubHoldStreamEvent;
+}
+
+/**
+ * Mark every hold that has crossed its threshold without warning, and say which warnings that marking owes.
+ *
+ * The pure half of a stale observation: the caller writes `holds` back in ONE compare-and-set and publishes the
+ * owed warnings only once that write landed, so a reader that lost the race to another reader publishes nothing.
+ *
+ * @param holds the holds as read
+ * @param nowIso the current time
+ * @returns the holds to write back, and the warnings the write owes, in hold order
+ */
+export function markStaleHolds({ holds, nowIso }: { holds: readonly MergeHold[]; nowIso: string }): {
+  readonly holds: readonly MergeHold[];
+  readonly owed: readonly OwedStaleWarning[];
+} {
+  const owed: OwedStaleWarning[] = [];
+  const marked = holds.map((hold) => {
+    const event = staleHoldEvent({ hold, nowIso });
+    if (event === undefined) {
+      return hold;
+    }
+    owed.push({ event, hold });
+    return withStaleWarned({ hold, nowIso });
+  });
+  return { holds: marked, owed };
 }
 
 /**

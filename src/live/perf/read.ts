@@ -28,7 +28,6 @@ import { join } from "node:path";
 
 import { type CmuxEvent, parseEventFrame } from "../../cmux/events.js";
 import { readJsonlLines } from "../../corpus/corpusStore.js";
-import { slopweaverHome } from "../../homeDir.js";
 import {
   type HookCall,
   type HookOverrunReading,
@@ -42,6 +41,7 @@ import { DEFAULT_TOP_N } from "../machine/capacity.js";
 import { readMachineCapacity } from "../machine/capacityWait.js";
 import { readStrayDevServers } from "../machine/devServerRead.js";
 import type { StrayDevServer } from "../machine/devServers.js";
+import type { DiskLimitSettingRead } from "../machine/diskLimits.js";
 import { type MachineCapacityDeps, productionMachineCapacityDeps } from "../machine/read.js";
 import { type HookStreamReading, hookStreamReading } from "./hookStream.js";
 import { type LoadReading, type PerfReport, perfReport } from "./report.js";
@@ -222,12 +222,18 @@ function readHookCalls({
  * @param topN how many processes `top` is asked to rank
  * @param home the Slopweaver state home whose volume the machine half measures — NOT the OS home the cmux
  *   event log sits under, which is `homedir()` because cmux owns that path and does not make it configurable
+ * @param setting the owner's disk-limit setting, read from the store before this synchronous reading
  * @returns the production {@link PerfDeps}
  */
 export function productionPerfDeps({
   topN = DEFAULT_TOP_N,
-  home = slopweaverHome(),
-}: { topN?: number; home?: string } = {}): PerfDeps {
+  home,
+  setting,
+}: {
+  topN?: number;
+  home: string;
+  setting: DiskLimitSettingRead;
+}): PerfDeps {
   return {
     devServers: () => readStrayDevServers(),
     frames: ({ windowMs, nowMs }) => {
@@ -244,7 +250,7 @@ export function productionPerfDeps({
       return frames;
     },
     hookCalls: ({ windowMs, nowMs, sessionIds }) => readHookCalls({ sessionIds, sinceMs: nowMs - windowMs }),
-    machine: productionMachineCapacityDeps({ home, topN }),
+    machine: productionMachineCapacityDeps({ home, setting, topN }),
     nowMs: () => Date.now(),
   };
 }

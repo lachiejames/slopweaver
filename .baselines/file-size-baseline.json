@@ -475,10 +475,6 @@
       "path": "src/events/event.ts"
     },
     {
-      "codeLines": 392,
-      "path": "src/live/listen/errors.ts"
-    },
-    {
       "codeLines": 480,
       "path": "src/live/machine/fleetLoad.ts"
     },

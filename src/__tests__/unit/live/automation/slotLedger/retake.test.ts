@@ -10,16 +10,20 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { unwrap } from "#lib/result.js";
 
+import type { RecipeSlotAttemptPort } from "../../../../../live/automation/slotAttemptPort.js";
 import { beginSlotAttempt, readSlotAttempt, retakeAbandonedSlot } from "../../../../../live/automation/slotLedger.js";
+import { memoryRecipeSlotAttemptPort } from "../../../../recipeStore/slotAttemptFake.js";
 import { LEASE, RECIPE, SLOT, takeSlot } from "./harness.js";
 
 let home: string;
+let slotAttempts: RecipeSlotAttemptPort;
 
 const take = ({ holderToken, nowIso }: { holderToken: string; nowIso: string }) =>
-  takeSlot({ holderToken, home, nowIso });
+  takeSlot({ holderToken, home, nowIso, slotAttempts });
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "slot-ledger-"));
+  slotAttempts = memoryRecipeSlotAttemptPort();
 });
 
 afterEach(() => {
@@ -27,10 +31,11 @@ afterEach(() => {
 });
 
 describe("retakeAbandonedSlot", () => {
-  it("takes an abandoned firing as the next attempt, so it cannot be retaken without limit", () => {
-    unwrap(take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
+  it("takes an abandoned firing as the next attempt, so it cannot be retaken without limit", async () => {
+    unwrap(await take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
     const retaken = unwrap(
-      retakeAbandonedSlot({
+      await retakeAbandonedSlot({
+        slotAttempts,
         holder: "recipe run-due",
         holderPid: null,
         holderToken: "tok-2",
@@ -46,10 +51,11 @@ describe("retakeAbandonedSlot", () => {
     expect(retaken.kind === "taken" ? retaken.attempt.attempt : 0).toBe(2);
   });
 
-  it("refuses a firing that is not abandoned at all", () => {
-    unwrap(take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
+  it("refuses a firing that is not abandoned at all", async () => {
+    unwrap(await take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
     const retaken = unwrap(
-      retakeAbandonedSlot({
+      await retakeAbandonedSlot({
+        slotAttempts,
         holder: "recipe run-due",
         holderPid: null,
         holderToken: "tok-2",
@@ -67,9 +73,10 @@ describe("retakeAbandonedSlot", () => {
 
 describe("a holder process that is gone", () => {
   /** Take the firing as an in-process run-due whose pid is 4242. */
-  const takeAsPid = (): void => {
+  const takeAsPid = async (): Promise<void> => {
     unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
+        slotAttempts,
         holder: "recipe run-due",
         holderPid: 4242,
         holderToken: "tok-1",
@@ -84,9 +91,10 @@ describe("a holder process that is gone", () => {
   };
 
   /** A second dispatcher's retake inside the lease, probing through `processAlive`. */
-  const retakeInsideLease = ({ alive, probed }: { alive: boolean; probed: number[] }) =>
+  const retakeInsideLease = async ({ alive, probed }: { alive: boolean; probed: number[] }) =>
     unwrap(
-      retakeAbandonedSlot({
+      await retakeAbandonedSlot({
+        slotAttempts,
         holder: "recipe run-due",
         holderPid: 5151,
         holderToken: "tok-2",
@@ -102,16 +110,19 @@ describe("a holder process that is gone", () => {
       }),
     );
 
-  it("persists the pid it was taken under", () => {
-    takeAsPid();
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.holderPid).toBe(4242);
+  it("persists the pid it was taken under", async () => {
+    await takeAsPid();
+    expect(unwrap(await readSlotAttempt({ slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.holderPid).toBe(
+      4242,
+    );
   });
 
-  it("refuses a second take as ABANDONED inside the lease, naming the gone pid, when the probe says dead", () => {
-    takeAsPid();
+  it("refuses a second take as ABANDONED inside the lease, naming the gone pid, when the probe says dead", async () => {
+    await takeAsPid();
     const probed: number[] = [];
     const second = unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
+        slotAttempts,
         holder: "recipe run-due",
         holderPid: 5151,
         holderToken: "tok-2",
@@ -140,21 +151,21 @@ describe("a holder process that is gone", () => {
     });
   });
 
-  it("retakes it as the next attempt under the new pid when the retake's OWN probe says dead", () => {
-    takeAsPid();
+  it("retakes it as the next attempt under the new pid when the retake's OWN probe says dead", async () => {
+    await takeAsPid();
     const probed: number[] = [];
-    const retaken = retakeInsideLease({ alive: false, probed });
+    const retaken = await retakeInsideLease({ alive: false, probed });
     expect(probed).toEqual([4242]);
     expect(retaken.kind).toBe("taken");
-    const stored = unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!;
+    const stored = unwrap(await readSlotAttempt({ slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!;
     expect(stored.attempt).toBe(2);
     expect(stored.holderPid).toBe(5151);
   });
 
-  it("refuses the retake as HELD when its own probe now reads the holder alive — no reading is carried over", () => {
-    takeAsPid();
+  it("refuses the retake as HELD when its own probe now reads the holder alive — no reading is carried over", async () => {
+    await takeAsPid();
     const probed: number[] = [];
-    const retaken = retakeInsideLease({ alive: true, probed });
+    const retaken = await retakeInsideLease({ alive: true, probed });
     expect(probed).toEqual([4242]);
     expect(retaken).toEqual({
       kind: "refused",
@@ -162,10 +173,10 @@ describe("a holder process that is gone", () => {
     });
   });
 
-  it("never probes a PID-less holder, which stays held for its lease", () => {
-    unwrap(take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
+  it("never probes a PID-less holder, which stays held for its lease", async () => {
+    unwrap(await take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
     const probed: number[] = [];
-    const retaken = retakeInsideLease({ alive: false, probed });
+    const retaken = await retakeInsideLease({ alive: false, probed });
     expect(probed).toEqual([]);
     expect(retaken.kind).toBe("refused");
   });

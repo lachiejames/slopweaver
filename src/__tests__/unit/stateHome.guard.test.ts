@@ -161,7 +161,15 @@ function isAllowed({ allow, path }: { allow: readonly string[]; path: string }):
  */
 const RULES: readonly Rule[] = [
   {
-    allow: [CONTRACT_ENTRY, CONTRACT_TREE, "site/lib/consoleHome.ts"],
+    // The two adapter probes are owners on purpose: each MODELS a domain's retired files under a throwaway home
+    // (`<home>/probe/`, `<home>/old/`), a layout no real module has and so none the contract should name.
+    allow: [
+      CONTRACT_ENTRY,
+      CONTRACT_TREE,
+      "site/lib/consoleHome.ts",
+      "src/__tests__/keyedRegisterProbe.ts",
+      "src/__tests__/ledgerProbe.ts",
+    ],
     label:
       "join(home, …) — build home paths only in stateHome.ts and src/stateHome/ (the console's in site/lib/consoleHome.ts)",
     re: /(?<![.\w])join\(\s*home\b/u,

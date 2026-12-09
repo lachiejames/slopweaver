@@ -32,7 +32,7 @@
  * `--once` is for a human-driven single turn. `--follow` is for the standing drain loop
  * (`skills/loop/SKILL.md`): the connection stays open, reconnecting on its own schedule, and EVERY admitted
  * mention is emitted in order — the listener never waits for the calling session to act on one before
- * reading the next. `--queue <path>` durably fsyncs each one to JSONL underneath that stream as a
+ * reading the next. `--queue` durably records each one in the store's capture ledger underneath that stream as a
  * crash-recovery copy, never a second trigger path. What actually decides an ask's tier now lives entirely
  * downstream, in `turn brief`/`turn dispatch` — this verb's own job stops at capturing and handing off.
  *
@@ -77,9 +77,12 @@ import { listenPreflight } from "../../../live/listen/preflight.js";
 import { responderHatchOpenNow } from "../../../live/listen/responderHatch.js";
 import { type ListenScope, parseListenScope } from "../../../live/listen/scope.js";
 import type { ListenLog } from "../../../live/listen/socket.js";
+import { listenerPorts } from "../../../live/listen/supervise/ports.js";
 import { parseThreadReplyChannels } from "../../../live/listen/threadReply.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import type { WitnessIdentityError, WitnessStateError } from "../../../live/listen/witnessErrors.js";
+import { witnessStatePort } from "../../../live/listen/witnessStateStore.js";
+import { witnessJournalPort } from "../../../live/witness/journalStore.js";
 import { readProfile } from "../../../profileStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -272,7 +275,7 @@ function acceptListenArgs({ rest }: { rest: readonly string[] }): Result<{
  * one-shot listener never reads its config or state: a broken witness snapshot must not stop a turn that would
  * never witness anything. `--check` still reads it, to report it.
  */
-function witnessAndPreflight({
+async function witnessAndPreflight({
   checks,
   home,
   read,
@@ -280,17 +283,19 @@ function witnessAndPreflight({
   checks: Omit<Parameters<typeof listenPreflight>[0], "witness">;
   home: string;
   read: boolean;
-}): {
+}): Promise<{
   readonly report: ReturnType<typeof listenPreflight>;
   readonly witness: Result<WitnessSetup | undefined, WitnessIdentityError | WitnessStateError>;
-} {
+}> {
   const witness: Result<WitnessSetup | undefined, WitnessIdentityError | WitnessStateError> = read
-    ? loadWitnessSetup({
+    ? await loadWitnessSetup({
         home,
         profile: checks.profile.isOk() ? checks.profile.value : null,
         warn: ({ line }) => {
           logger.error({ msg: line });
         },
+        witnessJournal: witnessJournalPort(),
+        witnessState: witnessStatePort(),
       })
     : ok(undefined);
   const bots = witness.map((setup) => (setup === undefined ? [] : setup.bots));
@@ -310,6 +315,31 @@ function refuseStart({
   reportCredentials({ json, report });
   logger.error({ msg: `listen: will not start — ${problem}` });
   return EXIT_ERROR;
+}
+
+/**
+ * The witness setup a listener starts with, or the broken configuration that stops it — never a prerequisite
+ * absent, which the caller's token branch reports instead.
+ *
+ * A corrupt profile is configuration someone has to fix, and the listener stops rather than capture on defaults
+ * nobody chose. Configured witnessing that cannot name exactly one bot, or whose snapshot is corrupt, is broken
+ * configuration too — the listener stops rather than witness the wrong thread or forget every witnessed one.
+ *
+ * @param profile the profile read, checked first
+ * @param witness the witness setup read
+ * @returns the witness setup, or the broken configuration's own message
+ */
+function startConfiguration({
+  profile,
+  witness,
+}: {
+  profile: ReturnType<typeof readProfile>;
+  witness: Result<WitnessSetup | undefined, WitnessIdentityError | WitnessStateError>;
+}): Result<WitnessSetup | undefined, string> {
+  if (profile.isErr()) {
+    return err(profile.error.message);
+  }
+  return witness.mapErr((error) => error.message);
 }
 
 /**
@@ -335,7 +365,7 @@ export async function runListen(argv: readonly string[]): Promise<number> {
   const responderWhitelist = loadResponderWhitelist({ home });
   const responderHatchOpen = (): boolean => responderHatchOpenNow({ home });
   const profile = readProfile({ home });
-  const { report, witness } = witnessAndPreflight({
+  const { report, witness } = await witnessAndPreflight({
     checks: { appToken, botToken, profile, responderAllowOpen: responderHatchOpen(), responderWhitelist },
     home,
     read: options.follow || options.check,
@@ -344,15 +374,10 @@ export async function runListen(argv: readonly string[]): Promise<number> {
     reportCredentials({ json: options.json, report });
     return report.ok ? EXIT_OK : EXIT_EXPECTED_EMPTY;
   }
-  // Before the token branch, so a corrupt profile is never reported as a prerequisite absent: it is broken
-  // configuration someone has to fix, and the listener stops rather than capture on defaults nobody chose.
-  if (profile.isErr()) {
-    return refuseStart({ json: options.json, problem: profile.error.message, report });
-  }
-  // Configured witnessing that cannot name exactly one bot, or whose snapshot is corrupt, is broken
-  // configuration too — the listener stops rather than witness the wrong thread or forget every witnessed one.
-  if (witness.isErr()) {
-    return refuseStart({ json: options.json, problem: witness.error.message, report });
+  // Before the token branch, so broken configuration is never reported as a prerequisite absent.
+  const configured = startConfiguration({ profile, witness });
+  if (configured.isErr()) {
+    return refuseStart({ json: options.json, problem: configured.error, report });
   }
   if (!report.ok || appToken === undefined || botToken === undefined) {
     reportCredentials({ json: options.json, report });
@@ -370,12 +395,13 @@ export async function runListen(argv: readonly string[]): Promise<number> {
     home,
     json: options.json,
     once: options.once,
-    queuePath: options.queuePath,
+    ports: listenerPorts(),
+    queue: options.queue,
     responderHatchOpen,
     responderWhitelist,
     scope,
     threadReplyChannels,
-    witness: witness.value,
+    witness: configured.value,
   });
 }
 

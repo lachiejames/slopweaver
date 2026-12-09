@@ -119,15 +119,15 @@ describe("runPerfSummary", () => {
   /** An argv the router would hand the default verb: `[node, cli, perf, …rest]`. */
   const argv = ({ rest }: { rest: readonly string[] }): readonly string[] => ["node", "slopweaver", "perf", ...rest];
 
-  it("prints usage on --help without reading the machine or the cmux log", () => {
-    expect(runPerfSummary(argv({ rest: ["--help"] }))).toBe(EXIT_OK);
+  it("prints usage on --help without reading the machine or the cmux log", async () => {
+    await expect(runPerfSummary(argv({ rest: ["--help"] }))).resolves.toBe(EXIT_OK);
   });
 
-  it("refuses a stray positional before taking any reading, where one is a typo for a drill-down", () => {
-    expect(runPerfSummary(argv({ rest: ["seeat"] }))).toBe(EXIT_USAGE);
+  it("refuses a stray positional before taking any reading, where one is a typo for a drill-down", async () => {
+    await expect(runPerfSummary(argv({ rest: ["seeat"] }))).resolves.toBe(EXIT_USAGE);
   });
 
-  it("rejects an unknown flag before it reads the machine or the cmux log", () => {
-    expect(runPerfSummary(argv({ rest: ["--stalls-only"] }))).toBe(EXIT_USAGE);
+  it("rejects an unknown flag before it reads the machine or the cmux log", async () => {
+    await expect(runPerfSummary(argv({ rest: ["--stalls-only"] }))).resolves.toBe(EXIT_USAGE);
   });
 });

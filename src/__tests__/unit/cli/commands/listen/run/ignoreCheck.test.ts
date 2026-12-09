@@ -1,21 +1,10 @@
 /** `withIgnoreCheck` drops a permanently-ignored ask before the wrapped handler runs, and only that exact ask. */
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { withIgnoreCheck } from "../../../../../../cli/commands/listen/run.js";
 import { appendIgnoredAsk } from "../../../../../../live/ask/ignoreStore.js";
 import type { Mention } from "../../../../../../live/listen/mention.js";
-
-// Every fixture directory this file has minted, so `afterEach` can remove them.
-const fixtureDirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of fixtureDirs.splice(0)) {
-    rmSync(dir, { force: true, recursive: true });
-  }
-});
+import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 
 describe("withIgnoreCheck", () => {
   const MENTION: Mention = {
@@ -26,16 +15,11 @@ describe("withIgnoreCheck", () => {
     threadTs: "1785114000.000100",
     userId: "U_ASKER",
   };
-
-  function tempHome(): string {
-    const dir = mkdtempSync(join(tmpdir(), "slopweaver-listen-ignore-"));
-    fixtureDirs.push(dir);
-    return dir;
-  }
+  const HOME = "/synthetic/home";
 
   it("drops a permanently-ignored ask before the wrapped handler ever runs", async () => {
-    const home = tempHome();
-    appendIgnoredAsk({
+    const { ledgers } = inMemoryAskLedgers();
+    await appendIgnoredAsk({
       entry: {
         channel: MENTION.channel,
         ignoredAtIso: "2026-08-12T00:00:00.000Z",
@@ -43,12 +27,13 @@ describe("withIgnoreCheck", () => {
         reason: "the owner asked not to be bothered about this one again",
         schemaVersion: 1,
       },
-      home,
+      home: HOME,
+      ignoredAsks: ledgers.ignoredAsks,
     });
     const lines: string[] = [];
     let handled = 0;
     await withIgnoreCheck({
-      deps: { home, log: ({ line }) => lines.push(line) },
+      deps: { askLedgers: ledgers, home: HOME, log: ({ line }) => lines.push(line) },
       handler: async () => {
         handled++;
       },
@@ -58,10 +43,10 @@ describe("withIgnoreCheck", () => {
   });
 
   it("calls the wrapped handler for an ask the registry never named", async () => {
-    const home = tempHome();
+    const { ledgers } = inMemoryAskLedgers();
     let handled = 0;
     await withIgnoreCheck({
-      deps: { home, log: () => {} },
+      deps: { askLedgers: ledgers, home: HOME, log: () => {} },
       handler: async () => {
         handled++;
       },
@@ -70,8 +55,8 @@ describe("withIgnoreCheck", () => {
   });
 
   it("never confuses one ask for another sharing the same thread but a different messageTs", async () => {
-    const home = tempHome();
-    appendIgnoredAsk({
+    const { ledgers } = inMemoryAskLedgers();
+    await appendIgnoredAsk({
       entry: {
         channel: MENTION.channel,
         ignoredAtIso: "2026-08-12T00:00:00.000Z",
@@ -79,15 +64,31 @@ describe("withIgnoreCheck", () => {
         reason: "a different ask entirely",
         schemaVersion: 1,
       },
-      home,
+      home: HOME,
+      ignoredAsks: ledgers.ignoredAsks,
     });
     let handled = 0;
     await withIgnoreCheck({
-      deps: { home, log: () => {} },
+      deps: { askLedgers: ledgers, home: HOME, log: () => {} },
       handler: async () => {
         handled++;
       },
     })(MENTION);
     expect(handled).toBe(1);
+  });
+
+  it("drops the tag and says so when the registry cannot be read, rather than reading it as empty", async () => {
+    const fake = inMemoryAskLedgers();
+    fake.ignoredAsks.failNext({ code: "storeUnavailable" });
+    const lines: string[] = [];
+    let handled = 0;
+    await withIgnoreCheck({
+      deps: { askLedgers: fake.ledgers, home: HOME, log: ({ line }) => lines.push(line) },
+      handler: async () => {
+        handled++;
+      },
+    })(MENTION);
+    expect(handled).toBe(0);
+    expect(lines[0]).toContain("the ignore registry could not be read");
   });
 });

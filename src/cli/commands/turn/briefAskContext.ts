@@ -5,35 +5,42 @@
  * log under the home, kept here so the verb's own module stays under the file-size ratchet.
  */
 import { logger } from "#lib/logger.js";
+import type { Result } from "#lib/result.js";
+import { readAskContext } from "../../../live/ask/askContext.js";
 import { type ActiveAsk, activeAsks } from "../../../live/ask/burst.js";
-import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
-import { currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
-import { parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
+import type { SlackAskLedgers } from "../../../live/ask/ports.js";
 import { unpromptedHelpFor } from "../../../live/witness/help.js";
-import { readWitnessJournal } from "../../../live/witness/journalStore.js";
+import type { WitnessJournalPort } from "../../../live/witness/journalStore.js";
 import { threadStandDown } from "../../../live/witness/standDown.js";
 import type { BriefTarget } from "./briefTarget.js";
 
 /**
- * The SAME asker's other in-flight asks, read fresh off the lifecycle log — what the brief carries so a
- * follow-up can be JUDGED rather than parked behind the ask it follows. It excludes this ask's own entry, and
- * both ignore registries plus the sweep's own staleness bound apply, so a dead holder is never named to the
- * judge.
+ * The SAME asker's other in-flight asks, read fresh off the ask ledger — what the brief carries so a follow-up can
+ * be JUDGED rather than parked behind the ask it follows. It excludes this ask's own entry, and both ignore
+ * registries plus the sweep's own staleness bound apply, so a dead holder is never named to the judge. A ledger that
+ * cannot be read refuses: a brief that silently named no other asks would let a follow-up be judged blind.
  *
+ * @param askLedgers the lifecycle and both ignore registries the active asks are folded from
  * @param home the resolved state home
  * @param target the brief's target
- * @returns the asker's other live asks, oldest first as the lifecycle folds them
+ * @returns the asker's other live asks, oldest first as the lifecycle folds them, or the first ledger's refusal
  */
-export function otherActiveAsksFor({ home, target }: { home: string; target: BriefTarget }): readonly ActiveAsk[] {
-  const events = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events;
-  const active = activeAsks({
-    events,
-    ignored: currentlyIgnoredAsks({ home }),
-    ignoredConversations: currentlyIgnoredConversations({ home }),
-    nowIso: new Date().toISOString(),
-  });
-  return active.filter((ask) => ask.userId === target.userId && ask.messageTs !== target.messageTs);
+export async function otherActiveAsksFor({
+  askLedgers,
+  home,
+  target,
+}: {
+  askLedgers: SlackAskLedgers;
+  home: string;
+  target: BriefTarget;
+}): Promise<Result<readonly ActiveAsk[], AskLedgerError>> {
+  const context = await readAskContext({ askLedgers, home });
+  return context.map(({ events, ignoredAsks, ignoredConversations }) =>
+    activeAsks({ events, ignored: ignoredAsks, ignoredConversations, nowIso: new Date().toISOString() }).filter(
+      (ask) => ask.userId === target.userId && ask.messageTs !== target.messageTs,
+    ),
+  );
 }
 
 /**
@@ -48,13 +55,22 @@ export function otherActiveAsksFor({ home, target }: { home: string; target: Bri
  *
  * @param home the resolved state home
  * @param target the brief's target
+ * @param witnessJournal the witness journal port
  * @returns the two flags the brief carries
  */
-export function witnessAskContextFor({ home, target }: { home: string; target: BriefTarget }): {
+export async function witnessAskContextFor({
+  home,
+  target,
+  witnessJournal,
+}: {
+  home: string;
+  target: BriefTarget;
+  witnessJournal: WitnessJournalPort;
+}): Promise<{
   readonly unprompted: boolean;
   readonly stoodDown: boolean;
-} {
-  const events = readWitnessJournal({ home });
+}> {
+  const events = await witnessJournal.read({ home });
   if (events.isErr()) {
     logger.error({
       msg: `turn brief: could not read the witness journal, so this brief reads as a tag in a thread that never stood the bot down — ${events.error.message}`,

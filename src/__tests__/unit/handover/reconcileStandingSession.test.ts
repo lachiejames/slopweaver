@@ -95,7 +95,7 @@ describe("a parked seat the owner's standing-session ruling keeps open", () => {
     const rows = rankedRows({
       deferred: new Map(),
       disconnected: new Set(),
-      home,
+      tags: [],
       models,
       nowIso,
       priorities: [],
@@ -109,7 +109,7 @@ describe("a parked seat the owner's standing-session ruling keeps open", () => {
     const rows = rankedRows({
       deferred: new Map(),
       disconnected: new Set(),
-      home,
+      tags: [],
       models: [modelOf({ events: [started, launched, standing(), parked] })],
       nowIso,
       priorities: [],
@@ -138,7 +138,7 @@ describe("a parked seat the owner's standing-session ruling keeps open", () => {
     const rows = rankedRows({
       deferred: new Map(),
       disconnected: new Set(holds.disconnected.held.keys()),
-      home,
+      tags: [],
       models,
       nowIso,
       priorities: [],
@@ -158,7 +158,7 @@ describe("a parked seat the owner's standing-session ruling keeps open", () => {
     const rows = rankedRows({
       deferred: new Map(),
       disconnected: new Set(),
-      home,
+      tags: [],
       models: [modelOf({ events: [started, launched, standing(), parked] }), modelOf({ events: [], slug: "handover" })],
       nowIso,
       priorities: [],

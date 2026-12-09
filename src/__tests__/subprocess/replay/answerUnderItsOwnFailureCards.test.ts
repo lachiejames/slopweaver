@@ -12,6 +12,8 @@
  * thread seeded with exactly what that reader saw, and asserts what is left standing — one bot message, the
  * answer. The poster is a plain recording object over that thread, not a mock: no Slack token exists in this
  * lane, and the door-routed delete underneath `reapEarlierCard` is `posterWorking.ts`'s, unit-tested apart.
+ * The ask ledger is the in-memory fake, which runs the REAL one-time import of the fixture's retired
+ * `live/slack/asks.jsonl`: every read here is in-process, so no proof database is needed.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,6 +25,7 @@ import type { Mention } from "../../../live/listen/mention.js";
 import { earlierCardsForAsk } from "../../../live/turn/earlierCards.js";
 import { type PostedRef, runTurn, type TurnPoster } from "../../../live/turn/run.js";
 import type { AnswerFormAnswer } from "../../../outbound/assistant/answerForm.js";
+import { inMemoryAskLedgers } from "../../askLedgersFake.js";
 import { materialiseFixture } from "../../replayFixture.js";
 
 const SLUG = "answer-under-its-own-failure-cards-7sep";
@@ -113,10 +116,12 @@ function threadPoster({ seeded }: { seeded: readonly PostedRef[] }): {
 }
 
 describe(`replay: ${SLUG}`, () => {
-  it("the frozen record set names exactly the two cards the refused turn left", () => {
+  it("the frozen record set names exactly the two cards the refused turn left", async () => {
     const manifest = materialiseFixture({ into: home, slug: SLUG });
 
-    expect(earlierCardsForAsk({ askIdentity: manifest.ask, home })).toEqual([
+    expect(
+      unwrap(await earlierCardsForAsk({ askIdentity: manifest.ask, asks: inMemoryAskLedgers().ledgers.asks, home })),
+    ).toEqual([
       { channel: manifest.ask.channel, ts: MEASURED_CHECKLIST_TS },
       { channel: manifest.ask.channel, ts: MEASURED_FAILURE_CARD_TS },
     ]);
@@ -124,7 +129,9 @@ describe(`replay: ${SLUG}`, () => {
 
   it("once the answer posts, the answer is the only bot message left in the thread", async () => {
     const manifest = materialiseFixture({ into: home, slug: SLUG });
-    const earlierCards = earlierCardsForAsk({ askIdentity: manifest.ask, home });
+    const earlierCards = unwrap(
+      await earlierCardsForAsk({ askIdentity: manifest.ask, asks: inMemoryAskLedgers().ledgers.asks, home }),
+    );
     const thread = threadPoster({ seeded: earlierCards });
     const mention: Mention = {
       channel: manifest.ask.channel,

@@ -25,7 +25,6 @@ import {
   retryAfterUnknownIsSafe,
 } from "../../../live/automation/slotAttempt.js";
 import { retireSlot } from "../../../live/automation/slotSettlement.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { type FailureHoldDeps, type FailureHoldResult, holdOnFailure } from "./slotFailureHold.js";
 
 /** The edges a dead letter reaches — exactly a failure hold's. Every dispatcher's `SlotRunDeps` carries them. */
@@ -60,15 +59,20 @@ function unknownRetryIsSafe({ definition }: { definition: RecipeDefinition }): b
   });
 }
 
-/** The row's last stamped run before this death is stamped, or `"unreadable"` when the runs file will not read. */
-function previousRun({
-  path,
+/**
+ * The row's last stamped run before this death is stamped, or `"unreadable"` when the runs register will not read —
+ * an outage included, which `signalDeathHolds` treats as the cautious "hold it".
+ */
+async function previousRun({
+  deps,
+  home,
   recipeId,
 }: {
-  path: string;
+  deps: DeadLetterDeps;
+  home: string;
   recipeId: string;
-}): RecipeDefinitionRun | null | "unreadable" {
-  const runs = readRecipeDefinitionRuns({ path });
+}): Promise<RecipeDefinitionRun | null | "unreadable"> {
+  const runs = await readRecipeDefinitionRuns({ definitionRuns: deps.recipe.definitionRuns, home });
   if (runs.isErr()) {
     return "unreadable";
   }
@@ -87,7 +91,6 @@ async function holdUnlessFirstSignalKill({
   home,
   observedBy,
   reason,
-  runsPath,
   slotIso,
 }: {
   attempt: number;
@@ -97,10 +100,9 @@ async function holdUnlessFirstSignalKill({
   home: string;
   observedBy: string;
   reason: RecipeSlotDeathReason;
-  runsPath: string;
   slotIso: string;
 }): Promise<FailureHoldResult> {
-  const previous = previousRun({ path: runsPath, recipeId: definition.recipeId });
+  const previous = await previousRun({ deps, home, recipeId: definition.recipeId });
   if (!signalDeathHolds({ previous, reason })) {
     return {
       failed: false,
@@ -126,7 +128,8 @@ async function holdUnlessFirstSignalKill({
  * or settled it in between — NOTHING follows: no stamp, no board row. Stamping there would move the schedule
  * past a firing a live attempt is still running, which is exactly the death the compare-and-set refused. A
  * retirement the ledger could not perform at all (its lock busy past every wait, an unreadable row) is the
- * same: the comparison never ran, so nothing may act as if it had passed. The firing stays as it was and the
+ * same — and so is a store outage or a compare-and-set another writer won: the comparison never ran, so nothing may
+ * act as if it had passed. The firing stays as it was and the
  * next tick judges it again, which is what makes stopping here safe rather than a dead firing nobody is told of.
  *
  * @param definition the row whose firing is being abandoned
@@ -159,7 +162,16 @@ async function retireDeadSlot({
   slotIso: string;
 }): Promise<"moved" | "unwritten" | FailureHoldResult> {
   const nowIso = deps.now();
-  const retired = retireSlot({ detail, home, judged, nowIso, reason, recipeId: definition.recipeId, slotIso });
+  const retired = await retireSlot({
+    detail,
+    home,
+    judged,
+    nowIso,
+    reason,
+    recipeId: definition.recipeId,
+    slotAttempts: deps.recipe.slotAttempts,
+    slotIso,
+  });
   if (retired.isErr()) {
     deps.writeDiagnostic(retired.error.message);
     return "unwritten";
@@ -167,7 +179,6 @@ async function retireDeadSlot({
   if (retired.value.kind === "moved") {
     return "moved";
   }
-  const runsPath = stateHomePaths({ home }).live.recipe.definitionRunsJson;
   // The firing is ALREADY retired by now, so nothing will come back for it: the hold and its one finding
   // are what hand it to a person. Held BEFORE the stamp: a stamp moves the watermark past this firing, and a
   // take landing between the two would otherwise read the row unheld and fire it.
@@ -179,17 +190,48 @@ async function retireDeadSlot({
     home,
     observedBy,
     reason,
-    runsPath,
     slotIso,
   });
-  // The cause rides the run stamp too, worded exactly as the Automations page words a dead firing it can still
-  // read, so it outlives the ledger row it was settled from.
-  const failureCause = `${reason}: ${firingReason({ detail, recipeId: definition.recipeId })}`;
-  const stamped = recordRecipeDefinitionRun({
+  await stampDeadFiring({ deps, detail, home, nowIso, reason, recipeId: definition.recipeId, slotIso });
+  return held;
+}
+
+/**
+ * Stamp the watermark past a retired firing so the schedule moves on, carrying its cause — worded exactly as the
+ * Automations page words a dead firing it can still read, so it outlives the ledger row it was settled from. A stamp
+ * that does not persist is said and left: the next take reads the retired firing as settled.
+ *
+ * @param deps the injected edges
+ * @param detail what a reader needs in order to go and look
+ * @param home the state home the runs register lives under
+ * @param nowIso the instant of the retirement
+ * @param reason why the firing will never succeed
+ * @param recipeId the row whose firing died
+ * @param slotIso the firing the watermark moves past
+ */
+async function stampDeadFiring({
+  deps,
+  detail,
+  home,
+  nowIso,
+  reason,
+  recipeId,
+  slotIso,
+}: {
+  deps: DeadLetterDeps;
+  detail: string;
+  home: string;
+  nowIso: string;
+  reason: RecipeSlotDeathReason;
+  recipeId: string;
+  slotIso: string;
+}): Promise<void> {
+  const failureCause = `${reason}: ${firingReason({ detail, recipeId })}`;
+  const stamped = await recordRecipeDefinitionRun({
+    definitionRuns: deps.recipe.definitionRuns,
     home,
     nowIso,
-    path: runsPath,
-    recipeId: definition.recipeId,
+    recipeId,
     run: { exitCode: 1, failureCause, failureSlotIso: slotIso, lastRunAtIso: nowIso, watermarkIso: slotIso },
   });
   if (stamped.isErr()) {
@@ -197,7 +239,6 @@ async function retireDeadSlot({
       deps.writeDiagnostic(problem);
     });
   }
-  return held;
 }
 
 /**

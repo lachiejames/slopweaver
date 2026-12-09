@@ -120,9 +120,11 @@ export {
   storeImportQuestionTable,
   storeImportResolutionTable,
 } from "./schema/importStaging.js";
+export { KEYED_REGISTER_IDS, type KeyedRegisterId, keyedRegisterTable } from "./schema/keyedRegister.js";
 export { type KnowledgeDomainRow, knowledgeDomainTable } from "./schema/knowledgeDomain.js";
 export { type LandingPressRow, landingPressTable } from "./schema/landingPress.js";
 export { type LandingReadCursorRow, landingReadCursorTable } from "./schema/landingReadCursor.js";
+export { LEDGER_IDS, type LedgerId, ledgerLineTable } from "./schema/ledgerLine.js";
 export {
   AUTONOMY_REGISTER_ID,
   type AutonomyEventRecord,
@@ -290,23 +292,6 @@ export {
   steerMeasurementOriginEnum,
   steerMeasurementTable,
 } from "./schema/steerMeasurements.js";
-export {
-  WORKSTREAM_REGISTER_META_ID,
-  type WorkstreamEntryRow,
-  type WorkstreamLinkRow,
-  type WorkstreamMilestoneAfterRow,
-  type WorkstreamMilestoneRow,
-  type WorkstreamRegisterMetaRow,
-  type WorkstreamRow,
-  workstreamEntryKindEnum,
-  workstreamEntryTable,
-  workstreamKindEnum,
-  workstreamLinkKindEnum,
-  workstreamLinkTable,
-  workstreamMilestoneAfterTable,
-  workstreamMilestoneTable,
-  workstreamRegisterMetaTable,
-  workstreamStatusEnum,
-  workstreamTable,
-  workstreamWorkspaceEnum,
-} from "./schema/workstreams.js";
+// The workstream register's module is nothing but its schema, so its whole surface is the barrel's: one line rather
+// than an eighteen-name list that restated it.
+export * from "./schema/workstreams.js";

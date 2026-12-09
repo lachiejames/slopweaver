@@ -6,11 +6,9 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 
-import { unwrap } from "../../../../../../lib/result.js";
-import { readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { alertRow, argvFor, digestRow, firingAt, investigateRow } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, removeHomes, storedSlot } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -35,7 +33,7 @@ async function failedFiring({
   const home = homeWith({ rows: [definition] });
   const slotIso = firingAt({ cadence: String(definition["cadence"]), nowIso: NOW });
   const code = await runDueUnderFake({ argv: argvFor({ home }), deps: injected });
-  const stored = unwrap(readSlotAttempt({ home, recipeId: String(definition["recipeId"]), slotIso }))!;
+  const stored = (await storedSlot({ home, recipeId: String(definition["recipeId"]), slotIso }))!;
   const settled = stored.outcome! as { readonly detail: string };
   return { ask: injected.registered[0]![1]!, code, detail: settled.detail, home };
 }

@@ -7,6 +7,7 @@ import type { SlackWriteTransport } from "../../../../../corpus/slack/writeTrans
 import { answerDigestOf, liveTurnPoster, NO_MENTIONS } from "../../../../../live/turn/poster.js";
 import type { AnswerFormAnswer } from "../../../../../outbound/assistant/answerForm.js";
 import type { ResolvedMentions } from "../../../../../outbound/slack/render.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import {
   CARD_CHROME,
@@ -40,6 +41,7 @@ describe("the asker-tag gate, wired", () => {
   function sendingPoster({ log, mentions }: { log: Recorded[]; mentions: ResolvedMentions }) {
     const transport: SlackWriteTransport = { ...fakeTransport({ log }), postAssistantMessage: async () => POSTED };
     return liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: CHANNEL_MENTION,
@@ -89,6 +91,7 @@ describe("the asker-tag gate, wired", () => {
     // the reviewer gate binds to. Built through the same helper the shared fixture uses.
     const transport: SlackWriteTransport = { ...fakeTransport({ log }), postAssistantMessage: async () => POSTED };
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: CHANNEL_MENTION,
@@ -121,6 +124,7 @@ describe("the asker-tag gate, wired", () => {
     const log: Recorded[] = [];
     const transport: SlackWriteTransport = { ...fakeTransport({ log }), postAssistantMessage: async () => POSTED };
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

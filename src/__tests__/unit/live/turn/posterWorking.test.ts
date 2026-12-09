@@ -9,6 +9,7 @@ import type { AskIdentity } from "../../../../live/ask/identity.js";
 import { deleteCapturedChecklist } from "../../../../live/turn/posterChecklistDelete.js";
 import { reapEarlierCardImpl } from "../../../../live/turn/posterWorking.js";
 import { DoorRecordingRefusedError } from "../../../../live/turn/run.js";
+import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 import { memoryDoorLedger, unreachableDoorLedger } from "../../../doorLedgerFixture.js";
 import { reactingTransport } from "../../../reactingTransportFake.js";
 
@@ -56,6 +57,7 @@ describe("deleteCapturedChecklist", () => {
 
     const deleted = await deleteCapturedChecklist({
       askIdentity: ASK,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home,
       started: STARTED,
@@ -71,6 +73,7 @@ describe("deleteCapturedChecklist", () => {
 
     const thrown = await deleteCapturedChecklist({
       askIdentity: ASK,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: unreachableDoorLedger(),
       home,
       started: STARTED,
@@ -92,6 +95,7 @@ describe("deleteCapturedChecklist", () => {
 
     const deleted = await deleteCapturedChecklist({
       askIdentity: ASK,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home,
       started: STARTED,
@@ -111,6 +115,7 @@ describe("reapEarlierCardImpl", () => {
 
     const reaped = await reapEarlierCardImpl({
       askIdentity: ASK,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home,
       posted: EARLIER,
@@ -127,6 +132,7 @@ describe("reapEarlierCardImpl", () => {
 
     const reaped = await reapEarlierCardImpl({
       askIdentity: ASK,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: unreachableDoorLedger(),
       home,
       posted: EARLIER,

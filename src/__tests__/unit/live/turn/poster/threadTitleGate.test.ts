@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ok } from "#lib/result.js";
 
 import { liveTurnPoster, NO_MENTIONS } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import { CARD_CHROME, CHROME, CLEAN_VERDICT, DM_MENTION, judge, NO_ROW, PROVENANCE, READY } from "./fixtures.js";
 import { fakeTransport, home, type Recorded, usePosterHome } from "./harness.js";
@@ -33,6 +34,7 @@ describe("the thread-title gate, wired", () => {
       "utf8",
     );
     return liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

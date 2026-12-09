@@ -56,11 +56,11 @@ import type { ResolvedMentions } from "../../outbound/slack/render.js";
 import type { SlackCardChrome, TurnChrome } from "../../outbound/slack/types.js";
 import type { IdentityRosterSnapshot } from "../../silver/identityRoster.js";
 import { type AskIdentity, askIdentityOf, sameAskIdentity } from "../ask/identity.js";
+import type { AskLifecyclePort } from "../ask/ports.js";
 import type { Mention } from "../listen/mention.js";
 import { askerDisplayNames } from "./askerNames.js";
 import { cardNameLookup } from "./cardNames.js";
 import { liveCompletionSink } from "./completionStore.js";
-import { earlierCardsForAsk } from "./earlierCards.js";
 import type { CompletionSink, TurnCompletion, TurnProvenance } from "./envelope.js";
 import { liveHoldSink, nameThreadThroughDoor, offerAnswer } from "./posterAnswer.js";
 import { ownerTag, turnFrame } from "./posterFrame.js";
@@ -76,6 +76,7 @@ import {
   type TurnQuery,
   TurnRefusedError,
 } from "./run.js";
+import type { SupersessionLogPort } from "./supersession/port.js";
 import { liveSupersession } from "./supersession/wiring.js";
 import type { ExecutionTier } from "./tier.js";
 
@@ -95,6 +96,7 @@ export { liveNoticePoster } from "./posterWorking.js";
  *
  * @param transport the Slack write transport
  * @param askIdentity the exact ask this poster is scoped to — every effect posts here, and nowhere else
+ * @param asks the ask lifecycle port, read for another ask still holding the card before a card write
  * @param turnChrome the bot's identity for the working message
  * @param chrome the operator's full card chrome, from `chromeFromProfile({home})` — the answer now carries
  *   the same author row, dividers and detail label the operator card does, not just the accent colour
@@ -112,10 +114,11 @@ export { liveNoticePoster } from "./posterWorking.js";
  *   loop rather than the worker, and `undefined` refuses the send
  * @returns the poster {@link TurnPoster} the turn drives
  */
-// max-lines-exempt: one cohesive object builder over 15 named-object-params fields, one line per field
+// max-lines-exempt: one cohesive object builder over 16 named-object-params fields, one line per field
 export function liveTurnPoster({
   transport,
   askIdentity,
+  asks,
   turnChrome,
   chrome,
   provenance,
@@ -132,6 +135,7 @@ export function liveTurnPoster({
 }: {
   transport: SlackWriteTransport;
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   turnChrome: TurnChrome;
   chrome: SlackCardChrome;
   provenance: TurnProvenance;
@@ -182,6 +186,7 @@ export function liveTurnPoster({
   return {
     ...workingPosterMethods({
       askIdentity: scopedAskIdentity,
+      asks,
       chrome,
       doorLedger,
       frame,
@@ -242,29 +247,6 @@ function posterForMention({
 }
 
 /**
- * The earlier cards a test injected, or — the live path — the ones this ask's durable records name.
- *
- * @param earlierCards the injected cards, absent on every production call
- * @param home the state home the records live under
- * @param mention the ask being answered
- * @returns the cards the turn reaps once its answer posts
- */
-function earlierCardsOrRead({
-  earlierCards,
-  home,
-  mention,
-}: {
-  earlierCards: readonly PostedRef[] | undefined;
-  home: string;
-  mention: Mention;
-}): readonly PostedRef[] {
-  if (earlierCards !== undefined) {
-    return earlierCards;
-  }
-  return earlierCardsForAsk({ askIdentity: askIdentityOf({ source: mention }), home });
-}
-
-/**
  * This turn's one id: the id of the capture-time checklist the listener already posted, else — no checklist
  * was posted, so no id exists yet — a freshly minted one.
  */
@@ -305,6 +287,8 @@ function completionSinkOf({ complete, home }: { complete: CompletionSink | undef
  * it supplies the workspace-level things once, and every mention gets a poster scoped to its own thread.
  *
  * @param mention the mention to answer, as the transport parsed it — also this turn's exact ask identity
+ * @param asks the ask lifecycle port the poster reads for another ask holding the card
+ * @param supersessionLog the supersession journal the turn's last, irreversible effect is guarded by
  * @param transport the Slack write transport
  * @param turnChrome the bot's identity for the working message
  * @param chrome the operator's full card chrome, from `chromeFromProfile({home})` — the answer now carries
@@ -330,9 +314,11 @@ function completionSinkOf({ complete, home }: { complete: CompletionSink | undef
  * @returns the durable completion — whether an answer was posted, and the timestamps of what was — or the
  *   warn-tier refusal that recorded nothing at all, leaving this ask's dispatch intact for a second offer
  */
-// max-lines-exempt: one cohesive entry point over 18 named-object-params fields, one line per field
+// max-lines-exempt: one cohesive entry point over 20 named-object-params fields, one line per field
 export async function answerMention({
   mention,
+  asks,
+  supersessionLog,
   transport,
   turnChrome,
   chrome,
@@ -357,6 +343,8 @@ export async function answerMention({
   earlierCards,
 }: {
   mention: Mention;
+  asks: AskLifecyclePort;
+  supersessionLog: SupersessionLogPort;
   transport: SlackWriteTransport;
   turnChrome: TurnChrome;
   chrome: SlackCardChrome;
@@ -388,10 +376,11 @@ export async function answerMention({
    */
   verdict?: ReviewVerdict | undefined;
   /**
-   * Every card an earlier turn on this ask left in the thread. Injected only by a test; production reads it
-   * from the ask's own durable records under `home` (`./earlierCards.ts`), so the live path cannot skip it.
+   * Every card an earlier turn on this ask left in the thread — read by the caller off the ask's durable records
+   * (`./earlierCards.ts`'s `earlierCardsForAsk`) BEFORE any effect, so a store that cannot answer refuses the send
+   * rather than leaving every earlier card standing above the answer.
    */
-  earlierCards?: readonly PostedRef[] | undefined;
+  earlierCards: readonly PostedRef[];
 }): Promise<Result<TurnCompletion, AnswerSendRefusal>> {
   // Resolved ONCE, here, and threaded through the poster, the run, every door request and the completion —
   // never re-derived at any of those call sites, which is what makes "one turn id" a fact rather than a
@@ -399,11 +388,12 @@ export async function answerMention({
   const resolvedTurnId = resolvedTurnIdOf({ started, turnId });
   return runTurn({
     complete: completionSinkOf({ complete, home }),
-    earlierCards: earlierCardsOrRead({ earlierCards, home, mention }),
+    earlierCards,
     hold: holdSinkOf({ hold, home }),
     mention,
     ...(tier === undefined ? {} : { tier }),
     poster: posterForMention({
+      asks,
       chrome,
       doorLedger,
       freshnessNote,
@@ -424,7 +414,7 @@ export async function answerMention({
     query,
     // Built HERE and nowhere lower, because this is the last place that holds both the verdict and the
     // transport. `runTurn` deliberately carries neither — see `./runContract.ts`'s `TurnSupersession`.
-    supersession: liveSupersession({ doorLedger, home, transport, verdict }),
+    supersession: liveSupersession({ doorLedger, home, log: supersessionLog, transport, verdict }),
     turnId: resolvedTurnId,
     uploads,
     documents,

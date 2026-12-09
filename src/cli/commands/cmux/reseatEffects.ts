@@ -21,7 +21,7 @@ import { liveSeatsFromScan, wholeRegistry } from "../../../fleet/liveSeat.js";
 import { readProcessStarts } from "../../../fleet/processStarts.js";
 import { logger } from "../../../lib/logger.js";
 import { DEFAULT_TOP_N } from "../../../live/machine/capacity.js";
-import { productionMachineCapacityDeps } from "../../../live/machine/read.js";
+import { productionDisklessCapacityDeps } from "../../../live/machine/read.js";
 import { ownAncestry } from "../../../live/machine/reap.js";
 import { recentBoots, recentBootsClause, recentBootsHolding } from "../../../live/machine/recentBoots.js";
 import { readExecutables, readProcessGroups, readTtyHolders, readTtyModes } from "../../../live/standing/coldReads.js";
@@ -99,7 +99,7 @@ function readCallerAncestry(): Result<ReadonlySet<number>, string> {
  * `ps -o etime` — the two seams the boot cap reads.
  */
 async function awaitBootSlotFor({ home, seconds }: { home: string; seconds: number }): Promise<void> {
-  const capacity = productionMachineCapacityDeps({ home, topN: DEFAULT_TOP_N });
+  const capacity = productionDisklessCapacityDeps({ home, topN: DEFAULT_TOP_N });
   await paceOnBoots({
     emit: ({ line }) => {
       logger.info({ msg: `cmux reseat: ${line}` });

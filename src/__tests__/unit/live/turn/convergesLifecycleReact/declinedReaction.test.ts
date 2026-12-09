@@ -9,6 +9,7 @@ import { err } from "../../../../../lib/result.js";
 import { PENDING_ROUTE_STEPS } from "../../../../../live/turn/answer.js";
 import { finaliseIndicators } from "../../../../../live/turn/indicators.js";
 import { liveIndicatorSeams } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import { reactingTransport } from "../../../../reactingTransportFake.js";
 import { CAPTURE, CHROME, COMPLETION, PROVENANCE, tempHome, useTempHomes } from "./harness.js";
@@ -40,6 +41,7 @@ describe("convergesLifecycleReact — a declined reaction call is reported, neve
   function seamsOver({ transport }: { transport: SlackWriteTransport }): ReturnType<typeof liveIndicatorSeams> {
     return liveIndicatorSeams({
       askIdentity: { channel: "C_TAGGED", messageTs: "1787540563.699759", threadTs: "1787540563.699759" },
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home: tempHome(),
       provenance: PROVENANCE,

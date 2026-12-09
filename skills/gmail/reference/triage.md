@@ -20,8 +20,8 @@ carded. Each group has a `key`, which is what a card, a standing rule and
 address>:<sender>`, because a relay rewrites `From` to the group and names the real sender only in the display
 name. Unsubscribing from a relayed sender leaves the GROUP.
 
-**A group an open card already stands for says so.** The whole reading and `--key` scan the pins under
-`live/gmail/triage-cards/` and read each card row off the board: `--json` sets a group's `carded` to `{ slug,
+**A group an open card already stands for says so.** The whole reading and `--key` scan the pins in the store's `gmail-triage-cards`
+register and read each card row off the board: `--json` sets a group's `carded` to `{ slug,
 filedInto }` while that card is unanswered, or while it was settled `filed` into a row still open (`filedInto`
 names it, followed one step), and `null` otherwise; the text appends `already carded as <slug>` to the key line.
 Only a live row PROVEN open marks a group: an archived row is closed, and a pin or card row that is missing or will
@@ -83,7 +83,7 @@ cards every group, so it reads again at `--limit 2000` first ([no card cap](../.
 refuses (exit 1) rather than calling it gone — re-run with a higher `--limit`; so does `--key` naming a group the
 capped reading lacks. Archive a card's set with the ids `--card
 <slug> --json` prints: `gmail archive <id>...` ([organising](organising.md)) — never a fresh `--key` reading, which
-holds mail that arrived after the owner saw the card. Pins live in `live/gmail/triage-cards/`, ids only, owner-only.
+holds mail that arrived after the owner saw the card. Pins live in the store (`gmail-triage-cards`, imported once from `live/gmail/triage-cards/`), ids only, owner-only.
 
 ## The mail a card shows the owner
 

@@ -223,13 +223,20 @@ export function unpromptedHelpFor({
 
 /** The seams {@link helpWitness} runs over. */
 export interface WitnessHelpDeps {
-  readonly readJournal: () => Result<readonly WitnessJournalEvent[], WitnessJournalError>;
-  readonly append: (args: { event: WitnessJournalEvent }) => Result<void, WitnessJournalError>;
+  readonly readJournal: () =>
+    | Promise<Result<readonly WitnessJournalEvent[], WitnessJournalError>>
+    | Result<readonly WitnessJournalEvent[], WitnessJournalError>;
+  readonly append: (args: {
+    event: WitnessJournalEvent;
+  }) => Promise<Result<void, WitnessJournalError>> | Result<void, WitnessJournalError>;
   readonly nowIso: () => string;
   /** The home's one witness lock — the same one `witness dispatch` and `witness settle` take. */
   readonly lock: () => Result<{ readonly release: () => void }, string>;
   /** Read the non-journal facts for one request; a `STATE` error when the snapshot cannot be trusted. */
-  readonly facts: (args: { request: WitnessHelpRequest; nowIso: string }) => Result<WitnessHelpFacts, WitnessHelpError>;
+  readonly facts: (args: {
+    request: WitnessHelpRequest;
+    nowIso: string;
+  }) => Promise<Result<WitnessHelpFacts, WitnessHelpError>> | Result<WitnessHelpFacts, WitnessHelpError>;
   /**
    * Re-read the thread from Slack and prove the help against it (`./helpThread.ts`) — the message is a reply
    * there by the claimed asker, and a responder person tagged the bot earlier in it. Asked only once every
@@ -257,12 +264,12 @@ async function helpHeld({
   deps: WitnessHelpDeps;
   request: WitnessHelpRequest;
 }): Promise<Result<WitnessHelped, WitnessHelpError>> {
-  const events = deps.readJournal();
+  const events = await deps.readJournal();
   if (events.isErr()) {
     return err(WitnessHelpErrors.journal({ cause: events.error }));
   }
   const nowIso = deps.nowIso();
-  const facts = deps.facts({ nowIso, request });
+  const facts = await deps.facts({ nowIso, request });
   if (facts.isErr()) {
     return err(facts.error);
   }
@@ -279,7 +286,7 @@ async function helpHeld({
   if (proven.isErr()) {
     return err(proven.error);
   }
-  const appended = deps.append({ event: planned.value });
+  const appended = await deps.append({ event: planned.value });
   if (appended.isErr()) {
     return err(WitnessHelpErrors.journal({ cause: appended.error }));
   }

@@ -202,27 +202,27 @@ function botJobsClause({ syncs, deaths }: { syncs: boolean; deaths: boolean }): 
 
 /**
  * Whether no supervised listener was ever armed on this install — the `listen status` grade `unarmed`, no beat
- * written, and an arm journal with not one byte in it. All three reads must SUCCEED: a file that would not read is a
+ * written, and an arm journal with not one line in it. All three reads must SUCCEED: a read that failed is a
  * listener nobody could judge, which stays a blind spot. The journal is what separates this from a supervised
  * listener that armed, died and was cleared before its first beat landed — both current files absent, but journalled
- * lines behind them. It is measured in raw BYTES, never decoded events or trimmed lines: the event reader drops a
- * torn or unknown line, trimming drops a BOM or stray whitespace, and any byte at all is something a writer put there.
+ * lines behind them. It is counted in RAW stored lines, never decoded events: the event reader drops a torn or
+ * unknown line, and any line at all is something a writer put there.
  *
  * @param arm the current arm record's read
  * @param heartbeat the heartbeat's read
- * @param journalBytes how many bytes the append-only arm journal holds, 0 when it is absent
- * @returns true only when all three read, both files are absent and the journal holds no byte at all
+ * @param journalLines how many raw lines the append-only `listener-arms` ledger holds (a read may stop at one)
+ * @returns true only when all three read, both records are absent and the journal holds no line at all
  */
 export function listenerNeverArmed({
   arm,
   heartbeat,
-  journalBytes,
+  journalLines,
 }: {
   arm: Result<ListenerArm | undefined, ListenerStateError>;
   heartbeat: Result<ListenerHeartbeat | undefined, ListenerStateError>;
-  journalBytes: Result<number>;
+  journalLines: Result<number>;
 }): boolean {
-  const nothingJournalled = journalBytes.isOk() && journalBytes.value === 0;
+  const nothingJournalled = journalLines.isOk() && journalLines.value === 0;
   return (
     arm.isOk() && arm.value === undefined && heartbeat.isOk() && heartbeat.value === undefined && nothingJournalled
   );

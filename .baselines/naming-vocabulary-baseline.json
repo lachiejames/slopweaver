@@ -2711,11 +2711,6 @@
       "path": "src/monitor/fleetHealthFate.ts"
     },
     {
-      "count": 2,
-      "name": "provider",
-      "path": "src/monitor/fleetHealthSource.ts"
-    },
-    {
       "count": 1,
       "name": "providers",
       "path": "src/monitor/fleetRunsDryCeilings.ts"

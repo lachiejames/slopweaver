@@ -16,6 +16,7 @@ import { readAskLifecycleText } from "../../../../live/ask/store.js";
 import type { RecoveryVerdict } from "../../../../live/listen/recover.js";
 import type { StrandedAsk } from "../../../../live/listen/stranded.js";
 import type { SlackDripMessagePayload } from "../../../../outbound/slack/types.js";
+import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 import { memoryDoorLedger, unreachableDoorLedger } from "../../../doorLedgerFixture.js";
 
 const ASK = { channel: "C1", messageTs: "1788606000.000100", threadTs: "1788606000.000100" } as const;
@@ -62,12 +63,14 @@ interface SentNotice {
 
 describe("pickUpStrandedAsks", () => {
   let home = "";
+  let ledgers = inMemoryAskLedgers().ledgers;
   const posts: SentNotice[] = [];
   const lines: string[] = [];
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "slopweaver-stranded-pickup-"));
     posts.length = 0;
+    ledgers = inMemoryAskLedgers().ledgers;
     lines.length = 0;
   });
 
@@ -84,6 +87,7 @@ describe("pickUpStrandedAsks", () => {
     scan: StrandedScan;
   }): Promise<readonly RecoveryVerdict[]> =>
     pickUpStrandedAsks({
+      asks: ledgers.asks,
       doorLedger,
       home,
       log: ({ line }) => lines.push(line),
@@ -123,7 +127,8 @@ describe("pickUpStrandedAsks", () => {
     const folded = foldAskLifecycle({
       events: [
         { ...ASK, kind: "captured", surface: "channel", tsIso: "2026-09-05T10:00:00.000Z", userId: "U_ASKER" },
-        ...parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events,
+        ...parseAskLifecycleLog({ text: (await readAskLifecycleText({ asks: ledgers.asks, home }))._unsafeUnwrap() })
+          .events,
       ],
     });
 
@@ -150,6 +155,21 @@ describe("pickUpStrandedAsks", () => {
     expect(lines[2]).toBe("re-dispatching a stranded ask: C1/1788606000.000100 — dispatch-failed for 60m");
   });
 
+  it("picks up nothing, and says why, when the ask ledger refuses the re-dispatch row", async () => {
+    const fake = inMemoryAskLedgers();
+    fake.asks.failNext({ code: "storeUnavailable" });
+    ledgers = fake.ledgers;
+    const verdicts = await pickUp({
+      scan: { builderRunning: [], refused: [], reviewOpen: [], survivors: [{ stranded: STRANDED, verdict: VERDICT }] },
+    });
+
+    expect(verdicts).toEqual([]);
+    expect(lines.at(-1)).toBe(
+      "stranded, not picked up: C1/1788606000.000100 — the ask ledger refused the re-dispatch row " +
+        "(the slack-asks ledger's store could not be opened: connect ECONNREFUSED 127.0.0.1:54322 (a ledger fake outage))",
+    );
+  });
+
   it("names every stranded ask it did not pick up", async () => {
     const verdicts = await pickUp({
       scan: {
@@ -162,7 +182,7 @@ describe("pickUpStrandedAsks", () => {
 
     expect(verdicts).toEqual([]);
     expect(posts).toEqual([]);
-    expect(readAskLifecycleText({ home })).toBe("");
+    expect((await readAskLifecycleText({ asks: ledgers.asks, home }))._unsafeUnwrap()).toBe("");
     expect(lines).toEqual([
       "stranded, not picked up: C1/1788606000.000100 — could not read its thread — channel_not_found",
     ]);
@@ -176,7 +196,7 @@ describe("pickUpStrandedAsks", () => {
 
     expect(verdicts).toEqual([]);
     expect(posts).toEqual([]);
-    expect(readAskLifecycleText({ home })).toBe("");
+    expect((await readAskLifecycleText({ asks: ledgers.asks, home }))._unsafeUnwrap()).toBe("");
     expect(lines).toEqual([
       "recovery skipped: C1/1788606000.000100 — IN REVIEW; the review record is open, so no re-dispatch was spent.",
     ]);
@@ -187,7 +207,7 @@ describe("pickUpStrandedAsks", () => {
 
     expect(verdicts).toEqual([]);
     expect(posts).toEqual([]);
-    expect(readAskLifecycleText({ home })).toBe("");
+    expect((await readAskLifecycleText({ asks: ledgers.asks, home }))._unsafeUnwrap()).toBe("");
     expect(lines).toEqual([
       "recovery skipped: C1/1788606000.000100 — BUILDING; its plan is posted and the workspace of the worker " +
         "that posted it is still alive, so no re-dispatch was spent.",

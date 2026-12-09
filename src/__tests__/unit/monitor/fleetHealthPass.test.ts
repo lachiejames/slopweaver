@@ -14,7 +14,6 @@ import { readOpenHandSteps } from "../../../hand/store.js";
 import { ok, unwrap } from "../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../live/automation/definition.js";
 import { RECIPE_SLOT_ATTEMPT_SCHEMA_VERSION, type RecipeSlotAttempt } from "../../../live/automation/slotAttempt.js";
-import { appendListenerArmEvent } from "../../../live/listen/supervise/store.js";
 import { recordFleetHealthShown } from "../../../monitor/fleetHealthShown.js";
 import { type PassOutcome, runMonitorPass } from "../../../monitor/pass.js";
 import type { PassAction } from "../../../monitor/passSettle.js";
@@ -24,10 +23,13 @@ import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryFleetHealthShownPort, memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
+import { memoryListenerPorts } from "../../listenerPortsFixture.js";
+import { memoryMonitorStorePorts } from "../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
+import { memoryRecipeStorePorts } from "../../recipeStorePortsFake.js";
 
 /** 09:37 in Melbourne, inside the owner's waking hours. */
 const MORNING = "2026-09-29T23:37:00.000Z";
@@ -36,9 +38,14 @@ const MORNING = "2026-09-29T23:37:00.000Z";
 const SHOWN = memoryFleetHealthShownPort();
 
 let home = "";
+// The recipe registers and the listener's journals every pass of the current test reads; both start empty.
+let recipe = memoryRecipeStorePorts();
+let listener = memoryListenerPorts({ now: () => new Date(MORNING) });
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "fleet-pass-"));
+  recipe = memoryRecipeStorePorts();
+  listener = memoryListenerPorts({ now: () => new Date(MORNING) });
 });
 
 afterEach(() => {
@@ -46,13 +53,11 @@ afterEach(() => {
 });
 
 /**
- * Write one failed attempt per recipe, and one success, into the home's slot ledger.
+ * Write one failed attempt per recipe, and one success, into the slot ledger — replacing a row already there.
  *
  * @param failing the recipes whose run failed
  */
-function ledger({ failing }: { failing: readonly string[] }): void {
-  const directory = stateHomePaths({ home }).live.recipe.slotAttemptsDir;
-  mkdirSync(directory, { recursive: true });
+async function ledger({ failing }: { failing: readonly string[] }): Promise<void> {
   const attempt = ({ recipeId, failed }: { recipeId: string; failed: boolean }): RecipeSlotAttempt => ({
     attempt: 1,
     holder: "recipe run-due",
@@ -74,34 +79,43 @@ function ledger({ failing }: { failing: readonly string[] }): void {
     slotIso: "2026-09-29T19:00:00.000Z",
     startedAtIso: "2026-09-29T19:00:00.000Z",
   });
-  for (const recipeId of failing) {
-    writeFileSync(join(directory, `${recipeId}.json`), JSON.stringify(attempt({ failed: true, recipeId })));
+  const rows = [
+    ...failing.map((recipeId) => attempt({ failed: true, recipeId })),
+    attempt({ failed: false, recipeId: "healthy" }),
+  ];
+  for (const row of rows) {
+    const stored = unwrap(await recipe.slotAttempts.read({ home, recipeId: row.recipeId, slotIso: row.slotIso }));
+    const expectedRevision = stored === undefined ? null : stored.revision;
+    unwrap(await recipe.slotAttempts.compareAndSet({ attempt: row, expectedRevision, home }));
   }
-  writeFileSync(join(directory, "healthy.json"), JSON.stringify(attempt({ failed: false, recipeId: "healthy" })));
-  define({ recipeIds: [...failing, "healthy"] });
+  await define({ recipeIds: [...failing, "healthy"] });
 }
 
 /**
- * Write a definition for each recipe, so its row still exists — a retired row's attempts are not the fleet's health.
+ * Store a definition for each recipe not already defined, so its row still exists — a retired row's attempts are not
+ * the fleet's health.
  *
  * @param recipeIds the rows to define
  */
-function define({ recipeIds }: { recipeIds: readonly string[] }): void {
-  const directory = stateHomePaths({ home }).live.recipe.definitionsDir;
-  mkdirSync(directory, { recursive: true });
+async function define({ recipeIds }: { recipeIds: readonly string[] }): Promise<void> {
   for (const recipeId of recipeIds) {
-    writeFileSync(
-      join(directory, `${recipeId}.json`),
-      JSON.stringify({
-        cadence: "0 10 * * 1-5",
-        destination: { kind: "slack" },
-        effect: "read-write",
-        kind: "alert-summary",
-        params: {},
-        recipeId,
-        schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
-      }),
-    );
+    if (unwrap(await recipe.definitions.get({ home, recipeId })) === undefined) {
+      unwrap(
+        await recipe.definitions.create({
+          document: {
+            cadence: "0 10 * * 1-5",
+            destination: { kind: "slack" },
+            effect: "read-write",
+            kind: "alert-summary",
+            params: {},
+            recipeId,
+            schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+          },
+          home,
+          recipeId,
+        }),
+      );
+    }
   }
 }
 
@@ -125,6 +139,7 @@ async function firedPass({
     consoleBase: "http://localhost:3000",
     fire: true,
     inputs: {
+      ...memoryMonitorStorePorts({ now: () => new Date(0) }),
       claudeProjectsDir: join(home, "claude-projects"),
       fleetCapPort: memoryCodexFleetCapPort(),
       orgHealthPort: memoryOrgHealthPort(),
@@ -136,9 +151,11 @@ async function firedPass({
       processes: NO_FSEVENTSD,
       home,
       landingPath: undefined,
+      listener: listener.ports,
       nowIso,
       nowMs: Date.parse(nowIso),
       only: "fleet-unhealthy",
+      recipe,
     },
     nowIso,
     openIds,
@@ -160,7 +177,7 @@ async function firedPass({
 
 describe("the fleet-health card through the pass", () => {
   it("goes up on news, and is HELD after the owner's Done while the same rows fail", async () => {
-    ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
+    await ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
     expect((await firedPass({ nowIso: MORNING, openIds: [] })).map((line) => line.split(":")[0])).toEqual([
       "posted mon-health-syncs",
       "noted mon-health-syncs",
@@ -173,12 +190,13 @@ describe("the fleet-health card through the pass", () => {
   });
 
   it("says why it held, on a row the gate and the digest read", async () => {
-    ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
+    await ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
     await firedPass({ nowIso: MORNING, openIds: [] });
     const heldPass = await runMonitorPass({
       consoleBase: "http://localhost:3000",
       fire: false,
       inputs: {
+        ...memoryMonitorStorePorts({ now: () => new Date(0) }),
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
@@ -190,9 +208,11 @@ describe("the fleet-health card through the pass", () => {
         processes: NO_FSEVENTSD,
         home,
         landingPath: undefined,
+        listener: listener.ports,
         nowIso: MORNING,
         nowMs: Date.parse(MORNING),
         only: "fleet-unhealthy",
+        recipe,
       },
       nowIso: MORNING,
       openIds: [],
@@ -215,9 +235,9 @@ describe("the fleet-health card through the pass", () => {
   });
 
   it("re-cuts the card over its own open one when a row newly fails, past the spacing", async () => {
-    ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
+    await ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
     await firedPass({ nowIso: MORNING, openIds: [] });
-    ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack", "atlas-notion"] });
+    await ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack", "atlas-notion"] });
     // Inside the spacing the open card stands and nothing posts.
     expect(await firedPass({ nowIso: "2026-09-29T23:50:00.000Z", openIds: ["mon-health-syncs"] })).toEqual([]);
     const recut = await firedPass({ nowIso: "2026-09-30T00:10:00.000Z", openIds: ["mon-health-syncs"] });
@@ -234,13 +254,15 @@ describe("the fleet-health card through the pass", () => {
 
   it("refuses over a listener that armed and was cleared before its first beat, whose files both read absent", async () => {
     // Only the journal says this listener armed; excusing it as never armed would hide its outage.
-    ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
+    await ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
     const at = "2026-09-29T22:00:00.000Z";
-    appendListenerArmEvent({ event: { armId: "arm-1", atIso: at, kind: "armed", pid: 4242 }, home });
-    appendListenerArmEvent({
-      event: { armId: "arm-1", atIso: at, kind: "died", pid: 4242, reason: "heartbeat-missing" },
-      home,
-    });
+    unwrap(await listener.ports.arms.append({ event: { armId: "arm-1", atIso: at, kind: "armed", pid: 4242 }, home }));
+    unwrap(
+      await listener.ports.arms.append({
+        event: { armId: "arm-1", atIso: at, kind: "died", pid: 4242, reason: "heartbeat-missing" },
+        home,
+      }),
+    );
     expect(await firedPass({ nowIso: MORNING, openIds: [] })).toEqual([
       "posted mon-health-syncs: Check fleet health — 3 scheduled jobs newly failing",
       "noted mon-health-syncs: not drawn in this case",
@@ -251,7 +273,7 @@ describe("the fleet-health card through the pass", () => {
 
   it("refuses over an arm record that is a dangling symlink, which a followed stat would read as absent", async () => {
     // Something stands at arm.json, so this is not an install that never armed.
-    ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
+    await ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
     const arm = unwrap(liveRuntimePaths({ home })).listener.armJson;
     mkdirSync(dirname(arm), { recursive: true });
     symlinkSync(join(home, "no-such-arm-target"), arm);
@@ -268,7 +290,7 @@ describe("the fleet-health card through the pass", () => {
     ["a lone byte-order mark, which trimming would drop", "﻿\n"],
   ])("refuses over a journal holding only %s", async (_shape, bytes) => {
     // Decoded or trimmed, these journals are empty; any byte is a writer's witness.
-    ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
+    await ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
     const journal = stateHomePaths({ home }).live.listener.armsJsonl;
     mkdirSync(dirname(journal), { recursive: true });
     writeFileSync(journal, bytes);

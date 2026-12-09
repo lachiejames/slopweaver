@@ -18,20 +18,23 @@ import { existsSync } from "node:fs";
 import { type OwnerDirectivePort, ownerDirectivePort } from "../../../judgement/ownerDirectivePort.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
+import { type SlackAskLedgers, slackAskLedgers } from "../../../live/ask/ports.js";
 import { renderCapabilityContracts } from "../../../live/turn/briefCapabilityContracts.js";
 import type { TurnInvocationMode } from "../../../live/turn/judgement.js";
 import { loadJudgementProfile } from "../../../live/turn/judgementProfileStore.js";
 import { routingInputForTurn } from "../../../live/turn/routingContext.js";
+import { type WitnessJournalPort, witnessJournalPort } from "../../../live/witness/journalStore.js";
 import { censusLinesFor } from "../../../route/censusReadings.js";
 import type { SkippedCapability, SourceCapability } from "../../../route/profile.js";
 import { loadCapabilityProfile } from "../../../route/profileStore.js";
-import { detectSupervisorSession, type VisibleSessionHost } from "../../../supervisor/session.js";
+import type { VisibleSessionHost } from "../../../supervisor/session.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { routingCapabilitiesFor } from "./briefCapabilities.js";
 import { resolvedStarted, ridesFromFlags, startedFromFlags } from "./briefCardFlags.js";
+import { executionContextFromFlags } from "./briefFlags.js";
 import { ownerDirectivesForBrief } from "./briefOwnerJudgement.js";
 import { admittedTargetOrRefusal, type BriefTarget } from "./briefTarget.js";
 import { writeAndRenderBrief } from "./briefWrite.js";
@@ -54,87 +57,45 @@ export function parseTurnBriefArgs({ rest }: { rest: readonly string[] }): Resul
 }
 
 /**
- * The `--mode` flag, validated rather than coerced — an unrecognised value is a usage error, never silently
- * defaulted, because a caller that typed `continous-drain` deserves to be told so rather than getting
- * `single-turn`'s admissibility rules by accident.
- *
- * @param values the parsed flag values
- * @returns the invocation mode (defaulting to `single-turn`), or the one reason the given value is invalid
- */
-export function invocationModeFromFlags({
-  values,
-}: {
-  values: Readonly<Record<string, string | boolean>>;
-}): { readonly mode: TurnInvocationMode } | { readonly error: string } {
-  const raw = str({ key: "mode", values });
-  if (raw === undefined) {
-    return { mode: "single-turn" };
-  }
-  if (raw === "continuous-drain" || raw === "single-turn") {
-    return { mode: raw };
-  }
-  return { error: `--mode must be \`continuous-drain\` or \`single-turn\`, but got \`${raw}\`` };
-}
-
-/**
- * The visible host actually judging this brief — `--host` overrides detection, for the rare case (or a
- * test) with no `CLAUDE_CODE_SESSION_ID`/`CODEX_THREAD_ID` set. `explicit` has no model behind it, so a
- * detected `explicit` session maps to Claude Code.
- *
- * @param values the parsed flag values
- * @returns the visible host, or the one reason neither the override nor detection resolved one
- */
-export function visibleSessionHostOfFlags({
-  values,
-}: {
-  values: Readonly<Record<string, string | boolean>>;
-}): { readonly host: VisibleSessionHost } | { readonly error: string } {
-  const override = str({ key: "host", values });
-  if (override !== undefined) {
-    return override === "claude-code" || override === "codex"
-      ? { host: override }
-      : { error: `--host must be \`claude-code\` or \`codex\`, but got \`${override}\`` };
-  }
-  const detection = detectSupervisorSession({ env: process.env });
-  if (detection.kind === "missing") {
-    return {
-      error:
-        "turn brief: no visible supervisor session was found — start this command inside Claude Code or Codex, or pass --host explicitly",
-    };
-  }
-  if (detection.kind === "ambiguous") {
-    return {
-      error:
-        "turn brief: both a Claude Code and a Codex session variable are set, so the visible supervisor is ambiguous",
-    };
-  }
-  return { host: detection.session.host === "codex" ? "codex" : "claude-code" };
-}
-
-/**
- * Run the brief verb over the store's owner-judgement port — the composition root.
+ * Run the brief verb over the store's ports — the composition root.
  *
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
 export async function runTurnBrief(argv: readonly string[]): Promise<number> {
-  return runTurnBriefWith({ argv, ownerJudgement: ownerDirectivePort() });
+  return runTurnBriefWith({
+    argv,
+    askLedgers: slackAskLedgers(),
+    ownerJudgement: ownerDirectivePort(),
+    witnessJournal: witnessJournalPort(),
+  });
 }
 
-/** One turn-brief run: the FULL process argv, and the door the owner's active directives are read through. */
+/** One turn-brief run: the FULL process argv, and the ports the brief reads and records through. */
 interface TurnBriefRequest {
   readonly argv: readonly string[];
+  /** The ask ledgers: the captured event, the recovered question and card, and both ignore registries. */
+  readonly askLedgers: SlackAskLedgers;
   readonly ownerJudgement: OwnerDirectivePort;
+  /** The witness journal, read for whether `witness help` opened this ask or its thread stood the bot down. */
+  readonly witnessJournal: WitnessJournalPort;
 }
 
 /**
- * Run the brief verb over an injected owner-judgement port, so a test reaches no store.
+ * Run the brief verb over injected ports, so a test reaches no store.
  *
  * @param argv the FULL process argv, as {@link runTurnBrief} receives it
+ * @param askLedgers the captured event, the recovered question and card, and both ignore registries
  * @param ownerJudgement the door the owner's active directives are read through
+ * @param witnessJournal read for whether `witness help` opened this ask or its thread stood the bot down
  * @returns the process exit code
  */
-export async function runTurnBriefWith({ argv, ownerJudgement }: TurnBriefRequest): Promise<number> {
+export async function runTurnBriefWith({
+  argv,
+  askLedgers,
+  ownerJudgement,
+  witnessJournal,
+}: TurnBriefRequest): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_BRIEF_USAGE });
@@ -153,7 +114,7 @@ export async function runTurnBriefWith({ argv, ownerJudgement }: TurnBriefReques
   if (values["contracts"] === true) {
     return printCapabilityContracts({ home, values });
   }
-  const target = await admittedTargetOrRefusal({ home, values });
+  const target = await admittedTargetOrRefusal({ askLedgers, home, values });
   if ("code" in target) {
     return target.code;
   }
@@ -162,7 +123,16 @@ export async function runTurnBriefWith({ argv, ownerJudgement }: TurnBriefReques
     logger.error({ msg: execution.error });
     return EXIT_USAGE;
   }
-  return compose({ home, host: execution.host, mode: execution.mode, ownerJudgement, target, values });
+  return compose({
+    askLedgers,
+    home,
+    host: execution.host,
+    mode: execution.mode,
+    ownerJudgement,
+    target,
+    values,
+    witnessJournal,
+  });
 }
 
 /**
@@ -220,23 +190,6 @@ async function printCapabilityContracts({
     }
   }
   return EXIT_OK;
-}
-
-/** The `--mode`/`--host` pair, resolved together so {@link runTurnBrief} stays a flat sequence of refusals. */
-function executionContextFromFlags({
-  values,
-}: {
-  values: Readonly<Record<string, string | boolean>>;
-}): { readonly mode: TurnInvocationMode; readonly host: VisibleSessionHost } | { readonly error: string } {
-  const modeOutcome = invocationModeFromFlags({ values });
-  if ("error" in modeOutcome) {
-    return { error: `${modeOutcome.error}\n${TURN_BRIEF_USAGE}` };
-  }
-  const hostOutcome = visibleSessionHostOfFlags({ values });
-  if ("error" in hostOutcome) {
-    return { error: hostOutcome.error };
-  }
-  return { host: hostOutcome.host, mode: modeOutcome.mode };
 }
 
 /**
@@ -342,34 +295,73 @@ function overwriteOfStartedBriefRefusal({
   );
 }
 
+/**
+ * The started turn this brief belongs to: the `--turn-id`/`--working-ts` flags, reconciled with what the ask
+ * ledger already recorded for the ask.
+ *
+ * @param askLedgers the ask ledgers the recorded started turn is read from
+ * @param target the brief's target
+ * @param values the parsed flag values
+ * @returns the started ref (`undefined` when no turn has started), or the exit code once a refusal was logged
+ */
+async function startedRefOrExit({
+  askLedgers,
+  home,
+  target,
+  values,
+}: {
+  askLedgers: SlackAskLedgers;
+  home: string;
+  target: BriefTarget;
+  values: Readonly<Record<string, string | boolean>>;
+}): Promise<
+  | { readonly code: number }
+  | { readonly startedRef: Parameters<typeof overwriteOfStartedBriefRefusal>[0]["startedRef"] }
+> {
+  const started = startedFromFlags({ values });
+  if ("error" in started) {
+    logger.error({ msg: started.error });
+    logger.error({ msg: TURN_BRIEF_USAGE });
+    return { code: EXIT_USAGE };
+  }
+  const reconciledStarted = await resolvedStarted({
+    asks: askLedgers.asks,
+    flagsStarted: started.started,
+    home,
+    target,
+  });
+  if (reconciledStarted.isErr()) {
+    logger.error({ msg: reconciledStarted.error.message });
+    return { code: EXIT_ERROR };
+  }
+  return { startedRef: reconciledStarted.value };
+}
+
 /** Build the brief, write it, print it — no world model is loaded here, or by anything a live turn calls. */
 async function compose({
+  askLedgers,
   home,
   host,
   mode,
   ownerJudgement,
   target,
   values,
+  witnessJournal,
 }: {
+  askLedgers: SlackAskLedgers;
   home: string;
   host: VisibleSessionHost;
   mode: TurnInvocationMode;
   ownerJudgement: OwnerDirectivePort;
   target: BriefTarget;
   values: Readonly<Record<string, string | boolean>>;
+  witnessJournal: WitnessJournalPort;
 }): Promise<number> {
-  const started = startedFromFlags({ values });
-  if ("error" in started) {
-    logger.error({ msg: started.error });
-    logger.error({ msg: TURN_BRIEF_USAGE });
-    return EXIT_USAGE;
+  const started = await startedRefOrExit({ askLedgers, home, target, values });
+  if ("code" in started) {
+    return started.code;
   }
-  const reconciledStarted = resolvedStarted({ flagsStarted: started.started, home, target });
-  if (reconciledStarted.isErr()) {
-    logger.error({ msg: reconciledStarted.error.message });
-    return EXIT_ERROR;
-  }
-  const startedRef = reconciledStarted.value;
+  const { startedRef } = started;
   const rides = ridesFromFlags({ target, values });
   if ("error" in rides) {
     logger.error({ msg: rides.error });
@@ -392,6 +384,7 @@ async function compose({
     return EXIT_ERROR;
   }
   return writeAndRenderBrief({
+    askLedgers,
     home,
     path,
     ridesOn: rides.ridesOn,
@@ -400,6 +393,7 @@ async function compose({
     startedRef,
     target,
     unavailableCapabilities: judgementInput.unavailableCapabilities,
+    witnessJournal,
   });
 }
 

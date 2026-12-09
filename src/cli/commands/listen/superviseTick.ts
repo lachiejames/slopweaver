@@ -8,10 +8,11 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { readSupervisorEventsTail } from "../../../events/store.js";
+import { readSupervisorEventsTail, type SupervisorEventPort } from "../../../events/store.js";
 import { logger } from "../../../lib/logger.js";
 import { type ListenScope, UNSCOPED } from "../../../live/listen/scope.js";
 import type { ListenerLiveness } from "../../../live/listen/supervise/liveness.js";
+import type { ListenerArmPort } from "../../../live/listen/supervise/ports.js";
 import {
   escalationStanding,
   type ListenerDeathReason,
@@ -19,13 +20,7 @@ import {
   rearmDecision,
 } from "../../../live/listen/supervise/rearm.js";
 import { listenerGrade } from "../../../live/listen/supervise/report.js";
-import {
-  appendListenerArmEvent,
-  clearListenerArm,
-  listenerLogsDir,
-  readListenerArm,
-  readListenerArmEvents,
-} from "../../../live/listen/supervise/store.js";
+import { clearListenerArm, listenerLogsDir, readListenerArm } from "../../../live/listen/supervise/store.js";
 import {
   listenerDegradedEvent,
   listenerResponseEvent,
@@ -56,12 +51,22 @@ export type SuperviseOutcome =
  * process every fifteen seconds and remembers nothing, so the only thing that can tell it whether the warning
  * already stands is what it already published.
  */
-function publishDegraded({ home, liveness, nowMs }: { home: string; liveness: ListenerLiveness; nowMs: number }): void {
+async function publishDegraded({
+  events,
+  home,
+  liveness,
+  nowMs,
+}: {
+  events: SupervisorEventPort;
+  home: string;
+  liveness: ListenerLiveness;
+  nowMs: number;
+}): Promise<void> {
   const grade = listenerGrade({ liveness });
   if (grade !== "degraded") {
     return;
   }
-  const tail = readSupervisorEventsTail({ home });
+  const tail = await readSupervisorEventsTail({ events, home });
   const event = listenerDegradedEvent({
     armId: "armId" in liveness ? liveness.armId : undefined,
     atIso: new Date(nowMs).toISOString(),
@@ -71,7 +76,7 @@ function publishDegraded({ home, liveness, nowMs }: { home: string; liveness: Li
     why: livenessLine({ liveness }),
   });
   if (event !== undefined) {
-    publish({ event, home });
+    await publish({ event, events, home });
   }
 }
 
@@ -82,11 +87,22 @@ function publishDegraded({ home, liveness, nowMs }: { home: string; liveness: Li
  * that had to read the printed line back would be asserting on the renderer instead of on what was decided.
  * That division is this file's whole shape — this code decides, the visible session acts.
  *
+ * A journal the store cannot give back is never judged empty: an unreadable journal hides a standing escalation
+ * and the deaths in the window, so the tick answers `escalate` naming the refusal and arms nothing.
+ *
+ * @param arms the store's arm journal
  * @param home the Slopweaver home whose arm record, journal and heartbeat this tick reads
- * @param queuePath where a re-armed listener should durably append captured tags
  * @returns what the session should do about what this tick found
  */
-export function superviseTick({ home, queuePath }: { home: string; queuePath: string }): SuperviseOutcome {
+export async function superviseTick({
+  arms,
+  events,
+  home,
+}: {
+  arms: ListenerArmPort;
+  events: SupervisorEventPort;
+  home: string;
+}): Promise<SuperviseOutcome> {
   const nowMs = Date.now();
   // Read BEFORE anything clears it: a re-arm after this arm's death must stay inside the conversations it was
   // scoped to, and the record is the only place that scope survives the process.
@@ -106,21 +122,22 @@ export function superviseTick({ home, queuePath }: { home: string; queuePath: st
   // of it right now is exactly what missed three reaps in a row: by the time anything ran again the
   // listener had been replaced, so the current arm looked healthy and the dead one was never accounted for.
   // Reconciling first means this tick counts those deaths even though it was not alive to watch them.
-  const { liveness, problems } = reconcileTick({ home, nowMs });
+  const { liveness, problems } = await reconcileTick({ arms, events, home, nowMs });
   for (const problem of problems) {
     logger.error({ msg: `listen supervise: ${problem}` });
   }
   const death = deathOf({ liveness });
   if (death === undefined) {
-    publishDegraded({ home, liveness, nowMs });
-    return livingOutcome({ home, liveness, queuePath });
+    await publishDegraded({ events, home, liveness, nowMs });
+    return livingOutcome({ arms, home, liveness });
   }
   return deathOutcome({
+    arms,
     death,
+    events,
     home,
     liveness,
     nowMs,
-    queuePath,
     scope: deadArmScope,
     threadReplyChannels: deadArmThreadReplies,
   });
@@ -130,23 +147,27 @@ export function superviseTick({ home, queuePath }: { home: string; queuePath: st
  * What a tick concludes when nothing died — carry on, hold under a standing escalation, or hand back the
  * command for the arm that is not running.
  */
-function livingOutcome({
+async function livingOutcome({
+  arms,
   home,
   liveness,
-  queuePath,
 }: {
+  arms: ListenerArmPort;
   home: string;
   liveness: ListenerLiveness;
-  queuePath: string;
-}): SuperviseOutcome {
+}): Promise<SuperviseOutcome> {
   if (liveness.state !== "unarmed") {
     return { action: "none", liveness };
   }
   // An escalation STANDS until a person does something about it. Handing back an arm command here would
   // let the session re-arm on the very next tick and make the whole bounded-retry contract decoration —
   // measured live, which is exactly what the first implementation did.
-  const standing = readListenerArmEvents({ home });
-  if (standing.isOk() && escalationStanding({ events: standing.value })) {
+  const standing = await arms.readAll({ home });
+  if (standing.isErr()) {
+    // A journal nobody could read may hold the standing escalation, so arming from it would break the contract.
+    return { action: "escalate", liveness, why: standing.error.message };
+  }
+  if (escalationStanding({ events: standing.value.events })) {
     return { action: "held", liveness };
   }
   const logsDir = listenerLogsDir({ home });
@@ -159,7 +180,7 @@ function livingOutcome({
   return {
     action: "arm",
     liveness,
-    plan: armPlan({ armId: randomUUID().slice(0, 8), home, logsDir: logsDir.value, queuePath, scope: UNSCOPED }),
+    plan: armPlan({ armId: randomUUID().slice(0, 8), home, logsDir: logsDir.value, queue: true, scope: UNSCOPED }),
   };
 }
 
@@ -176,60 +197,111 @@ function livingOutcome({
  * counts the death being decided about itself, so leaving it in counts it twice; measured live
  * 2026, where the very first kill of a fresh home reported "death 2".
  *
+ * @param arms the store's arm journal
  * @param death the death this tick is deciding about
  * @param home the Slopweaver home
  * @param nowMs the current instant, epoch milliseconds
- * @returns re-arm, or escalate with the sentence to record for the owner
+ * @returns re-arm, or escalate with the sentence to record for the owner — escalate too when the journal that the
+ *   count would come from cannot be read, since arming blind is what the bounded-retry contract forbids
  */
-function decideAfterDeath({
+async function decideAfterDeath({
+  arms,
   death,
   home,
   nowMs,
 }: {
+  arms: ListenerArmPort;
   death: { readonly reason: ListenerDeathReason; readonly armId: string; readonly pid: number };
   home: string;
   nowMs: number;
-}): RearmDecision {
-  const journalled = readListenerArmEvents({ home });
-  const priorDeaths = (journalled.isOk() ? journalled.value : []).filter(
+}): Promise<RearmDecision | { readonly action: "unreadable"; readonly why: string }> {
+  const journalled = await arms.readAll({ home });
+  if (journalled.isErr()) {
+    return { action: "unreadable", why: journalled.error.message };
+  }
+  const priorDeaths = journalled.value.events.filter(
     (event) => !(event.kind === "died" && event.armId === death.armId),
   );
   return rearmDecision({ events: priorDeaths, nowMs });
 }
 
+/**
+ * Journal an escalation, and clear the arm record only once it stands.
+ *
+ * An escalation that was not journalled does not STAND: the arm record is left so the next tick judges it again.
+ *
+ * @param arms the store's arm journal
+ * @param armId the dead arm the escalation is about
+ * @param atIso the tick's instant, stamped on the journal line
+ * @param liveness the liveness the tick read, carried into the outcome
+ * @param why the sentence to record for the owner
+ * @returns the escalate outcome, its `why` naming a failed journal write when there was one
+ */
+async function journalEscalation({
+  arms,
+  armId,
+  atIso,
+  home,
+  liveness,
+  why,
+}: {
+  arms: ListenerArmPort;
+  armId: string;
+  atIso: string;
+  home: string;
+  liveness: ListenerLiveness;
+  why: string;
+}): Promise<SuperviseOutcome> {
+  const escalated = await arms.append({ event: { armId, atIso, kind: "escalated", why }, home });
+  if (escalated.isErr()) {
+    return { action: "escalate", liveness, why: `${why} (not journalled: ${escalated.error.message})` };
+  }
+  clearListenerArm({ home });
+  return { action: "escalate", liveness, why };
+}
+
 /** Publish the tick's RESPONSE to a death, and decide between a re-arm and an escalation. */
-function deathOutcome({
+async function deathOutcome({
+  arms,
   death,
+  events,
   home,
   liveness,
   nowMs,
-  queuePath,
   scope,
   threadReplyChannels,
 }: {
+  arms: ListenerArmPort;
   death: { readonly reason: ListenerDeathReason; readonly armId: string; readonly pid: number };
+  events: SupervisorEventPort;
   home: string;
   liveness: ListenerLiveness;
   nowMs: number;
-  queuePath: string;
   scope: ListenScope;
   threadReplyChannels: readonly string[];
-}): SuperviseOutcome {
+}): Promise<SuperviseOutcome> {
   const logsDir = listenerLogsDir({ home });
   if (logsDir.isErr()) {
     // The same directory holds the arm record this would clear, so nothing below could be carried out either.
     return { action: "escalate", liveness, why: logsDir.error.message };
   }
   const atIso = new Date(nowMs).toISOString();
-  const decision = decideAfterDeath({ death, home, nowMs });
+  const decision = await decideAfterDeath({ arms, death, home, nowMs });
+  if (decision.action === "unreadable") {
+    // The journal cannot be counted, so the bounded-retry contract cannot be kept: neither re-arm nor journal nor
+    // clear the arm record — the next tick sees the same death and tries again once the store answers.
+    return { action: "escalate", liveness, why: decision.why };
+  }
   const escalatedWhy = decision.action === "escalate" ? decision.why : undefined;
   // The `died` event is already on the stream — `reconcileTick` published it when it journalled the death.
   // Publishing it again here would double-count every outage for a supervisor filtering on `alert`.
-  publish({ event: listenerResponseEvent({ armId: death.armId, atIso, escalatedWhy, pid: death.pid }), home });
+  await publish({
+    event: listenerResponseEvent({ armId: death.armId, atIso, escalatedWhy, pid: death.pid }),
+    events,
+    home,
+  });
   if (escalatedWhy !== undefined) {
-    appendListenerArmEvent({ event: { armId: death.armId, atIso, kind: "escalated", why: escalatedWhy }, home });
-    clearListenerArm({ home });
-    return { action: "escalate", liveness, why: escalatedWhy };
+    return journalEscalation({ armId: death.armId, arms, atIso, home, liveness, why: escalatedWhy });
   }
   clearListenerArm({ home });
   return {
@@ -240,7 +312,7 @@ function deathOutcome({
       armId: randomUUID().slice(0, 8),
       home,
       logsDir: logsDir.value,
-      queuePath,
+      queue: true,
       scope,
       threadReplyChannels,
     }),

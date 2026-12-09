@@ -27,8 +27,9 @@
  * has asked for the ledger; answering "no history" would render a page claiming a quiet fleet from a missing
  * file, which is the exact class every `unavailable` arm in `./tickTypes.ts` exists to close.
  */
-import { existsSync, mkdirSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 
 import { acquireOperationLockDetailed } from "../admit/operationLock.js";
 import { localDayKey } from "../briefing/localDay.js";
@@ -85,6 +86,29 @@ export function supervisorLedgerDir({ home }: { home?: string } = {}): string {
  */
 export function supervisorTickLedgerPath({ home }: { home?: string } = {}): string {
   return join(supervisorLedgerDir(home !== undefined ? { home } : {}), "supervisor-ticks.jsonl");
+}
+
+/**
+ * Whether the tick ledger already holds one id, streamed line by line — the ledger has no ceiling.
+ *
+ * @param home the state home
+ * @param tickId the id to look for
+ * @returns true when a row carries it; false for an absent ledger
+ */
+export async function supervisorTickLedgerHas({ home, tickId }: { home: string; tickId: string }): Promise<boolean> {
+  const path = supervisorTickLedgerPath({ home });
+  if (!existsSync(path)) {
+    return false;
+  }
+  const needle = `"tickId":${JSON.stringify(tickId)}`;
+  const lines = createInterface({ crlfDelay: Infinity, input: createReadStream(path, "utf8") });
+  for await (const line of lines) {
+    if (line.includes(needle)) {
+      lines.close();
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

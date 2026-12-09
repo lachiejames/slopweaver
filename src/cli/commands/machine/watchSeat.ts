@@ -6,10 +6,12 @@
  * `timeout 90 slopweaver machine watch --once` at load 27 on 15 cores, the board row
  * `machine-load-hold-on-cpu-78c76a41` was registered, and `cmux spawn` outlived the 90s — so the process died
  * before its only append, and the board row's `--evidence` cited a dispatch id the register never held. Four
- * seats in a day ended that way (`grep -c <id> $SLOPWEAVER_HOME/live/machine/dispatches.jsonl` on any
+ * seats in a day ended that way (`slopweaver machine dispatches --all --json` holds no row with the id on any
  * `machine-load-*` board row's evidence). Recording before the spawn makes that id exist, for every reader that
  * knows the `registered` arm, the moment a board row cites it; the watch's final append replaces the line when
- * the seat reports. A reader built before the arm drops the line — `DispatchSeat` states that residue.
+ * the seat reports. A reader built before the arm drops the line — `DispatchSeat` states that residue. The
+ * `registered` append is AWAITED before the spawn starts: it is a store write, and a spawn started first could hold
+ * the process before the row committed, which is the orphan this step exists to prevent.
  *
  * The gap left, and why it stays: a kill landing between `register` returning and that append — milliseconds,
  * against the minutes the spawn used to leave open — still orphans the board row. Closing it would mean a
@@ -25,7 +27,7 @@
  * one cannot be seated: `../cmux/spawnPreflight.ts` answers *"names no `repo:`, so there is nowhere to open a
  * worktree in"* and exits 2. The watcher registered its row with no `--repo` from the day it shipped, so it
  * NEVER SEATED ANYTHING — MEASURED on this machine: all 20 rows in
- * `$SLOPWEAVER_HOME/live/machine/dispatches.jsonl` carry `seated.kind: "none"`,
+ * the register (`slopweaver machine dispatches --all --json`) carry `seated.kind: "none"`,
  * and 17 of them read `cmux spawn exited 2`. Fifteen unseatable p1 rows were left standing on the board.
  * Reproduce it against any of them: `slopweaver cmux spawn <slug> --model opus --home <a home holding it>`.
  *
@@ -50,7 +52,7 @@ import { workspaceRegisterArgv } from "../../../handover/workspace.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
 import type { DispatchRow, DispatchSeat } from "../../../live/machine/dispatchRow.js";
-import { dispatchRegisterPath } from "../../../live/machine/dispatchStore.js";
+import { dispatchRowAddress } from "../../../live/machine/dispatchStore.js";
 import { EXIT_DEFERRED, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { runCmuxSpawnPastBackoff } from "../cmux/run.js";
 import { runHandoverRegister } from "../handover/askRowRun.js";
@@ -93,7 +95,7 @@ export function seatRegisterArgv({
     `${row.triggers.includes("disk-unrelieved") ? "disk the prune has not relieved" : "anomalous machine load"}: ${row.subject.why}`,
     "--finding",
     "--evidence",
-    `${dispatchRegisterPath({ home })}#${row.id}`,
+    dispatchRowAddress({ id: row.id }),
     "--priority",
     "p1",
     "--slug",
@@ -198,7 +200,7 @@ export async function openSeat({
   home: string;
   checkoutFor: (args: { home: string }) => Result<string>;
   register: (args: { argv: readonly string[] }) => Promise<Result<void>>;
-  recordRegistered: (args: { slug: string }) => void;
+  recordRegistered: (args: { slug: string }) => Promise<void>;
   openWorkspace: (args: { argv: readonly string[] }) => Promise<Result<void>>;
 }): Promise<DispatchSeat> {
   const slug = seatSlug({ row });
@@ -210,7 +212,7 @@ export async function openSeat({
   if (registered.isErr()) {
     return { kind: "none", why: `could not register a board row: ${registered.error.join("; ")}` };
   }
-  recordRegistered({ slug });
+  await recordRegistered({ slug });
   const opened = await openWorkspace({ argv: seatSpawnArgv({ home, slug }) });
   if (opened.isErr()) {
     return { kind: "none", why: `board row ${slug} registered, but cmux spawn failed: ${opened.error.join("; ")}` };
@@ -228,7 +230,7 @@ export function productionSeat({
   home,
 }: {
   home: string;
-}): (args: { row: DispatchRow; recordRegistered: (args: { slug: string }) => void }) => Promise<DispatchSeat> {
+}): (args: { row: DispatchRow; recordRegistered: (args: { slug: string }) => Promise<void> }) => Promise<DispatchSeat> {
   return ({ row, recordRegistered }) =>
     openSeat({
       checkoutFor: ({ home: stateHome }) => checkoutForRunningRepo({ home: stateHome, verb: "machine watch" }),

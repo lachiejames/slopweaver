@@ -7,7 +7,8 @@ never from this tree. The generic rows every install carries are [declared rows]
 slopweaver automation register-standing --repo acme/acme-admin --dry-run
 ```
 
-That adds the registration to `live/recipe/team-repositories.json` (strict schema, sorted, lower-cased) and then
+That adds the registration to the store's `recipe-team-repositories` register (strict schema, sorted, lower-cased,
+one compare-and-set) and then
 writes the rows exactly as the generic ones are written. `teamStandingRows` (`src/live/automation/teamStandingRows.ts`)
 is the template; `declaredStandingRows` resolves generic plus registered rows from a home. A registry an earlier
 build wrote, whose entries also carried the logins its top-ups raised pull requests as, still reads: each entry
@@ -23,8 +24,8 @@ Every id is keyed on the repository's name, so `acme/acme-admin` declares:
 | `error-tracking-batch-acme-admin` | `0 9 * * 1`    | declared HELD, seated ([error-tracking batch](error-tracking-batch.md)) |
 
 **No vulnerability-fix top-up is declared here.** Its cadence, cap, merge hold, title convention, post and
-evidence are all the installation's own policy, so an installation writes its own `verb-run` row under
-`live/recipe/definitions/` carrying them as flags ([the flywheel](../../vulnerability-fix/reference/the-flywheel.md)).
+evidence are all the installation's own policy, so an installation keeps its own `verb-run` row in the store's
+`recipe-definitions` register carrying them as flags ([the flywheel](../../vulnerability-fix/reference/the-flywheel.md)).
 
 **The error-tracking batch is declared HELD.** Its argv is the `datadog errors` blast-radius worklist (`--from 7d
 --state for-review --order count`), Monday 09:00 install-local. Its declaration carries a hold only the owner's

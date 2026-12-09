@@ -10,21 +10,25 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { unwrap } from "#lib/result.js";
 
+import type { RecipeSlotAttemptPort } from "../../../../../live/automation/slotAttemptPort.js";
 import {
   giveBackUnstartedAttempt,
   readSlotAttempt,
   releaseSlotAttempt,
 } from "../../../../../live/automation/slotLedger.js";
 import { startSeatedRun } from "../../../../../live/automation/slotSeatedRun.js";
+import { memoryRecipeSlotAttemptPort } from "../../../../recipeStore/slotAttemptFake.js";
 import { RECIPE, SEATED_PID, SLOT, takeSlot } from "./harness.js";
 
 let home: string;
+let slotAttempts: RecipeSlotAttemptPort;
 
 const take = ({ holderToken, nowIso }: { holderToken: string; nowIso: string }) =>
-  takeSlot({ holderToken, home, nowIso });
+  takeSlot({ holderToken, home, nowIso, slotAttempts });
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "slot-ledger-"));
+  slotAttempts = memoryRecipeSlotAttemptPort();
 });
 
 afterEach(() => {
@@ -32,10 +36,11 @@ afterEach(() => {
 });
 
 describe("releaseSlotAttempt", () => {
-  it("gives a firing back so it reads open again, which is right for a spawn that never started", () => {
-    unwrap(take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
+  it("gives a firing back so it reads open again, which is right for a spawn that never started", async () => {
+    unwrap(await take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
     unwrap(
-      releaseSlotAttempt({
+      await releaseSlotAttempt({
+        slotAttempts,
         holderToken: "tok-1",
         home,
         nowIso: "2026-09-16T12:02:00.000Z",
@@ -43,13 +48,14 @@ describe("releaseSlotAttempt", () => {
         slotIso: SLOT,
       }),
     );
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
-    expect(unwrap(take({ holderToken: "tok-2", nowIso: "2026-09-16T12:03:00.000Z" })).kind).toBe("taken");
+    expect(unwrap(await readSlotAttempt({ slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
+    expect(unwrap(await take({ holderToken: "tok-2", nowIso: "2026-09-16T12:03:00.000Z" })).kind).toBe("taken");
   });
 
-  it("refuses to give back a firing this caller does not hold", () => {
-    unwrap(take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
-    const released = releaseSlotAttempt({
+  it("refuses to give back a firing this caller does not hold", async () => {
+    unwrap(await take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
+    const released = await releaseSlotAttempt({
+      slotAttempts,
       holderToken: "tok-9",
       home,
       nowIso: "2026-09-16T12:02:00.000Z",
@@ -60,8 +66,9 @@ describe("releaseSlotAttempt", () => {
     expect(released._unsafeUnwrapErr().code).toBe("SLOT_TOKEN_MISMATCH");
   });
 
-  it("is a no-op on a firing nobody holds, so tidy-up never has to branch", () => {
-    const released = releaseSlotAttempt({
+  it("is a no-op on a firing nobody holds, so tidy-up never has to branch", async () => {
+    const released = await releaseSlotAttempt({
+      slotAttempts,
       holderToken: "tok-1",
       home,
       nowIso: "2026-09-16T12:02:00.000Z",
@@ -73,10 +80,11 @@ describe("releaseSlotAttempt", () => {
 });
 
 describe("giveBackUnstartedAttempt", () => {
-  it("removes an attempt nothing has started, so the firing reads open again", () => {
-    unwrap(take({ holderToken: "seat-a", nowIso: "2026-09-16T12:01:00.000Z" }));
+  it("removes an attempt nothing has started, so the firing reads open again", async () => {
+    unwrap(await take({ holderToken: "seat-a", nowIso: "2026-09-16T12:01:00.000Z" }));
     const given = unwrap(
-      giveBackUnstartedAttempt({
+      await giveBackUnstartedAttempt({
+        slotAttempts,
         holderToken: "seat-a",
         home,
         nowIso: "2026-09-16T12:02:00.000Z",
@@ -85,14 +93,15 @@ describe("giveBackUnstartedAttempt", () => {
       }),
     );
     expect(given).toEqual({ kind: "given-back" });
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
+    expect(unwrap(await readSlotAttempt({ slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
   });
 
-  it("refuses to remove an attempt whose run STARTED after it was read — the r1 counterexample", () => {
+  it("refuses to remove an attempt whose run STARTED after it was read — the r1 counterexample", async () => {
     // The caller read the row unstarted; between that read and this call another invocation started it.
-    unwrap(take({ holderToken: "seat-a", nowIso: "2026-09-16T12:01:00.000Z" }));
+    unwrap(await take({ holderToken: "seat-a", nowIso: "2026-09-16T12:01:00.000Z" }));
     unwrap(
-      startSeatedRun({
+      await startSeatedRun({
+        slotAttempts,
         holderPid: SEATED_PID,
         holderToken: "seat-a",
         home,
@@ -102,7 +111,8 @@ describe("giveBackUnstartedAttempt", () => {
       }),
     );
     const given = unwrap(
-      giveBackUnstartedAttempt({
+      await giveBackUnstartedAttempt({
+        slotAttempts,
         holderToken: "seat-a",
         home,
         nowIso: "2026-09-16T12:02:00.000Z",
@@ -111,14 +121,15 @@ describe("giveBackUnstartedAttempt", () => {
       }),
     );
     expect(given).toEqual({ at: "2026-09-16T12:01:30.000Z", kind: "started" });
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.runStartedAtIso).toBe(
-      "2026-09-16T12:01:30.000Z",
-    );
+    expect(
+      unwrap(await readSlotAttempt({ slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.runStartedAtIso,
+    ).toBe("2026-09-16T12:01:30.000Z");
   });
 
-  it("refuses another token's attempt, and treats an already-gone row as given back", () => {
-    unwrap(take({ holderToken: "seat-a", nowIso: "2026-09-16T12:01:00.000Z" }));
-    const other = giveBackUnstartedAttempt({
+  it("refuses another token's attempt, and treats an already-gone row as given back", async () => {
+    unwrap(await take({ holderToken: "seat-a", nowIso: "2026-09-16T12:01:00.000Z" }));
+    const other = await giveBackUnstartedAttempt({
+      slotAttempts,
       holderToken: "seat-b",
       home,
       nowIso: "2026-09-16T12:02:00.000Z",
@@ -128,7 +139,8 @@ describe("giveBackUnstartedAttempt", () => {
     expect(other.isErr()).toBe(true);
     expect(other._unsafeUnwrapErr().code).toBe("SLOT_TOKEN_MISMATCH");
     const gone = unwrap(
-      giveBackUnstartedAttempt({
+      await giveBackUnstartedAttempt({
+        slotAttempts,
         holderToken: "seat-a",
         home,
         nowIso: "2026-09-16T12:02:00.000Z",

@@ -1,9 +1,9 @@
 /**
- * WHAT AN ASK'S REVIEW LOOKS LIKE ON DISK RIGHT NOW — the one reader every verb that weighs a reviewer
+ * WHAT AN ASK'S REVIEW LOOKS LIKE IN THE STORE RIGHT NOW — the one reader every verb that weighs a reviewer
  * against a clock goes through.
  *
  * `./leaseJudgement.ts` declares the {@link ReviewPosture} shape and decides what it MEANS; this file is the
- * only thing that builds one from the files on disk. Two very different callers read it, and that is the
+ * only thing that builds one from the stored records. Two very different callers read it, and that is the
  * point rather than a coincidence:
  *
  * - `../../cli/commands/turn/dispatchSweep.ts` asks whether the worker's lease may end the turn.
@@ -17,13 +17,16 @@
  * written. Two verbs judging one state from two readers is how that divergence happens, so there is one
  * reader.
  */
+import { err, ok, type Result } from "#lib/result.js";
+
 import type { AskIdentity } from "../ask/identity.js";
 import { verdictIsSendable } from "./answerFreeze.js";
 import type { ReviewPosture } from "./leaseJudgement.js";
 import { reviewRoundInFlight } from "./reviewRoundInFlight.js";
-import { readReviewRecord, readVerdictFile } from "./reviewStore.js";
+import { type ReviewStores, readReviewRecord, readVerdictFile } from "./reviewStore.js";
 import { reviewedBytesStillInHand } from "./turnJournal.js";
-import { readTurnJournal } from "./turnJournalStore.js";
+import { readTurnJournal, type TurnJournalPort } from "./turnJournalStore.js";
+import type { TurnRecordError } from "./turnRecordErrors.js";
 
 /**
  * Whether a reviewed answer's bytes are still waiting to be posted — false once the dispatch's first answer
@@ -44,7 +47,7 @@ export function verdictUnposted({
 }
 
 /**
- * What an ask's review looks like on disk right now, for a clock judgement to weigh against.
+ * What an ask's review looks like in the store right now, for a clock judgement to weigh against.
  *
  * Reads rather than infers, and every uncertainty collapses to the posture that grants NO exemption: no
  * record, an unreadable one, a verdict that is absent, invalid, or bound to a different answer than the one
@@ -87,32 +90,43 @@ export function verdictUnposted({
  * @param askIdentity the ask being judged
  * @param home the resolved state home
  * @param postedDigest the digest of the first answer this dispatch already posted, or `undefined` when none
- * @returns the posture `./leaseJudgement.ts` reads
+ * @param turnRecords the review and journal ports
+ * @returns the posture `./leaseJudgement.ts` reads, or the store's refusal — an outage never reads as "no review"
  */
-export function reviewPostureOf({
+export async function reviewPostureOf({
   askIdentity,
   home,
   postedDigest,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   home: string;
   postedDigest?: string | undefined;
-}): ReviewPosture {
-  const record = readReviewRecord({ askIdentity, home });
-  if (record === undefined) {
-    return { hasUsableVerdict: false, inFlight: false, recordOpen: false, spawnedAt: undefined };
+  turnRecords: ReviewStores & { readonly journal: TurnJournalPort };
+}): Promise<Result<ReviewPosture, TurnRecordError>> {
+  const record = await readReviewRecord({ askIdentity, home, turnRecords });
+  if (record.isErr()) {
+    return err(record.error);
   }
-  const read = readVerdictFile({ record });
+  if (record.value === undefined) {
+    return ok({ hasUsableVerdict: false, inFlight: false, recordOpen: false, spawnedAt: undefined });
+  }
+  const standing = record.value;
+  const read = await readVerdictFile({ home, record: standing, turnRecords });
+  const rows = await readTurnJournal({ askIdentity, home, turnRecords });
+  if (rows.isErr()) {
+    return err(rows.error);
+  }
   const usable =
     read.kind === "present" &&
     verdictIsSendable({ verdict: read.verdict }) &&
-    read.verdict.answerDigest === record.answerDigest &&
-    verdictUnposted({ postedDigest, reviewedDigest: record.answerDigest }) &&
-    reviewedBytesStillInHand({ reviewedDigest: record.answerDigest, rows: readTurnJournal({ askIdentity, home }) });
-  return {
+    read.verdict.answerDigest === standing.answerDigest &&
+    verdictUnposted({ postedDigest, reviewedDigest: standing.answerDigest }) &&
+    reviewedBytesStillInHand({ reviewedDigest: standing.answerDigest, rows: rows.value });
+  return ok({
     hasUsableVerdict: usable,
-    inFlight: reviewRoundInFlight({ record, verdictRead: read }),
-    recordOpen: record.releasedAt === undefined,
-    spawnedAt: record.spawnedAt,
-  };
+    inFlight: reviewRoundInFlight({ record: standing, verdictRead: read }),
+    recordOpen: standing.releasedAt === undefined,
+    spawnedAt: standing.spawnedAt,
+  });
 }

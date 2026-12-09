@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+/**
+ * `writeStandingRows` over the definitions register's in-memory store: an absent declared row is created, a row the
+ * read found present is left, an earlier build's untouched row is brought forward by one compare-and-set, and every
+ * row this build's own reader refuses is refused rather than written. An occupied key is seeded through the register's
+ * real one-time import of the throwaway home's RETIRED definitions directory.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,6 +17,8 @@ import { RESYNC_KIND } from "../../../../live/automation/kinds.js";
 import type { StandingRow } from "../../../../live/automation/standingRow.js";
 import { standingRowLines, writeStandingRows } from "../../../../live/automation/standingRowStore.js";
 import { VERB_RUN_KIND } from "../../../../live/automation/verbRun.js";
+import { stateHomePaths } from "../../../../stateHome.js";
+import { memoryRecipeDefinitionPort, memoryRecipeDefinitionRegister } from "../../../recipeStore/definitionFake.js";
 
 const ROW: StandingRow = {
   definition: {
@@ -27,122 +35,89 @@ const ROW: StandingRow = {
   why: "nothing else removes a worktree",
 };
 
-let dir = "";
+/** Where every outcome names the row it wrote. */
+const ROW_PATH = "recipe-definitions/worktree-prune";
+
+let home = "";
+let register = memoryRecipeDefinitionRegister();
+let definitions = memoryRecipeDefinitionPort({ register });
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "standing-rows-"));
+  home = mkdtempSync(join(tmpdir(), "standing-rows-"));
+  register = memoryRecipeDefinitionRegister();
+  definitions = memoryRecipeDefinitionPort({ register });
 });
 
 afterEach(() => {
-  rmSync(dir, { force: true, recursive: true });
+  rmSync(home, { force: true, recursive: true });
 });
 
+/** Seed the row's key with a RETIRED file, imported into the register on its first read. */
+function seeded({ text }: { text: string }): void {
+  const dir = stateHomePaths({ home }).live.recipe.definitionsDir;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "worktree-prune.json"), text, "utf8");
+}
+
+/** The row's stored document, or `undefined` when the register holds none. */
+async function stored(): Promise<unknown> {
+  return unwrap(await definitions.get({ home, recipeId: "worktree-prune" }))?.document;
+}
+
+/** One pass over `rows`, against this test's register. */
+function pass({
+  absentIds = [],
+  dryRun = false,
+  rows,
+  supersededIds = [],
+}: {
+  absentIds?: readonly string[];
+  dryRun?: boolean;
+  rows: readonly StandingRow[];
+  supersededIds?: readonly string[];
+}): ReturnType<typeof writeStandingRows> {
+  return writeStandingRows({ absentIds, ambiguousIds: [], definitions, dryRun, home, rows, supersededIds });
+}
+
 describe("writeStandingRows", () => {
-  it("writes an absent row and reports the path it wrote", () => {
-    const definitionsDir = join(dir, "definitions");
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: ["worktree-prune"],
-        definitionsDir,
-        dryRun: false,
-        rows: [ROW],
-        supersededIds: [],
-      }),
-    );
-    expect(report.outcomes).toEqual([
-      { kind: "created", path: join(definitionsDir, "worktree-prune.json"), recipeId: "worktree-prune" },
-    ]);
+  it("writes an absent row and reports the row it wrote", async () => {
+    const report = unwrap(await pass({ absentIds: ["worktree-prune"], rows: [ROW] }));
+    expect(report.outcomes).toEqual([{ kind: "created", path: ROW_PATH, recipeId: "worktree-prune" }]);
   });
 
-  it("writes the declared definition byte for byte, so the store holds what the build declared", () => {
-    const definitionsDir = join(dir, "definitions");
-    unwrap(
-      writeStandingRows({
-        absentIds: ["worktree-prune"],
-        definitionsDir,
-        dryRun: false,
-        rows: [ROW],
-        supersededIds: [],
-      }),
-    );
-    const written: unknown = JSON.parse(readFileSync(join(definitionsDir, "worktree-prune.json"), "utf8"));
-    expect(written).toEqual(ROW.definition);
+  it("writes the declared definition whole, so the store holds what the build declared", async () => {
+    unwrap(await pass({ absentIds: ["worktree-prune"], rows: [ROW] }));
+    expect(await stored()).toEqual(ROW.definition);
   });
 
-  it("writes NOTHING on a dry run while still reporting what it would have written", () => {
-    const definitionsDir = join(dir, "definitions");
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: ["worktree-prune"],
-        definitionsDir,
-        dryRun: true,
-        rows: [ROW],
-        supersededIds: [],
-      }),
-    );
-    expect(report.outcomes).toEqual([
-      { kind: "created", path: join(definitionsDir, "worktree-prune.json"), recipeId: "worktree-prune" },
-    ]);
+  it("writes NOTHING on a dry run while still reporting what it would have written", async () => {
+    const report = unwrap(await pass({ absentIds: ["worktree-prune"], dryRun: true, rows: [ROW] }));
+    expect(report.outcomes).toEqual([{ kind: "created", path: ROW_PATH, recipeId: "worktree-prune" }]);
     expect(report.dryRun).toBe(true);
-    expect(() => readFileSync(join(definitionsDir, "worktree-prune.json"), "utf8")).toThrow();
+    expect(await stored()).toBe(undefined);
   });
 
-  it("leaves a row the read already found present exactly where it is", () => {
-    const definitionsDir = join(dir, "definitions");
-    mkdirSync(definitionsDir, { recursive: true });
-    writeFileSync(join(definitionsDir, "worktree-prune.json"), "SOMEBODY ELSE'S BYTES", "utf8");
-    const report = unwrap(
-      writeStandingRows({ absentIds: [], definitionsDir, dryRun: false, rows: [ROW], supersededIds: [] }),
-    );
+  it("leaves a row the read already found present exactly where it is", async () => {
+    seeded({ text: '{"somebody":"else"}' });
+    const report = unwrap(await pass({ rows: [ROW] }));
     expect(report.outcomes).toEqual([{ kind: "present", recipeId: "worktree-prune" }]);
-    expect(readFileSync(join(definitionsDir, "worktree-prune.json"), "utf8")).toBe("SOMEBODY ELSE'S BYTES");
+    expect(await stored()).toEqual({ somebody: "else" });
   });
 
-  it("REFUSES to write over a path that is occupied even when the read called the id absent", () => {
-    const definitionsDir = join(dir, "definitions");
-    mkdirSync(definitionsDir, { recursive: true });
-    writeFileSync(join(definitionsDir, "worktree-prune.json"), "HALF-WRITTEN", "utf8");
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: ["worktree-prune"],
-        definitionsDir,
-        dryRun: false,
-        rows: [ROW],
-        supersededIds: [],
-      }),
-    );
+  it("REFUSES to write over a key that is occupied even when the read called the id absent, and says why", async () => {
+    seeded({ text: '{"half":"written"}' });
+    const report = unwrap(await pass({ absentIds: ["worktree-prune"], rows: [ROW] }));
     expect(report.outcomes.map((outcome) => outcome.kind)).toEqual(["refused"]);
-    expect(readFileSync(join(definitionsDir, "worktree-prune.json"), "utf8")).toBe("HALF-WRITTEN");
-  });
-
-  it("says WHY it refused, naming the path and that something stands there", () => {
-    const definitionsDir = join(dir, "definitions");
-    mkdirSync(definitionsDir, { recursive: true });
-    writeFileSync(join(definitionsDir, "worktree-prune.json"), "HALF-WRITTEN", "utf8");
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: ["worktree-prune"],
-        definitionsDir,
-        dryRun: false,
-        rows: [ROW],
-        supersededIds: [],
-      }),
-    );
     const refused = report.outcomes.find((outcome) => outcome.kind === "refused")!;
-    expect(refused.reason).toContain("a file already stands there");
-    expect(refused.reason).toContain(join(definitionsDir, "worktree-prune.json"));
+    expect(refused.reason).toBe(
+      `the read of the store found no row \`worktree-prune\` and one stands at ${ROW_PATH} now — left as it is, ` +
+        "because a row this verb did not see is somebody's work",
+    );
+    expect(await stored()).toEqual({ half: "written" });
   });
 
-  it("reports an empty pass for an empty declaration", () => {
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: [],
-        definitionsDir: join(dir, "definitions"),
-        dryRun: false,
-        rows: [],
-        supersededIds: [],
-      }),
-    );
+  it("reports an empty pass for an empty declaration", async () => {
+    const report = unwrap(await pass({ rows: [] }));
     expect(report.outcomes).toEqual([]);
   });
 });
@@ -150,26 +125,20 @@ describe("writeStandingRows", () => {
 describe("standingRowLines", () => {
   it("prints a written row and a tally naming how many were written", () => {
     const lines = standingRowLines({
-      report: {
-        dryRun: false,
-        outcomes: [{ kind: "created", path: "/store/worktree-prune.json", recipeId: "worktree-prune" }],
-      },
+      report: { dryRun: false, outcomes: [{ kind: "created", path: ROW_PATH, recipeId: "worktree-prune" }] },
     });
     expect(lines).toEqual([
-      "wrote worktree-prune · /store/worktree-prune.json",
+      `wrote worktree-prune · ${ROW_PATH}`,
       "automation register-standing · 1 written · 0 refused · 1 row(s) declared",
     ]);
   });
 
   it("says WOULD write on a dry run, so a report can never be read as an act", () => {
     const lines = standingRowLines({
-      report: {
-        dryRun: true,
-        outcomes: [{ kind: "created", path: "/store/worktree-prune.json", recipeId: "worktree-prune" }],
-      },
+      report: { dryRun: true, outcomes: [{ kind: "created", path: ROW_PATH, recipeId: "worktree-prune" }] },
     });
     expect(lines).toEqual([
-      "would write worktree-prune · /store/worktree-prune.json",
+      `would write worktree-prune · ${ROW_PATH}`,
       "automation register-standing · 1 to write · 0 refused · 1 row(s) declared",
     ]);
   });
@@ -203,66 +172,50 @@ describe("writeStandingRows over an earlier build's row", () => {
     definition: { ...ROW.definition, cadence: "0 * * * *" },
     supersedes: [ROW.definition],
   };
-  const storedAt = ({ definitionsDir }: { definitionsDir: string }): string =>
-    readFileSync(join(definitionsDir, "worktree-prune.json"), "utf8");
 
-  const seeded = ({ bytes }: { bytes: string }): string => {
-    const definitionsDir = join(dir, "definitions");
-    mkdirSync(definitionsDir, { recursive: true });
-    writeFileSync(join(definitionsDir, "worktree-prune.json"), bytes, "utf8");
-    return definitionsDir;
-  };
+  /** One bring-forward pass. */
+  const forward = ({ dryRun = false, row = HOURLY }: { dryRun?: boolean; row?: StandingRow } = {}): ReturnType<
+    typeof writeStandingRows
+  > => pass({ dryRun, rows: [row], supersededIds: ["worktree-prune"] });
 
-  it("brings the daily row forward to the hourly declaration", () => {
-    const definitionsDir = seeded({ bytes: DAILY_BYTES });
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: [],
-        definitionsDir,
-        dryRun: false,
-        rows: [HOURLY],
-        supersededIds: ["worktree-prune"],
-      }),
-    );
-    expect(report.outcomes).toEqual([
-      { kind: "brought-forward", path: join(definitionsDir, "worktree-prune.json"), recipeId: "worktree-prune" },
-    ]);
-    const written: unknown = JSON.parse(storedAt({ definitionsDir }));
-    expect(written).toEqual(HOURLY.definition);
+  it("brings the daily row forward to the hourly declaration", async () => {
+    seeded({ text: DAILY_BYTES });
+    const report = unwrap(await forward());
+    expect(report.outcomes).toEqual([{ kind: "brought-forward", path: ROW_PATH, recipeId: "worktree-prune" }]);
+    expect(await stored()).toEqual(HOURLY.definition);
   });
 
-  it("REFUSES when the file was edited after the read called it superseded, and leaves the edit", () => {
+  it("REFUSES when the row was edited after the read called it superseded, and leaves the edit", async () => {
     const paused = DAILY_BYTES.replace('"enabled":true', '"enabled":false');
-    const definitionsDir = seeded({ bytes: paused });
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: [],
-        definitionsDir,
-        dryRun: false,
-        rows: [HOURLY],
-        supersededIds: ["worktree-prune"],
-      }),
-    );
+    seeded({ text: paused });
+    const report = unwrap(await forward());
     expect(report.outcomes.map((outcome) => outcome.kind)).toEqual(["refused"]);
-    expect(storedAt({ definitionsDir })).toBe(paused);
+    expect(await stored()).toEqual(JSON.parse(paused));
   });
 
-  it("REFUSES over bytes that do not parse, rather than reading them as the earlier shape", () => {
-    const definitionsDir = seeded({ bytes: "HALF-WRITTEN" });
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: [],
-        definitionsDir,
-        dryRun: false,
-        rows: [HOURLY],
-        supersededIds: ["worktree-prune"],
-      }),
-    );
+  it("REFUSES over a row that is not the earlier shape, rather than reading it as one", async () => {
+    seeded({ text: '{"half":"written"}' });
+    const report = unwrap(await forward());
     expect(report.outcomes.map((outcome) => outcome.kind)).toEqual(["refused"]);
-    expect(storedAt({ definitionsDir })).toBe("HALF-WRITTEN");
+    expect(await stored()).toEqual({ half: "written" });
   });
 
-  it("brings a row the store held on a FAILURE forward, carrying the hold so it stands until its finding settles", () => {
+  it("REFUSES, once and without retrying, when another writer moved the row between its re-read and its write", async () => {
+    seeded({ text: DAILY_BYTES });
+    unwrap(await definitions.get({ home, recipeId: "worktree-prune" }));
+    register.failNext({ code: "revisionConflict" });
+    const writesBefore = register.store.writes;
+
+    const report = unwrap(await forward());
+
+    expect(report.outcomes).toEqual([
+      { kind: "refused", reason: `${ROW_PATH} moved under this write — left as it is`, recipeId: "worktree-prune" },
+    ]);
+    expect(register.store.writes - writesBefore).toBe(1);
+    expect(await stored()).toEqual(JSON.parse(DAILY_BYTES));
+  });
+
+  it("brings a row the store held on a FAILURE forward, carrying the hold so it stands until its finding settles", async () => {
     const slotIso = "2026-11-03T04:00:00.000Z";
     const finding = failureFindingSlug({ attempt: 1, recipeId: "worktree-prune", slotIso });
     const hold = {
@@ -271,64 +224,34 @@ describe("writeStandingRows over an earlier build's row", () => {
       finding,
       reason: failureHoldReason({ attempt: 1, finding, recipeId: "worktree-prune", slotIso, what: "exit 1" }),
     };
-    const definitionsDir = seeded({
-      bytes: DAILY_BYTES.replace('"kind":"verb-run"', `"hold":${JSON.stringify(hold)},"kind":"verb-run"`),
-    });
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: [],
-        definitionsDir,
-        dryRun: false,
-        rows: [HOURLY],
-        supersededIds: ["worktree-prune"],
-      }),
-    );
+    seeded({ text: DAILY_BYTES.replace('"kind":"verb-run"', `"hold":${JSON.stringify(hold)},"kind":"verb-run"`) });
+    const report = unwrap(await forward());
     expect(report.outcomes.map((outcome) => outcome.kind)).toEqual(["brought-forward"]);
-    const written: unknown = JSON.parse(storedAt({ definitionsDir }));
-    expect(written).toEqual({ ...HOURLY.definition, hold });
+    expect(await stored()).toEqual({ ...HOURLY.definition, hold });
   });
 
-  it("REFUSES over a row the owner held — an owner hold carries no finding, and is the owner's word", () => {
+  it("REFUSES over a row the owner held — an owner hold carries no finding, and is the owner's word", async () => {
     const ownerHold = '"hold":{"askedIso":"2026-11-03T06:58:20.401Z","clearedBy":null,"reason":"wait for me"},';
     const held = DAILY_BYTES.replace('"kind":"verb-run"', `${ownerHold}"kind":"verb-run"`);
-    const definitionsDir = seeded({ bytes: held });
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: [],
-        definitionsDir,
-        dryRun: false,
-        rows: [HOURLY],
-        supersededIds: ["worktree-prune"],
-      }),
-    );
+    seeded({ text: held });
+    const report = unwrap(await forward());
     expect(report.outcomes.map((outcome) => outcome.kind)).toEqual(["refused"]);
-    expect(storedAt({ definitionsDir })).toBe(held);
+    expect(await stored()).toEqual(JSON.parse(held));
   });
 
-  it("writes nothing on a dry run while reporting the row it would bring forward", () => {
-    const definitionsDir = seeded({ bytes: DAILY_BYTES });
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: [],
-        definitionsDir,
-        dryRun: true,
-        rows: [HOURLY],
-        supersededIds: ["worktree-prune"],
-      }),
-    );
+  it("writes nothing on a dry run while reporting the row it would bring forward", async () => {
+    seeded({ text: DAILY_BYTES });
+    const report = unwrap(await forward({ dryRun: true }));
     expect(report.outcomes.map((outcome) => outcome.kind)).toEqual(["brought-forward"]);
-    expect(storedAt({ definitionsDir })).toBe(DAILY_BYTES);
+    expect(await stored()).toEqual(JSON.parse(DAILY_BYTES));
   });
 
   it("prints the row brought forward and counts it as written", () => {
     const lines = standingRowLines({
-      report: {
-        dryRun: false,
-        outcomes: [{ kind: "brought-forward", path: "/store/worktree-prune.json", recipeId: "worktree-prune" }],
-      },
+      report: { dryRun: false, outcomes: [{ kind: "brought-forward", path: ROW_PATH, recipeId: "worktree-prune" }] },
     });
     expect(lines).toEqual([
-      "wrote worktree-prune · /store/worktree-prune.json · over an earlier build's untouched row",
+      `wrote worktree-prune · ${ROW_PATH} · over an earlier build's untouched row`,
       "automation register-standing · 1 written · 0 refused · 1 row(s) declared",
     ]);
   });
@@ -341,84 +264,40 @@ describe("writeStandingRows over a row this build's own reader refuses", () => {
     "kind 'no-such-kind', which this build does not register — a newer build may, so run `slopweaver automation " +
     "due` from a checkout current with origin/main before treating the row as broken";
 
-  it("REFUSES to create a row naming a kind this build does not register, and writes no file", () => {
-    const definitionsDir = join(dir, "definitions");
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: ["worktree-prune"],
-        definitionsDir,
-        dryRun: false,
-        rows: [UNKNOWN],
-        supersededIds: [],
-      }),
-    );
+  it("REFUSES to create a row naming a kind this build does not register, and writes no row", async () => {
+    const report = unwrap(await pass({ absentIds: ["worktree-prune"], rows: [UNKNOWN] }));
     expect(report.outcomes.map((outcome) => outcome.kind)).toEqual(["refused"]);
-    expect(existsSync(join(definitionsDir, "worktree-prune.json"))).toBe(false);
+    expect(await stored()).toBe(undefined);
   });
 
-  it("refuses on a dry run too, naming the reader's own failure, and writes no file", () => {
-    const definitionsDir = join(dir, "definitions");
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: ["worktree-prune"],
-        definitionsDir,
-        dryRun: true,
-        rows: [UNKNOWN],
-        supersededIds: [],
-      }),
-    );
+  it("refuses on a dry run too, naming the reader's own failure, and writes no row", async () => {
+    const report = unwrap(await pass({ absentIds: ["worktree-prune"], dryRun: true, rows: [UNKNOWN] }));
     expect(report.outcomes).toEqual([{ kind: "refused", reason: UNKNOWN_REASON, recipeId: "worktree-prune" }]);
-    expect(existsSync(join(definitionsDir, "worktree-prune.json"))).toBe(false);
+    expect(await stored()).toBe(undefined);
   });
 
-  it("judges the bytes it would write, so a definition that serialises differently is refused", () => {
-    const definitionsDir = join(dir, "definitions");
+  it("judges the document it would write, so a definition that serialises differently is refused", async () => {
     const disguised = {
       ...ROW.definition,
       toJSON: (): unknown => ({ ...ROW.definition, kind: "no-such-kind" }),
     };
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: ["worktree-prune"],
-        definitionsDir,
-        dryRun: false,
-        rows: [{ ...ROW, definition: disguised }],
-        supersededIds: [],
-      }),
-    );
+    const report = unwrap(await pass({ absentIds: ["worktree-prune"], rows: [{ ...ROW, definition: disguised }] }));
     expect(report.outcomes).toEqual([{ kind: "refused", reason: UNKNOWN_REASON, recipeId: "worktree-prune" }]);
-    expect(existsSync(join(definitionsDir, "worktree-prune.json"))).toBe(false);
+    expect(await stored()).toBe(undefined);
   });
 
-  it("REFUSES to bring an earlier build's row forward to a declaration this build cannot read", () => {
-    const definitionsDir = join(dir, "definitions");
-    mkdirSync(definitionsDir, { recursive: true });
-    const earlier = `${JSON.stringify(ROW.definition)}\n`;
-    writeFileSync(join(definitionsDir, "worktree-prune.json"), earlier, "utf8");
+  it("REFUSES to bring an earlier build's row forward to a declaration this build cannot read", async () => {
+    seeded({ text: `${JSON.stringify(ROW.definition)}\n` });
     const report = unwrap(
-      writeStandingRows({
-        absentIds: [],
-        definitionsDir,
-        dryRun: false,
-        rows: [{ ...UNKNOWN, supersedes: [ROW.definition] }],
-        supersededIds: ["worktree-prune"],
-      }),
+      await pass({ rows: [{ ...UNKNOWN, supersedes: [ROW.definition] }], supersededIds: ["worktree-prune"] }),
     );
     expect(report.outcomes.map((outcome) => outcome.kind)).toEqual(["refused"]);
-    expect(readFileSync(join(definitionsDir, "worktree-prune.json"), "utf8")).toBe(earlier);
+    expect(await stored()).toEqual(ROW.definition);
   });
 
-  it("REFUSES a row declaring more effect than its kind is capable of", () => {
+  it("REFUSES a row declaring more effect than its kind is capable of", async () => {
     const overreach: StandingRow = { ...ROW, definition: { ...ROW.definition, kind: RESYNC_KIND } };
-    const report = unwrap(
-      writeStandingRows({
-        absentIds: ["worktree-prune"],
-        definitionsDir: join(dir, "definitions"),
-        dryRun: true,
-        rows: [overreach],
-        supersededIds: [],
-      }),
-    );
+    const report = unwrap(await pass({ absentIds: ["worktree-prune"], dryRun: true, rows: [overreach] }));
     expect(report.outcomes).toEqual([
       {
         kind: "refused",

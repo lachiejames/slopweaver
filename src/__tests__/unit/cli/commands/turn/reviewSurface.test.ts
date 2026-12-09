@@ -1,10 +1,11 @@
 /**
- * The sweep's reviewer arm over a real state home — the half that was once missing, when
+ * The sweep's reviewer arm over a state home and an in-memory store — the half that was once missing, when
  * `turn dispatch --sweep` settled all three stranded WORKER pickups against cmux's own delivery record and
  * reconciled the stranded reviewer with nothing at all.
  *
- * The record round-trips through the real `writeReview`, so what is under test is the shipped read path
- * rather than a restatement of it. Only the two cmux effects are faked, and they are plain injected
+ * The record round-trips through the real `writeReview` and the real review port, so what is under test is the
+ * shipped read path rather than a restatement of it; a verdict is still written into the reviewer's drop, which
+ * is where a reviewer writes it. Only the two cmux effects are faked, and they are plain injected
  * functions, never `vi.fn`.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -18,9 +19,13 @@ import {
   reconcileStrandedReviewer,
   reviewerPickupOf,
 } from "../../../../../cli/commands/turn/reviewSurface.js";
+import { unwrap } from "../../../../../lib/result.js";
+import type { TurnRecordPorts } from "../../../../../live/turn/ports.js";
 import { type ReviewRecord } from "../../../../../live/turn/review.js";
-import { markReviewerReleased, reviewPaths, writeReview } from "../../../../../live/turn/reviewStore.js";
+import { reviewPaths } from "../../../../../live/turn/reviewDrop.js";
+import { markReviewerReleased, writeReview } from "../../../../../live/turn/reviewStore.js";
 import type { FreshVisibleSessionRef } from "../../../../../live/turn/tier.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const REVIEWER: FreshVisibleSessionRef = {
   endpointHandle: "surface:987",
@@ -46,11 +51,21 @@ afterEach(() => {
   }
 });
 
-/** A throwaway state home carrying one opened review, written through the real store. */
-function homeWithReview(): { readonly home: string; readonly record: ReviewRecord } {
+/** A throwaway state home, and the in-memory turn records standing in for its store. */
+function emptyWorld(): { readonly home: string; readonly turnRecords: TurnRecordPorts } {
   const home = mkdtempSync(join(tmpdir(), "slopweaver-review-surface-"));
   homes.push(home);
-  const paths = reviewPaths({ askIdentity: ASK, home });
+  return { home, turnRecords: inMemoryTurnStores({ now: () => new Date(NOW) }).stores.turnRecords };
+}
+
+/** A throwaway state home carrying one opened review, written through the real store functions. */
+async function homeWithReview(): Promise<{
+  readonly home: string;
+  readonly record: ReviewRecord;
+  readonly turnRecords: TurnRecordPorts;
+}> {
+  const { home, turnRecords } = emptyWorld();
+  const paths = unwrap(reviewPaths({ askIdentity: ASK, home }));
   const record: ReviewRecord = {
     answerDigest: `sha256:${"a".repeat(64)}`,
     answerPath: join(home, "answer.json"),
@@ -67,8 +82,8 @@ function homeWithReview(): { readonly home: string; readonly record: ReviewRecor
     threadTs: "1788325215.000100",
     verdictPath: paths.verdict,
   };
-  writeReview({ home, packet: "packet", record });
-  return { home, record };
+  unwrap(await writeReview({ home, packet: "packet", record, turnRecords }));
+  return { home, record, turnRecords };
 }
 
 /** The screen a stranded reviewer renders: its pickup typed into an idle box. */
@@ -81,10 +96,12 @@ async function runArm({
   home,
   read,
   nowIso = NOW,
+  turnRecords,
 }: {
   home: string;
   read: ReviewerSurfaceRead;
   nowIso?: string;
+  turnRecords: TurnRecordPorts;
 }): Promise<{ readonly lines: readonly string[]; readonly submitted: number }> {
   const lines: string[] = [];
   let submitted = 0;
@@ -100,6 +117,7 @@ async function runArm({
     },
     home,
     nowIso,
+    turnRecords,
     writeLine: ({ line }) => {
       lines.push(line);
     },
@@ -109,10 +127,11 @@ async function runArm({
 
 describe("reconcileStrandedReviewer", () => {
   it("re-submits and reports a reviewer whose row carries no submitted field", async () => {
-    const { home, record } = homeWithReview();
+    const { home, record, turnRecords } = await homeWithReview();
     const run = await runArm({
       home,
       read: { delivery: { kind: "none" }, screen: typedScreen({ record }) },
+      turnRecords,
     });
     expect(run.submitted).toBe(1);
     expect(run.lines).toStrictEqual([
@@ -122,31 +141,33 @@ describe("reconcileStrandedReviewer", () => {
   });
 
   it("does nothing at all once the row carries a corroborated delivery", async () => {
-    const { home, record } = homeWithReview();
+    const { home, record, turnRecords } = await homeWithReview();
     const run = await runArm({
       home,
       read: {
         delivery: { kind: "confirmed", submittedAtIso: "2026-09-02T05:00:04.000Z" },
         screen: typedScreen({ record }),
       },
+      turnRecords,
     });
     expect(run.submitted).toBe(0);
     expect(run.lines).toStrictEqual([]);
   });
 
   it("does nothing inside the bound, so a reviewer that just booted is left alone", async () => {
-    const { home, record } = homeWithReview();
+    const { home, record, turnRecords } = await homeWithReview();
     const run = await runArm({
       home,
       nowIso: "2026-09-02T05:00:30.000Z",
       read: { delivery: { kind: "none" }, screen: typedScreen({ record }) },
+      turnRecords,
     });
     expect(run.submitted).toBe(0);
     expect(run.lines).toStrictEqual([]);
   });
 
   it("does nothing when this reviewer's own verdict is already on disk", async () => {
-    const { home, record } = homeWithReview();
+    const { home, record, turnRecords } = await homeWithReview();
     writeFileSync(
       record.verdictPath,
       `${JSON.stringify({
@@ -159,29 +180,36 @@ describe("reconcileStrandedReviewer", () => {
       })}\n`,
       "utf8",
     );
-    const run = await runArm({ home, read: { delivery: { kind: "none" }, screen: typedScreen({ record }) } });
+    const run = await runArm({
+      home,
+      read: { delivery: { kind: "none" }, screen: typedScreen({ record }) },
+      turnRecords,
+    });
     expect(run.submitted).toBe(0);
     expect(run.lines).toStrictEqual([]);
   });
 
   it("does nothing for a reviewer that has already been released", async () => {
-    const { home, record } = homeWithReview();
-    markReviewerReleased({ atIso: "2026-09-02T05:02:00.000Z", home, record });
-    const run = await runArm({ home, read: { delivery: { kind: "none" }, screen: typedScreen({ record }) } });
+    const { home, record, turnRecords } = await homeWithReview();
+    unwrap(await markReviewerReleased({ atIso: "2026-09-02T05:02:00.000Z", home, record, turnRecords }));
+    const run = await runArm({
+      home,
+      read: { delivery: { kind: "none" }, screen: typedScreen({ record }) },
+      turnRecords,
+    });
     expect(run.submitted).toBe(0);
     expect(run.lines).toStrictEqual([]);
   });
 
   it("does nothing for an ask that never opened a review", async () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-review-surface-"));
-    homes.push(home);
-    const run = await runArm({ home, read: { delivery: { kind: "none" }, screen: undefined } });
+    const { home, turnRecords } = emptyWorld();
+    const run = await runArm({ home, read: { delivery: { kind: "none" }, screen: undefined }, turnRecords });
     expect(run.submitted).toBe(0);
     expect(run.lines).toStrictEqual([]);
   });
 
   it("still reports the stall when the re-submit itself holds — the report is not conditional on acting", async () => {
-    const { home } = homeWithReview();
+    const { home, turnRecords } = await homeWithReview();
     const lines: string[] = [];
     await reconcileStrandedReviewer({
       askIdentity: ASK,
@@ -191,6 +219,7 @@ describe("reconcileStrandedReviewer", () => {
       },
       home,
       nowIso: NOW,
+      turnRecords,
       writeLine: ({ line }) => {
         lines.push(line);
       },

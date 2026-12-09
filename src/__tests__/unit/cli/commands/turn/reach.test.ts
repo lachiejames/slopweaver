@@ -13,13 +13,16 @@ import { type ReachDeps, reachTurn } from "../../../../../cli/commands/turn/reac
 import { planReach, reachOrigins, uncheckedEvidenceOrigins } from "../../../../../cli/commands/turn/reachCore.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import type { RecheckObservation } from "../../../../../hand/recheck.js";
-import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
+import type { AskIdentity } from "../../../../../live/ask/identity.js";
 import { buildTurnRoutingBrief } from "../../../../../live/turn/brief.js";
 import type { RoutingJudgementInput } from "../../../../../live/turn/judgement.js";
+import type { TurnRecordPorts, TurnStores } from "../../../../../live/turn/ports.js";
 import { appendProgressLogEvent, readProgressLog, readReachReceipts } from "../../../../../live/turn/progressLog.js";
-import { decodeReachRecord } from "../../../../../live/turn/progressReach.js";
+import { decodeReachRecord, type ProgressReachEvent } from "../../../../../live/turn/progressReach.js";
 import type { AnswerFormAnswer } from "../../../../../outbound/assistant/answerForm.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const ADMIN = "https://admin.google.com";
 const TRELICA = "https://acme.trelica.app";
@@ -228,10 +231,16 @@ describe("reachTurn, over plain fake seams", () => {
         calls.push(`visit ${origin}`);
         return visits[origin]!;
       },
-      record: ({ event }) => {
+      record: async ({ event }) => {
         calls.push(`record ${event.origins.join(",")}`);
+        return ok(undefined);
       },
     };
+  }
+
+  /** Fresh in-memory stores; the `record` seam above is what these cases observe, so nothing is read back. */
+  function stores(): TurnStores {
+    return inMemoryTurnStores({ now: () => new Date("2026-10-01T00:00:00.000Z") }).stores;
   }
 
   /** The argv tail for this home's brief and the given pages. */
@@ -248,6 +257,7 @@ describe("reachTurn, over plain fake seams", () => {
         },
       }),
       rest: rest({ urls: [`${ADMIN}/ac/users`, `${TRELICA}/apps`] }),
+      stores: stores(),
     });
 
     expect(code).toBe(EXIT_OK);
@@ -258,6 +268,7 @@ describe("reachTurn, over plain fake seams", () => {
     const code = await reachTurn({
       deps: deps({ visits: { [ADMIN]: { kind: "unmet", observed: "sent to accounts.google.com" } } }),
       rest: rest({ urls: [`${ADMIN}/ac/users`] }),
+      stores: stores(),
     });
 
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
@@ -265,7 +276,11 @@ describe("reachTurn, over plain fake seams", () => {
   });
 
   it("visits nothing it cannot judge, and writes no receipt and enters no block for it", async () => {
-    const code = await reachTurn({ deps: deps({ visits: {} }), rest: rest({ urls: ["https://example.com/x"] }) });
+    const code = await reachTurn({
+      deps: deps({ visits: {} }),
+      rest: rest({ urls: ["https://example.com/x"] }),
+      stores: stores(),
+    });
 
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
     expect(calls).toEqual([]);
@@ -275,6 +290,7 @@ describe("reachTurn, over plain fake seams", () => {
     const code = await reachTurn({
       deps: deps({ visits: { [ADMIN]: { kind: "unread", why: "no relay token" } } }),
       rest: rest({ urls: [`${ADMIN}/ac/users`] }),
+      stores: stores(),
     });
 
     expect(code).toBe(EXIT_ERROR);
@@ -282,7 +298,9 @@ describe("reachTurn, over plain fake seams", () => {
   });
 
   it("refuses a missing --url before reading the brief or touching a seam", async () => {
-    expect(await reachTurn({ deps: deps({ visits: {} }), rest: ["--brief", "/nowhere.json"] })).toBe(EXIT_USAGE);
+    expect(await reachTurn({ deps: deps({ visits: {} }), rest: ["--brief", "/nowhere.json"], stores: stores() })).toBe(
+      EXIT_USAGE,
+    );
     expect(calls).toEqual([]);
   });
 
@@ -290,6 +308,7 @@ describe("reachTurn, over plain fake seams", () => {
     const code = await reachTurn({
       deps: deps({ visits: { [ADMIN]: { kind: "met", observed: "ok" } } }),
       rest: [...rest({ urls: [ADMIN] }), "--dry-run"],
+      stores: stores(),
     });
 
     expect(code).toBe(EXIT_OK);
@@ -299,44 +318,61 @@ describe("reachTurn, over plain fake seams", () => {
 
 describe("a receipt written to the progress log", () => {
   let home: string;
+  let turnRecords: TurnRecordPorts;
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "slopweaver-reach-receipt-"));
+    turnRecords = inMemoryTurnStores({ now: () => new Date("2026-10-01T00:00:00.000Z") }).stores.turnRecords;
   });
 
   afterEach(() => {
     rmSync(home, { force: true, recursive: true });
   });
 
-  it("is read back by the answer refusal, and stays off the card's timeline", () => {
+  /** The reach receipts the progress stream holds for one ask. */
+  async function receiptsFor({ askIdentity }: { askIdentity: AskIdentity }): Promise<readonly ProgressReachEvent[]> {
+    return unwrap(await readReachReceipts({ askIdentity, home, turnRecords }));
+  }
+
+  it("is read back by the answer refusal, and stays off the card's timeline", async () => {
     const before = uncheckedEvidenceOrigins({
       answer: answer({ read: [`${ADMIN}/ac/users`] }),
-      reaches: readReachReceipts({ askIdentity: ASK, home }),
+      reaches: await receiptsFor({ askIdentity: ASK }),
     });
-    appendProgressLogEvent({ askIdentity: ASK, event: { ...RECEIPT_FOR_ASK, origins: [ADMIN] }, home });
+    unwrap(
+      await appendProgressLogEvent({
+        askIdentity: ASK,
+        event: { ...RECEIPT_FOR_ASK, origins: [ADMIN] },
+        home,
+        turnRecords,
+      }),
+    );
 
     expect(before).toEqual([ADMIN]);
     expect(
       uncheckedEvidenceOrigins({
         answer: answer({ read: [`${ADMIN}/ac/users`] }),
-        reaches: readReachReceipts({ askIdentity: ASK, home }),
+        reaches: await receiptsFor({ askIdentity: ASK }),
       }),
     ).toEqual([]);
-    expect(readProgressLog({ askIdentity: ASK, home }).timeline).toEqual([]);
+    expect(unwrap(await readProgressLog({ askIdentity: ASK, home, turnRecords })).timeline).toEqual([]);
   });
 
-  it("never lets one ask's receipt through for another ask whose log shares its file name", () => {
+  it("never lets one ask's receipt through for another ask whose stream key it shares", async () => {
     const askA = { channel: "C-A", messageTs: "B", threadTs: "B" };
     const askB = { channel: "C", messageTs: "A-B", threadTs: "A-B" };
     const otherThread = { channel: "C-A", messageTs: "B", threadTs: "root-2" };
-    appendProgressLogEvent({
-      askIdentity: askA,
-      event: { ...RECEIPT_FOR_ASK, askIdentity: askA, origins: [ADMIN] },
-      home,
-    });
+    unwrap(
+      await appendProgressLogEvent({
+        askIdentity: askA,
+        event: { ...RECEIPT_FOR_ASK, askIdentity: askA, origins: [ADMIN] },
+        home,
+        turnRecords,
+      }),
+    );
 
-    expect(readReachReceipts({ askIdentity: askA, home }).map((receipt) => receipt.origins)).toEqual([[ADMIN]]);
-    expect(readReachReceipts({ askIdentity: askB, home })).toEqual([]);
-    expect(readReachReceipts({ askIdentity: otherThread, home })).toEqual([]);
+    expect((await receiptsFor({ askIdentity: askA })).map((receipt) => receipt.origins)).toEqual([[ADMIN]]);
+    expect(await receiptsFor({ askIdentity: askB })).toEqual([]);
+    expect(await receiptsFor({ askIdentity: otherThread })).toEqual([]);
   });
 });

@@ -11,14 +11,17 @@
  */
 import { join } from "node:path";
 
-import { WAVE_RECORD_FILE, type WaveRoots, waveOutFromFlags, waveRoots } from "../../../detective/waveHome.js";
+import { type WaveAsk, type WaveRoots, waveOutFromFlags, waveRoots } from "../../../detective/waveHome.js";
+import { writeWaveRecord } from "../../../detective/waveRecord.js";
+import { slopweaverHome } from "../../../homeDir.js";
 import { renderRecallBrief } from "../../../knowledge/detect/brief.js";
 import { planRecallWave, type RecallLead, type RecallWave } from "../../../knowledge/detect/plan.js";
 import { countTermMatches } from "../../../knowledge/memoryStore.js";
 import { logger } from "../../../lib/logger.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { writeFileAtomic } from "../../../lib/writeAtomic.js";
-import { connectStore } from "../../../store/client.js";
+import { turnRecordPorts } from "../../../live/turn/ports.js";
+import { connectStore, type StoreClient } from "../../../store/client.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { repeatedFlagValues } from "../../parseFlags.js";
@@ -34,6 +37,8 @@ export interface DetectArgs {
   readonly out: string;
   /** Why {@link DetectArgs.out} is somewhere `turn freeze` will not look, or nothing when it is not. */
   readonly outNote: string | null;
+  /** The bot turn whose record set the wave's record joins (`--ask`), or `null`. */
+  readonly ask: WaveAsk | null;
   readonly json: boolean;
 }
 
@@ -89,7 +94,15 @@ export function detectArgs({
     return { refusals };
   }
   return {
-    args: { json: values["json"] === true, out: landing.value.out, outNote: landing.value.note, slots, task, terms },
+    args: {
+      ask: landing.value.ask,
+      json: values["json"] === true,
+      out: landing.value.out,
+      outNote: landing.value.note,
+      slots,
+      task,
+      terms,
+    },
   };
 }
 
@@ -120,7 +133,8 @@ export function writeBriefs({ args, wave }: { args: DetectArgs; wave: RecallWave
 }
 
 /**
- * Write the wave's own record beside its briefs — the one file of a wave `turn freeze` carries.
+ * The wave's own record — the one part of a wave `turn freeze` carries, stored as the turn's
+ * `slack-detective-waves` row when the wave was planned with `--ask`.
  *
  * The same record `../store/detect.ts` writes, for its reason: the briefs and reports are prose a fixture's
  * allowlist redactor cannot make safe to commit, so a frozen turn keeps the wave's shape — how many
@@ -130,8 +144,9 @@ export function writeBriefs({ args, wave }: { args: DetectArgs; wave: RecallWave
  * @param briefs where each detective's brief and report live
  * @param wave the leads and anything deferred past the ceiling
  * @param recordedAtIso the planning instant
+ * @returns the record document
  */
-export function writeWaveRecord({
+export function waveRecordOf({
   args,
   briefs,
   wave,
@@ -141,23 +156,16 @@ export function writeWaveRecord({
   briefs: readonly Assignment[];
   wave: RecallWave;
   recordedAtIso: string;
-}): void {
-  writeFileAtomic({
-    contents: `${safeJsonStringify({
-      label: "knowledge detect wave record",
-      space: 2,
-      value: {
-        assignments: briefs.map((each) => ({ briefPath: each.brief, reportPath: each.report, term: each.lead.term })),
-        deferred: wave.deferred.length,
-        detectives: wave.leads.length,
-        kind: "recall-wave",
-        recordedAtIso,
-        task: args.task,
-        terms: args.terms,
-      },
-    })}\n`,
-    path: join(args.out, WAVE_RECORD_FILE),
-  });
+}): Readonly<Record<string, unknown>> {
+  return {
+    assignments: briefs.map((each) => ({ briefPath: each.brief, reportPath: each.report, term: each.lead.term })),
+    deferred: wave.deferred.length,
+    detectives: wave.leads.length,
+    kind: "recall-wave",
+    recordedAtIso,
+    task: args.task,
+    terms: args.terms,
+  };
 }
 
 /**
@@ -239,7 +247,11 @@ export async function runKnowledgeDetect(argv: readonly string[]): Promise<numbe
     return EXIT_USAGE;
   }
   const { positionals, values } = parsed.value;
-  const asking = detectArgs({ nowMs: Date.now(), positionals, rest, roots: waveRoots(), values });
+  const home = slopweaverHome();
+  const roots = waveRoots({ home });
+  const asking = roots.isErr()
+    ? { args: undefined, refusals: roots.error }
+    : detectArgs({ nowMs: Date.now(), positionals, rest, roots: roots.value, values });
   if (asking.args === undefined) {
     asking.refusals.forEach((problem) => {
       logger.error({ msg: `knowledge detect: ${problem}` });
@@ -247,7 +259,6 @@ export async function runKnowledgeDetect(argv: readonly string[]): Promise<numbe
     logger.error({ msg: DETECT_USAGE });
     return EXIT_USAGE;
   }
-  const asked = asking.args;
   const opened = await connectStore();
   if (opened.isErr()) {
     logger.error({ msg: `knowledge detect: ${opened.error.message}` });
@@ -255,30 +266,62 @@ export async function runKnowledgeDetect(argv: readonly string[]): Promise<numbe
   }
   const client = opened.value;
   try {
-    const counts = await countTermMatches({ client, terms: asked.terms });
-    if (counts.isErr()) {
-      logger.error({ msg: `knowledge detect: ${counts.error.message}` });
-      return EXIT_ERROR;
-    }
-    const wave = planRecallWave({ counts: counts.value, ...(asked.slots === undefined ? {} : { slots: asked.slots }) });
-    const briefs = writeBriefs({ args: asked, wave });
-    writeWaveRecord({ args: asked, briefs, recordedAtIso: new Date().toISOString(), wave });
-    if (asked.json) {
-      logger.out({
-        line: safeJsonStringify({
-          label: "knowledge detect",
-          value: { briefs, counts: counts.value, out: asked.out, outNote: asked.outNote, task: asked.task },
-        }),
-      });
-      return EXIT_OK;
-    }
-    waveLines({ briefs, outNote: asked.outNote, task: asked.task, wave }).forEach((line) => {
-      logger.out({ line });
-    });
-    return EXIT_OK;
+    return await planAndReport({ asked: asking.args, client, home });
   } finally {
     await client.close();
   }
+}
+
+/**
+ * Count, plan, write the briefs and the wave's record, and print the report — the half of `knowledge detect` that has
+ * an open store.
+ *
+ * @param asked what the invocation asked for
+ * @param client the open store, closed by the caller
+ * @param home the state home whose store records a turn's wave
+ * @returns the process exit code
+ */
+async function planAndReport({
+  asked,
+  client,
+  home,
+}: {
+  asked: DetectArgs;
+  client: StoreClient;
+  home: string;
+}): Promise<number> {
+  const counts = await countTermMatches({ client, terms: asked.terms });
+  if (counts.isErr()) {
+    logger.error({ msg: `knowledge detect: ${counts.error.message}` });
+    return EXIT_ERROR;
+  }
+  const wave = planRecallWave({ counts: counts.value, ...(asked.slots === undefined ? {} : { slots: asked.slots }) });
+  const briefs = writeBriefs({ args: asked, wave });
+  const recorded = await writeWaveRecord({
+    ask: asked.ask,
+    home,
+    label: "knowledge detect wave record",
+    out: asked.out,
+    record: waveRecordOf({ args: asked, briefs, recordedAtIso: new Date().toISOString(), wave }),
+    waves: turnRecordPorts().detectiveWaves,
+  });
+  if (recorded.isErr()) {
+    logger.error({ msg: `knowledge detect: ${recorded.error.message}` });
+    return EXIT_ERROR;
+  }
+  if (asked.json) {
+    logger.out({
+      line: safeJsonStringify({
+        label: "knowledge detect",
+        value: { briefs, counts: counts.value, out: asked.out, outNote: asked.outNote, task: asked.task },
+      }),
+    });
+    return EXIT_OK;
+  }
+  waveLines({ briefs, outNote: asked.outNote, task: asked.task, wave }).forEach((line) => {
+    logger.out({ line });
+  });
+  return EXIT_OK;
 }
 
 export const knowledgeDetectCommand = defineCommand({ run: runKnowledgeDetect });

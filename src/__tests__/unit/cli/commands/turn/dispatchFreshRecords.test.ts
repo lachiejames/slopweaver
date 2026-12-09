@@ -6,19 +6,23 @@
  * failure that ends the dispatch, and that an unjudgeable harness is never allowed to read as a phantom.
  * Both are recorded defects rather than hypotheticals — the module's own header carries their dates.
  *
- * The truth seam is a plain function passed in, never a mock; the lifecycle writes go to a `mkdtempSync`
- * home and are read back off disk, which is the round-trip the real verbs do.
+ * The truth seam is a plain function passed in, never a mock; the lifecycle writes go to the in-memory ask
+ * ledger and are read back through the same port, which is the round-trip the real verbs do.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { phantomReasonFor, recordDispatchUnwitnessed } from "../../../../../cli/commands/turn/dispatchFreshRecords.js";
+import { unwrap } from "../../../../../lib/result.js";
 import type { AskIdentity } from "../../../../../live/ask/identity.js";
-import { ensureCapturedAskLifecycle } from "../../../../../live/ask/store.js";
+import { type AskLifecycleEvent, parseAskLifecycleLog } from "../../../../../live/ask/lifecycle.js";
+import { ensureCapturedAskLifecycle, readAskLifecycleText } from "../../../../../live/ask/store.js";
+import type { TurnStores } from "../../../../../live/turn/ports.js";
 import type { VisibleSessionTruth, VisibleSessionTruthCheck } from "../../../../../live/turn/sessionTruth.js";
 import type { FreshVisibleSessionRef } from "../../../../../live/turn/tier.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const ASK: AskIdentity = { channel: "C0SYN000006", messageTs: "1789952379.135579", threadTs: "1789775392.910229" };
 
@@ -44,20 +48,41 @@ afterEach(() => {
   }
 });
 
-/** A throwaway home carrying this ask's `captured` row, which is what the fold keys every read off. */
-function capturedHome(): string {
+/**
+ * A throwaway home and its in-memory stores, carrying this ask's `captured` row — what the fold keys every read
+ * off.
+ */
+async function capturedHome(): Promise<{ home: string; stores: TurnStores }> {
   const home = mkdtempSync(join(tmpdir(), "slop-fresh-records-"));
   homes.push(home);
-  ensureCapturedAskLifecycle({ askIdentity: ASK, home, surface: "channel", userId: "U0OWNER" });
-  return home;
+  const stores = inMemoryTurnStores({ now: () => new Date("2026-09-01T00:00:00.000Z") }).stores;
+  unwrap(
+    await ensureCapturedAskLifecycle({
+      askIdentity: ASK,
+      asks: stores.askLedgers.asks,
+      home,
+      surface: "channel",
+      userId: "U0OWNER",
+    }),
+  );
+  return { home, stores };
 }
 
-/** The ask lifecycle rows a home holds, read back off disk. */
-function lifecycleRows({ home }: { home: string }): readonly { kind: string; reason?: string }[] {
-  return readFileSync(join(home, "live", "slack", "asks.jsonl"), "utf8")
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as { kind: string; reason?: string });
+/** The ask lifecycle rows the store holds for a home, read back the way the fold reads them. */
+async function lifecycleRows({
+  home,
+  stores,
+}: {
+  home: string;
+  stores: TurnStores;
+}): Promise<readonly AskLifecycleEvent[]> {
+  const text = unwrap(await readAskLifecycleText({ asks: stores.askLedgers.asks, home }));
+  return parseAskLifecycleLog({ text }).events;
+}
+
+/** The `reason` a lifecycle row carries, or `undefined` for a kind that carries none. */
+function reasonOf({ row }: { row: AskLifecycleEvent }): string | undefined {
+  return "reason" in row ? row.reason : undefined;
 }
 
 describe("phantomReasonFor", () => {
@@ -89,25 +114,32 @@ describe("phantomReasonFor", () => {
 });
 
 describe("recordDispatchUnwitnessed", () => {
-  it("writes a NON-terminal row naming the workspace, and saying the line was not re-sent", () => {
-    const home = capturedHome();
+  it("writes a NON-terminal row naming the workspace, and saying the line was not re-sent", async () => {
+    const { home, stores } = await capturedHome();
 
-    recordDispatchUnwitnessed({ askIdentity: ASK, home, session: SESSION });
+    unwrap(await recordDispatchUnwitnessed({ askIdentity: ASK, home, session: SESSION, stores }));
 
-    const rows = lifecycleRows({ home });
+    const rows = await lifecycleRows({ home, stores });
     expect(rows.map((row) => row.kind)).toEqual(["captured", "dispatch-unwitnessed"]);
-    expect(rows[1]!.reason).toBe(
+    expect(reasonOf({ row: rows[1]! })).toBe(
       "the pickup command was sent into workspace workspace:152 and nothing witnessed it arriving — it was " +
         "NOT re-sent, and the worker is treated as running until a sweep proves otherwise",
     );
   });
 
-  it("names an app session as an app session, never as a workspace", () => {
-    const home = capturedHome();
+  it("names an app session as an app session, never as a workspace", async () => {
+    const { home, stores } = await capturedHome();
 
-    recordDispatchUnwitnessed({ askIdentity: ASK, home, session: { handle: "app:abc-1", harness: "app" } });
+    unwrap(
+      await recordDispatchUnwitnessed({
+        askIdentity: ASK,
+        home,
+        session: { handle: "app:abc-1", harness: "app" },
+        stores,
+      }),
+    );
 
-    expect(lifecycleRows({ home })[1]!.reason).toBe(
+    expect(reasonOf({ row: (await lifecycleRows({ home, stores }))[1]! })).toBe(
       "the pickup command was sent into app session app:abc-1 and nothing witnessed it arriving — it was " +
         "NOT re-sent, and the worker is treated as running until a sweep proves otherwise",
     );

@@ -290,7 +290,7 @@ interface CardInputs {
   verdict: RecipeDueVerdict;
   /** The row's newest run stamp, when it has one. */
   run: RecipeDefinitionRun | undefined;
-  /** Why the run stamps file would not read, or `null` when it read. */
+  /** Why the run stamps register would not read, or `null` when it read. */
   runsGap: string | null;
   /** Every firing row the ledger holds for it, any order. */
   attempts: readonly RecipeSlotAttempt[];

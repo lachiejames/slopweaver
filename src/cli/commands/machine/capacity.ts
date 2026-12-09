@@ -16,61 +16,28 @@
 import { buildCeilingsReading, type CeilingsReading, type PlanCeilingInputs } from "../../../capacity/ceilings.js";
 import { ceilingLines } from "../../../capacity/ceilingsRender.js";
 import { readPlanCeilings } from "../../../capacity/readCeilings.js";
-import { slopweaverHome } from "../../../config.js";
+import { type SupervisorEventPort, supervisorEventPort } from "../../../events/store.js";
 import { type Logger, logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { DEFAULT_TOP_N, type MachineCapacityReport } from "../../../live/machine/capacity.js";
+import type { MachineCapacityReport } from "../../../live/machine/capacity.js";
 import { renderBriefMachineCapacityLines } from "../../../live/machine/capacityBrief.js";
 import { renderMachineCapacityLines } from "../../../live/machine/capacityRender.js";
 import { readMachineCapacity } from "../../../live/machine/capacityWait.js";
-import { type MachineCapacityDeps, productionMachineCapacityDeps } from "../../../live/machine/read.js";
+import { type DiskLimitPort, diskLimitPort, diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
+import type { MachineDispatchStoreError } from "../../../live/machine/dispatchErrors.js";
+import { type MachineDispatchPort, machineDispatchPort } from "../../../live/machine/dispatchStore.js";
+import { type MachineCapacityDepsFor, productionMachineCapacityDeps } from "../../../live/machine/read.js";
 import { type SpawnBackoffReport, spawnBackoffLine, spawnBackoffStatus } from "../../../live/machine/spawnBackoff.js";
 import { readSpawnBackoffState } from "../../../live/machine/spawnBackoffStore.js";
 import type { PrintedReadingAppend } from "../../../readings/printedReading.js";
 import { recordReading as recordReadingInStore } from "../../../readings/store.js";
-import { parseWaitOptions, WAIT_FLAG_SPEC, type WaitOptions } from "../../../wait/flags.js";
 import { realWaitClock, type WaitClock } from "../../../wait/loop.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
-import { booleanFlagsOf, type FlagSpec, type ParsedFlags, parseFlags, stringFlagsOf } from "../../parseFlags.js";
+import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { publishCapacityEvents, waitPublishingCapacityEvents } from "./capacityEvents.js";
-import {
-  capacityJsonOf,
-  exitAfterRecording,
-  RECORD_READING_NEEDS_JSON,
-  type RecordCapacityReading,
-} from "./capacityReading.js";
+import { type CapacityRunOptions, capacityRunOptions } from "./capacityOptions.js";
+import { capacityJsonOf, exitAfterRecording, type RecordCapacityReading } from "./capacityReading.js";
 import { MACHINE_CAPACITY_USAGE } from "./capacityUsage.js";
-
-const FLAGS: FlagSpec = {
-  boolean: ["brief", "full", "json", ...WAIT_FLAG_SPEC.boolean],
-  string: ["home", "record-reading", "top", ...WAIT_FLAG_SPEC.string],
-};
-
-/** `--`-prefixed, for the help-truth ratchet. */
-export const MACHINE_CAPACITY_FLAG_NAMES: readonly string[] = [
-  ...stringFlagsOf({ spec: FLAGS }),
-  ...booleanFlagsOf({ spec: FLAGS }),
-]
-  .map((name) => `--${name}`)
-  .toSorted();
-
-/**
- * Parse `machine capacity`'s flags. Exported so the help-truth ratchet probes the REAL parser.
- *
- * @param rest the argv tail after the verb
- * @returns the parsed flags, or the parse errors
- */
-export function parseMachineCapacityArgs({ rest }: { rest: readonly string[] }): ReturnType<typeof parseFlags> {
-  return parseFlags({ args: rest, spec: FLAGS });
-}
-
-/** `--home`/`--top`, resolved to their real defaults. */
-function resolvedOptions({ values }: { values: ParsedFlags["values"] }): { home: string; topN: number } {
-  const home = typeof values["home"] === "string" ? values["home"] : slopweaverHome();
-  const topRaw = typeof values["top"] === "string" ? Number(values["top"]) : DEFAULT_TOP_N;
-  return { home, topN: Number.isSafeInteger(topRaw) && topRaw > 0 ? topRaw : DEFAULT_TOP_N };
-}
 
 /**
  * Print the report, in the shape `--json` asked for.
@@ -78,15 +45,17 @@ function resolvedOptions({ values }: { values: ParsedFlags["values"] }): { home:
  * `--json` carries the DISPATCH REGISTER's standing beside the reading, read here in the shell. That is what
  * lets the supervisor gate judge a hold off the tick's EXISTING capacity capture instead of a thirteenth
  * source — see `../../../live/machine/dispatchBlock.ts`. Under `--record-reading` it answers the append the
- * caller makes once the run's exit is known (`./capacityReading.ts`); nothing is appended here.
+ * caller makes once the run's exit is known (`./capacityReading.ts`); nothing is appended here. A register the
+ * store will not read prints NO document and is the refusal the caller exits on.
  */
-function printReport({
+async function printReport({
   report,
   ceilings,
   json,
   brief,
   full,
   log,
+  dispatches,
   home,
   nowIso,
   recordBy,
@@ -97,21 +66,34 @@ function printReport({
   brief: boolean;
   full: boolean;
   log: Pick<Logger, "error" | "out">;
+  dispatches: MachineDispatchPort;
   home: string;
   nowIso: string;
   recordBy: string | undefined;
-}): PrintedReadingAppend | undefined {
+}): Promise<Result<PrintedReadingAppend | undefined, MachineDispatchStoreError>> {
   const spawnBackoff = spawnBackoffReportFor({ home, nowIso });
   if (json) {
-    const output = capacityJsonOf({ brief, by: recordBy, ceilings, home, nowIso, report, spawnBackoff });
-    log.out({ line: output.text });
-    return output.append;
+    const output = await capacityJsonOf({
+      brief,
+      by: recordBy,
+      ceilings,
+      dispatches,
+      home,
+      nowIso,
+      report,
+      spawnBackoff,
+    });
+    if (output.isErr()) {
+      return err(output.error);
+    }
+    log.out({ line: output.value.text });
+    return ok(output.value.append);
   }
   if (brief) {
     for (const line of renderBriefMachineCapacityLines({ ceilings, report, spawnBackoff })) {
       log.out({ line });
     }
-    return undefined;
+    return ok(undefined);
   }
   // The ceilings first, so the machine's own verdict stays the last line a reader and a test both look at; the
   // spawn backoff between them, printed only while it is closing the door.
@@ -124,7 +106,29 @@ function printReport({
   for (const line of lines) {
     log.out({ line });
   }
-  return undefined;
+  return ok(undefined);
+}
+
+/**
+ * Append what the print carried and say what the run exits with — or, when the print was refused because the dispatch
+ * register would not read, say so and exit on it: no document was printed, so there is nothing to record.
+ */
+function exitAfterPrinting({
+  printed,
+  exit,
+  log,
+  recordReading,
+}: {
+  printed: Result<PrintedReadingAppend | undefined, MachineDispatchStoreError>;
+  exit: number;
+  log: Pick<Logger, "error">;
+  recordReading: RecordCapacityReading;
+}): number {
+  if (printed.isErr()) {
+    log.error({ msg: `machine capacity: no --json document — ${printed.error.message}` });
+    return EXIT_ERROR;
+  }
+  return exitAfterRecording({ append: printed.value, exit, log, recordReading });
 }
 
 /** The fleet spawn backoff's phase at the reading, read off its state file — or why that file is unreadable. */
@@ -186,54 +190,13 @@ function writeWaitStatus({
   log.out({ line });
 }
 
-/** The flags one run resolved, shared by the single read and the `--wait` path. */
-interface CapacityRunOptions {
-  brief: boolean;
-  full: boolean;
-  json: boolean;
-  home: string;
-  topN: number;
-  recordBy: string | undefined;
-  wait: WaitOptions;
-}
-
-/**
- * The run's flags resolved, or the exit a bad one ends on once its lines are said: a parse error with the usage,
- * and `--record-reading` without `--json` before any read, since only a `--json` document can be filed.
- */
-function capacityRunOptions({
-  rest,
-  log,
-}: {
-  rest: readonly string[];
-  log: Pick<Logger, "error">;
-}): Result<CapacityRunOptions, number> {
-  const parsed = parseMachineCapacityArgs({ rest }).andThen((flags) =>
-    parseWaitOptions({ values: flags.values }).map((wait) => ({ values: flags.values, wait })),
-  );
-  if (parsed.isErr()) {
-    [...parsed.error, MACHINE_CAPACITY_USAGE].forEach((error) => {
-      log.error({ msg: error });
-    });
-    return err(EXIT_USAGE);
-  }
-  const { values, wait } = parsed.value;
-  const json = values["json"] === true;
-  const recordBy = typeof values["record-reading"] === "string" ? values["record-reading"] : undefined;
-  if (recordBy !== undefined && !json) {
-    log.error({ msg: RECORD_READING_NEEDS_JSON });
-    return err(EXIT_USAGE);
-  }
-  const { home, topN } = resolvedOptions({ values });
-  return ok({ brief: values["brief"] === true, full: values["full"] === true, home, json, recordBy, topN, wait });
-}
-
 /**
  * The `--wait` path: the poll publishes as `./capacityEvents.ts` says, and under `--record-reading` only the
  * reading the wait ended on is recorded, once.
  */
 async function runCapacityWait({
   options,
+  ports,
   read,
   readPlans,
   log,
@@ -242,6 +205,7 @@ async function runCapacityWait({
   recordReading,
 }: {
   options: CapacityRunOptions;
+  ports: MachineCapacityPorts;
   read: () => MachineCapacityReport;
   readPlans: PlanReader;
   log: Pick<Logger, "error" | "out">;
@@ -255,6 +219,7 @@ async function runCapacityWait({
     emit: (line) => {
       writeWaitStatus({ json, line, log });
     },
+    events: ports.events,
     home,
     log,
     nowIso,
@@ -267,14 +232,35 @@ async function runCapacityWait({
   const report = outcome.reading;
   const plans = await readPlans({ home, nowIso: finalIso });
   const ceilings = ceilingsFor({ nowIso: finalIso, plans, report });
-  const append = printReport({ brief, ceilings, full, home, json, log, nowIso: finalIso, recordBy, report });
+  const printed = await printReport({
+    brief,
+    ceilings,
+    dispatches: ports.dispatches,
+    full,
+    home,
+    json,
+    log,
+    nowIso: finalIso,
+    recordBy,
+    report,
+  });
   let exit = findingExit({ report });
   if (outcome.kind === "timed-out") {
     const line = `WAIT-TIMEOUT machine capacity HOLD on ${report.holdSubjects.join(" and ")} still on after ${String(wait.timeoutSeconds)}s`;
     writeWaitStatus({ json, line, log });
     exit = EXIT_DEFERRED;
   }
-  return exitAfterRecording({ append, exit, log, recordReading });
+  return exitAfterPrinting({ exit, log, printed, recordReading });
+}
+
+/** The store ports one run reads and writes through — each REQUIRED, built by the verb's composition root. */
+export interface MachineCapacityPorts {
+  /** The supervisor stream the hold and alert events are published to. */
+  readonly events: SupervisorEventPort;
+  /** The dispatch register `--json` carries the standing of. */
+  readonly dispatches: MachineDispatchPort;
+  /** The owner's disk limits setting, read once before the synchronous machine reading. */
+  readonly limits: DiskLimitPort;
 }
 
 /**
@@ -283,7 +269,8 @@ async function runCapacityWait({
  * @param argv the full process argv (verb tail starts at index 4 — `machine capacity <tail>`)
  * @param log the diagnostic + data sinks
  * @param nowIso the current time, for the published event
- * @param depsFor builds the read seams for a resolved `topN` and state home — defaults to the real
+ * @param ports the supervisor stream, the dispatch register and the disk limits setting — required, never defaulted
+ * @param depsFor builds the read seams for a resolved `topN`, state home and owner's setting — defaults to the real
  *   `top`/`ps`/`sysctl`/`df`/`git` subprocesses; a test passes a fake that returns fixed text instead
  * @param clock the wait's time source — a test passes a fake so `--wait` never really sleeps
  * @param readPlans reads every Claude and Codex plan once — defaults to the real gauge reads; a test passes
@@ -292,7 +279,8 @@ async function runCapacityWait({
  *   passes a fake that refuses
  * @returns `EXIT_OK` when nothing crossed an alert or hold threshold, `EXIT_ERROR` when one did (a finding,
  *   not a broken tool — this verb is `diagnostic`; `--json`'s `hold` field says which) or when a
- *   `--record-reading` append was refused, `EXIT_USAGE` on a bad flag or `--record-reading` without `--json`,
+ *   `--record-reading` append was refused or `--json` could not read the dispatch register (no document is printed),
+ *   `EXIT_USAGE` on a bad flag or `--record-reading` without `--json`,
  *   and under `--wait` `EXIT_DEFERRED` when the timeout passed with the HOLD still on. A plan that could not be
  *   read never changes the exit: it is an unreadable ceiling in the report, not a machine finding.
  */
@@ -300,6 +288,7 @@ export async function runMachineCapacityWithDeps({
   argv,
   log,
   nowIso,
+  ports,
   depsFor = productionMachineCapacityDeps,
   clock = realWaitClock(),
   readPlans = readPlanCeilings,
@@ -308,7 +297,8 @@ export async function runMachineCapacityWithDeps({
   argv: readonly string[];
   log: Pick<Logger, "error" | "out">;
   nowIso: string;
-  depsFor?: (args: { topN: number; home: string }) => MachineCapacityDeps;
+  ports: MachineCapacityPorts;
+  depsFor?: MachineCapacityDepsFor;
   clock?: WaitClock;
   readPlans?: PlanReader;
   recordReading?: RecordCapacityReading;
@@ -324,20 +314,34 @@ export async function runMachineCapacityWithDeps({
   }
   const options = resolved.value;
   const { brief, full, home, json, recordBy, topN } = options;
-  const deps = depsFor({ home, topN });
+  // The owner's setting is read from the store FIRST: the machine reading is synchronous, and an outage is carried
+  // into it as an unreadable setting — no disk limit judged — never as calculated limits.
+  const setting = await diskLimitSettingRead({ home, limits: ports.limits });
+  const deps = depsFor({ home, setting, topN });
   const read = (): MachineCapacityReport => readMachineCapacity({ deps, topN });
   if (options.wait.wait) {
-    return runCapacityWait({ clock, log, nowIso: () => nowIso, options, read, readPlans, recordReading });
+    return runCapacityWait({ clock, log, nowIso: () => nowIso, options, ports, read, readPlans, recordReading });
   }
   // The plans are read to completion BEFORE the machine: the machine read is synchronous and would starve an
   // in-flight Claude probe past its timeout (`../../../capacity/readCeilings.ts`), and read second the machine
   // sample is the fresher of the two, which is the one a hold is judged on.
   const plans = await readPlans({ home, nowIso });
   const report = read();
-  publishCapacityEvents({ home, log, nowIso, report });
+  await publishCapacityEvents({ events: ports.events, home, log, nowIso, report });
   const ceilings = ceilingsFor({ nowIso, plans, report });
-  const append = printReport({ brief, ceilings, full, home, json, log, nowIso, recordBy, report });
-  return exitAfterRecording({ append, exit: findingExit({ report }), log, recordReading });
+  const printed = await printReport({
+    brief,
+    ceilings,
+    dispatches: ports.dispatches,
+    full,
+    home,
+    json,
+    log,
+    nowIso,
+    recordBy,
+    report,
+  });
+  return exitAfterPrinting({ exit: findingExit({ report }), log, printed, recordReading });
 }
 
 /**
@@ -347,7 +351,12 @@ export async function runMachineCapacityWithDeps({
  * @returns the process exit code — see {@link runMachineCapacityWithDeps}
  */
 export async function runMachineCapacity(argv: readonly string[]): Promise<number> {
-  return runMachineCapacityWithDeps({ argv, log: logger, nowIso: new Date().toISOString() });
+  return runMachineCapacityWithDeps({
+    argv,
+    log: logger,
+    nowIso: new Date().toISOString(),
+    ports: { dispatches: machineDispatchPort(), events: supervisorEventPort(), limits: diskLimitPort() },
+  });
 }
 
 export const machineCapacityCommand = defineCommand({ run: runMachineCapacity });

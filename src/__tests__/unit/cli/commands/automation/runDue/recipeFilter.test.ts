@@ -6,17 +6,14 @@
  * wrong ones. Each test below asserts the dispatch, because which argv reached the dispatcher is the only
  * thing that says a named row was actually the one that ran.
  */
-import { join } from "node:path";
-
 import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap } from "../../../../../../lib/result.js";
-import { readRecipeDefinitionRuns } from "../../../../../../live/automation/definitionRunStore.js";
 import { failureFindingSlug } from "../../../../../../live/automation/failureHold.js";
-import { beginSlotAttempt, readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
+import { beginSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { argvFor, firingAt, row } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, recipeStore, removeHomes, storedRuns, storedSlot } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -77,7 +74,7 @@ describe("recipe run-due --recipe", () => {
   it("stamps the named row it ran, and leaves the row it did not run still due", async () => {
     const home = homeBehindOneRow();
     await runDueUnderFake({ argv: argvFor({ home, tail: ["--recipe", "store-backup-daily"] }), deps: deps() });
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({
       "store-backup-daily": {
         exitCode: 0,
@@ -116,9 +113,8 @@ describe("recipe run-due --recipe", () => {
     expect(code).toBe(2);
     expect(injected.dispatched).toEqual([]);
     expect(injected.diag[0]).toBe(
-      "--recipe `store-backup-dialy`: no row in " +
-        join(home, "live", "recipe", "definitions") +
-        " carries that recipeId (2 row(s) parsed) — `slopweaver automation due` lists every one",
+      "--recipe `store-backup-dialy`: no row in the store's recipe-definitions register carries that recipeId " +
+        "(2 row(s) parsed) — `slopweaver automation due` lists every one",
     );
   });
 
@@ -138,7 +134,7 @@ describe("recipe run-due --recipe", () => {
     // in another.
     const slotIso = firingAt({ cadence: "0 * * * *", nowIso: "2026-09-08T12:05:00.000Z" });
     unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
         holder: "another-tick",
         holderPid: null,
         holderToken: "tok-other",
@@ -147,6 +143,7 @@ describe("recipe run-due --recipe", () => {
         nowIso: "2026-09-08T12:00:00.000Z",
         processAlive: () => true,
         recipeId: "store-backup-daily",
+        slotAttempts: recipeStore().slotAttempts,
         slotIso,
       }),
     );
@@ -168,7 +165,7 @@ describe("recipe run-due --recipe", () => {
     const home = homeBehindOneRow();
     const slotIso = firingAt({ cadence: "0 * * * *", nowIso: "2026-09-08T12:05:00.000Z" });
     unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
         holder: "recipe run-due",
         holderPid: 4242,
         holderToken: "tok-killed",
@@ -177,6 +174,7 @@ describe("recipe run-due --recipe", () => {
         nowIso: "2026-09-08T12:00:00.000Z",
         processAlive: () => true,
         recipeId: "store-backup-daily",
+        slotAttempts: recipeStore().slotAttempts,
         slotIso,
       }),
     );
@@ -203,7 +201,7 @@ describe("recipe run-due --recipe", () => {
     );
     expect(injected.registered.length).toBe(1);
     expect(injected.registered[0]!.join(" ")).toContain("holder pid 4242 is gone");
-    const stored = unwrap(readSlotAttempt({ home, recipeId: "store-backup-daily", slotIso }))!;
+    const stored = (await storedSlot({ home, recipeId: "store-backup-daily", slotIso }))!;
     expect(stored.outcome).toEqual({
       detail:
         "attempt 1 under recipe run-due was abandoned (holder pid 4242 is gone) and left no receipt, and this " +
@@ -212,7 +210,7 @@ describe("recipe run-due --recipe", () => {
       reason: "OUTCOME_UNKNOWN",
       settledAtIso: "2026-09-08T12:05:00.000Z",
     });
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs["store-backup-daily"]!.watermarkIso).toBe(slotIso);
   });
 

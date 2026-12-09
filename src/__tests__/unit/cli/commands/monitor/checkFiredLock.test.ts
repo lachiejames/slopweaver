@@ -22,6 +22,7 @@ import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
+import { memoryMonitorStorePorts } from "../../../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
 
@@ -49,6 +50,7 @@ function deps({ processes }: { processes: FseventsdSeams }): MonitorDeps {
     pagePublished: async () => ok(false),
     registerPort: memoryPlanRegisterPort(),
     ...memoryPlanHealthPorts(),
+    ...memoryMonitorStorePorts({ now: () => new Date(0) }),
     processes,
     hand: {
       ...memoryHandStatePorts(),

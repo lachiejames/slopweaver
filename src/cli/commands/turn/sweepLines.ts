@@ -10,7 +10,7 @@ import type { AskIdentity } from "../../../live/ask/identity.js";
 import type { AskLifecycle } from "../../../live/ask/lifecycle.js";
 import { uncarriedAnswerDetail } from "../../../live/turn/dispatch.js";
 import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
-import { readCurrentGenerationTurnMarker } from "../../../live/turn/turnMarkerStore.js";
+import type { DurableTurnMarker } from "../../../live/turn/turnMarkerStore.js";
 
 /**
  * The sweep's own line for a dispatch that has reported ready — its answer path, plus how long that answer
@@ -18,22 +18,21 @@ import { readCurrentGenerationTurnMarker } from "../../../live/turn/turnMarkerSt
  *
  * @param answerPath the answer file the session named
  * @param entry the ask this dispatch is for
- * @param home the resolved state home, for reading the durable marker's own recorded time
+ * @param marker the ask's current-generation durable marker, read by the caller, for its own recorded time
  * @param nowIso the current instant
  * @returns the line to write
  */
 export function readySweepLine({
   answerPath,
   entry,
-  home,
+  marker,
   nowIso,
 }: {
   answerPath: string;
   entry: AskLifecycle;
-  home: string;
+  marker: DurableTurnMarker | undefined;
   nowIso: string;
 }): string {
-  const marker = readCurrentGenerationTurnMarker({ askIdentity: entry, home });
   const uncarried = uncarriedAnswerDetail({
     nowIso,
     recordedAtIso: marker?.kind === "ready" ? marker.recordedAtIso : undefined,

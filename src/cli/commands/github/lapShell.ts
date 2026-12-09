@@ -25,6 +25,7 @@ import {
   realLapDeadlineTimer,
   withLapDeadline,
 } from "../../../outbound/github/lapApiDeadline.js";
+import { mergeHoldPort } from "../../../outbound/github/mergeHoldStore.js";
 import { githubWritePrivacy } from "../../../outbound/github/writePrivacy.js";
 import { isAncestor, resolveCommitSha } from "./gitAncestry.js";
 import { lapBatchSeams } from "./lapBatchShell.js";
@@ -250,6 +251,13 @@ function holdArgs({ args, home }: Parameters<GithubLapDeps["hold"]>[0]): readonl
   return ["--pr", String(args.number), "--repo", `${args.owner}/${args.repo}`, "--home", home];
 }
 
+/** One lap's log directory under the home's lap runs, named for the instant it started, made on the way. */
+const lapLogDir: GithubLapDeps["logDir"] = ({ home, args, startedIso }) => {
+  const dir = join(lapRunsDirectory({ args, home }), startedIso.replaceAll(":", "-"));
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
 /**
  * Production seams for the lap.
  *
@@ -284,11 +292,7 @@ export function productionGithubLapDeps(): GithubLapDeps {
     landingPreconditions,
     laneHome,
     lapSeatFacts: ({ home }) => lapSeatFacts({ cwd, env: process.env, home }),
-    logDir: ({ home, args, startedIso }) => {
-      const dir = join(lapRunsDirectory({ args, home }), startedIso.replaceAll(":", "-"));
-      mkdirSync(dir, { recursive: true });
-      return dir;
-    },
+    logDir: lapLogDir,
     makeApi: ({ home, token }) => makeGithubLapApi({ privacy: githubWritePrivacy({ home }), token }),
     merge,
     now: () => new Date(),
@@ -300,7 +304,8 @@ export function productionGithubLapDeps(): GithubLapDeps {
     planSourcesDiffering: cliPlanSourcesSeam({ cwd }),
     release: (at) => runLapVerb({ args: ["github", "release", ...holdArgs(at)], input: "" }),
     runStep: runLapStep,
-    standingHold: ({ args, home }) => readStandingHold({ home, slug: `${args.owner}/${args.repo}` }),
+    standingHold: ({ args, home }) =>
+      readStandingHold({ holds: mergeHoldPort(), home, slug: `${args.owner}/${args.repo}` }),
     startStore: ({ register }) => startLapStore({ cwd, register }),
     token: ({ home }) => githubToken({ home }),
     toolCaches: toolCachesUnder({ exists: existsSync, osHome: homedir() }),

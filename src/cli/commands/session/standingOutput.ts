@@ -2,7 +2,7 @@
  * What `session standing` does with a snapshot once it is built: the lines a human reads, and the freshness
  * transitions it publishes onto the supervisor stream. The snapshot itself is `./standing.ts`'s.
  */
-import { publishSupervisorEvent, readSupervisorEventsTail } from "../../../events/store.js";
+import { publishSupervisorEvent, readSupervisorEventsTail, type SupervisorEventPort } from "../../../events/store.js";
 import { logger } from "../../../lib/logger.js";
 import { standingSessionLines } from "../../../live/standing/freshness.js";
 import { newestStandingKind, standingStreamEvent } from "../../../live/standing/streamEvents.js";
@@ -14,23 +14,31 @@ import { mainCheckoutWords } from "./standingFreshness.js";
  * Publish each session's freshness onto the supervisor stream, but only where the answer has CHANGED.
  *
  * Best-effort by the stream's own contract (`events/store.ts`): a failure to publish is narrated and never
- * sinks the reading the caller actually asked for.
+ * sinks the reading the caller actually asked for. A stream that will not READ publishes nothing: without the
+ * previous answer every session would read as changed, and an empty tail standing in for it would publish a
+ * transition that never happened.
  *
+ * @param events the supervisor stream read for the previous answer and published to
  * @param home the resolved state home
  * @param nowMs the current instant, epoch milliseconds
  * @param snapshot the freshly-built snapshot
  */
-export function publishTransitions({
+export async function publishTransitions({
+  events,
   home,
   nowMs,
   snapshot,
 }: {
+  readonly events: SupervisorEventPort;
   readonly home: string;
   readonly nowMs: number;
   readonly snapshot: SessionStandingSnapshot;
-}): void {
-  const tail = readSupervisorEventsTail({ home });
-  const events = tail.isOk() ? tail.value : [];
+}): Promise<void> {
+  const tail = await readSupervisorEventsTail({ events, home });
+  if (tail.isErr()) {
+    logger.error({ msg: `session standing: published nothing — ${tail.error.message}` });
+    return;
+  }
   for (const freshness of [snapshot.loop.freshness, snapshot.keepAlive.freshness, snapshot.supervisor.freshness]) {
     if (freshness === undefined) {
       continue;
@@ -38,12 +46,12 @@ export function publishTransitions({
     const event = standingStreamEvent({
       atIso: new Date(nowMs).toISOString(),
       freshness,
-      previousKind: newestStandingKind({ events, session: freshness.session }),
+      previousKind: newestStandingKind({ events: tail.value, session: freshness.session }),
     });
     if (event === undefined) {
       continue;
     }
-    const failure = publishSupervisorEvent({ event, home });
+    const failure = await publishSupervisorEvent({ event, events, home });
     logger.error({
       msg:
         failure === undefined

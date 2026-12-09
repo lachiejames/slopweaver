@@ -19,7 +19,7 @@
 import { SOURCE_REPOSITORY } from "../../hygiene/ownRepository.js";
 import { ok, type Result } from "../../lib/result.js";
 import { type CheckoutNameError, checkoutForRepoName, originSlugOf } from "../checkout/checkoutForRepo.js";
-import { type OwnRepositoryStoreError, readOwnRepositories } from "./ownRepositoryStore.js";
+import { type OwnRepositoryPort, type OwnRepositoryStoreError, readOwnRepositories } from "./ownRepositoryStore.js";
 
 /** The name a declared checkout's `origin` carries when it is this repository. */
 const OWN_REPOSITORY_NAME = "slopweaver";
@@ -116,20 +116,23 @@ export function resolveOwnRepository({
  *
  * @param home the state home to read
  * @param originOf one checkout's own `origin` slug, injectable so a unit test needs no git
+ * @param ownRepositories the history's port
  * @returns the declaration, or why the history could not be read
  */
-export function ownRepositoryDeclaration({
+export async function ownRepositoryDeclaration({
   home,
   originOf = originSlugOf,
+  ownRepositories,
 }: {
   readonly home: string;
   readonly originOf?: (args: { cwd: string }) => string | undefined;
-}): Result<OwnRepositoryDeclaration, OwnRepositoryStoreError> {
+  readonly ownRepositories: OwnRepositoryPort;
+}): Promise<Result<OwnRepositoryDeclaration, OwnRepositoryStoreError>> {
   const resolved = resolveOwnRepository({ home, originOf });
   if (resolved.isErr()) {
     return ok({ error: resolved.error, kind: "unresolved" });
   }
-  return readOwnRepositories({ home }).map((recorded): OwnRepositoryDeclaration => ({
+  return (await readOwnRepositories({ home, ownRepositories })).map((recorded): OwnRepositoryDeclaration => ({
     kind: "resolved",
     repository: resolved.value,
     // The compiled-in address is what every install written before this declaration holds.

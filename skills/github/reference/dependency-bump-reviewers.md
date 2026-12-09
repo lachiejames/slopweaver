@@ -2,8 +2,10 @@
 
 The `mapped-codeowners` reviewer strategy for the batch posts of vulnerability-fix pull requests, which a row opts
 into with `slopweaver vulnerability-fix digest --reviewer-strategy mapped-codeowners` (with no strategy, a line
-names nobody and none of this is read). The people live in the install's roster,
-`$SLOPWEAVER_HOME/live/vuln/reviewers.json`; the rule lives in `src/review/vulnReviewerChoice.ts`.
+names nobody and none of this is read). The people live in the install's roster, the store's `vuln-reviewers`
+row — `slopweaver vulnerability-fix reviewers set --file <path>` stores it whole, `reviewers show` prints it; a
+hand edit of the old `live/vuln/reviewers.json` is ignored once imported. The rule lives in
+`src/review/vulnReviewerChoice.ts`.
 
 ## The convention
 

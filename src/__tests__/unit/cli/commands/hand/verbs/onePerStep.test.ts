@@ -16,6 +16,7 @@ import { CLOSED_BEAT } from "../../../../../../hand/note/liveness.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { handRuntimePaths } from "../../../../../../stateRuntime.js";
+import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 import { NOW, UNLANDED_SECRET } from "./fixtures.js";
 import { freshHand, handHarness, stampAtNow, tokenOf } from "./harness.js";
 
@@ -54,7 +55,9 @@ describe("one note per step", () => {
     stampAtNow({ path: wantPath() });
     out = [];
     commands = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(commands.filter((command) => command.file === "open")).toEqual([]);
     expect(commands.filter((command) => command.file === "osascript").length).toBe(1);
     expect(out[1]).toBe("  notified, and gcloud-signin was already floating top right");

@@ -59,7 +59,7 @@ automatically.
 - **A person replied** → leave it, post ONE cross-link at the intended address naming its permalink.
 - A reaction is never engagement. A repost that lands wrong again is reported, never moved twice.
 
-Every act is a row in `$SLOPWEAVER_HOME/live/slack/placements.jsonl` — intent first, result after.
+Every act is a row in the store's `slack-placements` ledger — intent first, result after.
 
 ## 4. Later: the bot's own threads are re-read for replies
 

@@ -26,7 +26,7 @@ import { dedupeFlags, markDirection } from "./sharedProbes.js";
 
 /** The invocation a `gmail draft` fragment is appended to: the board pair for a board flag, a form otherwise. */
 function draftProbeBase({ fragment }: { fragment: readonly string[] }): readonly string[] {
-  if (fragment.includes("--board") || fragment.includes("--expect")) {
+  if (fragment.includes("--board") || fragment.includes("--expect") || fragment.includes("--clear-abandoned-claim")) {
     return ["--board", "iso-compliance-mail", "--expect", "3f9a2c7e1b4d5006"];
   }
   return ["--form", '{"to":["a@example.com"],"subject":"s","body":"b"}'];
@@ -73,6 +73,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--message": ["--message", "1a040f3c0bfaa311"],
   },
   "gmail draft": {
+    "--clear-abandoned-claim": ["--clear-abandoned-claim"],
     "--dry-run": ["--dry-run"],
     // Inline JSON rather than `-`, so the probe never blocks on a stdin nobody is going to write to.
     "--form": ["--form", '{"to":["a@example.com"],"subject":"s","body":"b"}'],

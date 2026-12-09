@@ -9,8 +9,10 @@
  *
  * **Read-only, and that is load-bearing rather than incidental.** It touches no network, launches no model,
  * claims nothing and writes nothing at all — so a tick can call it every time without it becoming a thing
- * that has effects. Its exit code is always `EXIT_OK`: it is a report, and a non-zero exit would make a tick
- * that ran it correctly look like a tick that failed.
+ * that has effects. Its exit code is `EXIT_OK` whenever it reports: it is a report, and a non-zero exit would make a
+ * tick that ran it correctly look like a tick that failed. The one exception is a definitions register the store
+ * cannot read at all — then there is no report to make, and printing none as "nothing is due" would be the outage
+ * reworded, so it exits `EXIT_ERROR` naming it.
  *
  * ## It is the reporting half of a decision that already existed
  *
@@ -36,13 +38,14 @@ import { composeDueAskReport } from "../../../live/automation/dueReport.js";
 import { briefDueAskLines, briefDueAskReport, dueAskLines } from "../../../live/automation/dueReportLines.js";
 import { holderAliveFor, type ProcessAlive, recipeHolderAlive } from "../../../live/automation/holderLiveness.js";
 import { unaskableInvestigateRows } from "../../../live/automation/investigate.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { readAutomationRetirements } from "../../../live/automation/retirementStore.js";
+import type { RecipeSlotAttemptPort } from "../../../live/automation/slotAttemptPort.js";
 import { readSlotAttempt } from "../../../live/automation/slotLedger.js";
 import { originSlugOf } from "../../../live/checkout/checkoutForRepo.js";
 import { tickResyncRecipeIds } from "../../../live/resync/roster.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseFlags } from "../../parseFlags.js";
 import { RECIPE_DUE_FLAG_SPEC, RECIPE_DUE_USAGE } from "./core.js";
 import { compareDeclared, ownRepositoryState, retirementsState, teamRepositoriesState } from "./dueDeclared.js";
@@ -75,6 +78,8 @@ export interface RecipeDueDeps {
   readonly tickResyncIds: readonly string[];
   /** One declared checkout's own `origin` slug — `originSlugOf`, a git read, in production. */
   readonly originOf: (args: { cwd: string }) => string | undefined;
+  /** Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -93,6 +98,7 @@ export function productionRecipeDueDeps({
     now: () => new Date().toISOString(),
     originOf: originSlugOf,
     processAlive: recipeHolderAlive,
+    recipe: recipeStorePorts(),
     tickResyncIds,
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
     writeOut: (line) => {
@@ -141,48 +147,96 @@ export function parseRecipeDueArgs({
  *
  * @param deps the injected edges
  * @param options the resolved invocation
- * @returns always `EXIT_OK` — this is a report
+ * @returns `EXIT_OK` — this is a report — or `EXIT_ERROR` when the definitions register could not be read
  */
-export function reportDueAsks({
+export async function reportDueAsks({
   deps,
   options,
 }: {
   readonly deps: RecipeDueDeps;
   readonly options: RecipeDueOptions;
-}): number {
-  const paths = stateHomePaths({ home: options.home }).live.recipe;
-  const roster = loadAuditedRecipeDefinitions({ home: options.home });
+}): Promise<number> {
+  const audited = await loadAuditedRecipeDefinitions({
+    definitions: deps.recipe.definitions,
+    home: options.home,
+    retirements: deps.recipe.retirements,
+  });
+  if (audited.isErr()) {
+    // No roster to report on: printing the rows' absence as "nothing scheduled" would be the store outage, reworded.
+    deps.writeDiagnostic(`automation due · the definitions could not be read — ${audited.error.message}`);
+    return EXIT_ERROR;
+  }
+  const roster = audited.value;
   // A row whose own question refuses at every firing is said on every tick, not discovered when its slot
   // fires: the rows are state, so this is the one place every registered row is read before it runs.
   unaskableInvestigateRows({ definitions: roster.definitions }).forEach((error) => {
     deps.writeDiagnostic(`automation due · UNASKABLE · ${error.message}`);
   });
-  const runs = readRecipeDefinitionRunsOrEmpty({ deps, path: paths.definitionRunsJson });
+  const runs = await readRecipeDefinitionRunsOrEmpty({ deps, home: options.home });
   const nowIso = deps.now();
   const verdicts = judgeRecipeDefinitions({
     definitions: roster.definitions,
     nowIso,
     runFor: ({ recipeId }) => lastRecipeRun({ recipeId, runs }),
   });
-  const held = openAttempts({
+  const held = await openAttempts({
     definitions: roster.definitions,
     home: options.home,
     processAlive: deps.processAlive,
+    slotAttempts: deps.recipe.slotAttempts,
     verdicts,
     writeDiagnostic: (line) => {
       deps.writeDiagnostic(`automation due · ${line}`);
     },
   });
-  const declared = declaredStandingRows({ home: options.home, originOf: deps.originOf });
-  const retirements = readAutomationRetirements({ home: options.home });
+  const report = await composeDueReportFor({ deps, held, home: options.home, nowIso, roster, verdicts });
+  writeDueReport({ deps, options, report });
+  return EXIT_OK;
+}
+
+/**
+ * Compose the due report from the judged roster: read the declared standing rows, the retirements and the own
+ * repository, compare the declared rows against the roster, and fold all of it into one report.
+ *
+ * @param deps the injected edges
+ * @param home the state home the rows belong to
+ * @param roster the audited definitions and their rejections
+ * @param verdicts the due verdicts, index-aligned with the roster's definitions
+ * @param held the open attempts by recipe id, and whether every record read
+ * @param nowIso the instant the verdicts were judged at
+ * @returns the composed report
+ */
+async function composeDueReportFor({
+  deps,
+  home,
+  roster,
+  verdicts,
+  held,
+  nowIso,
+}: {
+  readonly deps: RecipeDueDeps;
+  readonly home: string;
+  readonly roster: Parameters<typeof compareDeclared>[0]["roster"];
+  readonly verdicts: readonly RecipeDueVerdict[];
+  readonly held: Awaited<ReturnType<typeof openAttempts>>;
+  readonly nowIso: string;
+}): Promise<ReturnType<typeof composeDueAskReport>> {
+  const declared = await declaredStandingRows({ home, originOf: deps.originOf, recipe: deps.recipe });
+  const retirements = await readAutomationRetirements({ home, retirements: deps.recipe.retirements });
   const comparison = compareDeclared({ declared, roster });
-  const report = composeDueAskReport({
+  const ownRepository = await ownRepositoryState({
+    declared,
+    home,
+    originOf: deps.originOf,
+    ownRepositories: deps.recipe.ownRepositories,
+  });
+  return composeDueAskReport({
     claims: held.holders,
     claimsReadable: held.readable,
     definitions: roster.definitions,
     missing: comparison.missing,
     nowIso,
-    ...ownRepositoryState({ declared, home: options.home, originOf: deps.originOf }),
+    ...ownRepository,
     rejected: roster.rejected.map((rejection) => `${rejection.file} · REJECTED · ${rejection.error.message}`),
     repositoryDrift: comparison.repositoryDrift,
     retirements: retirementsState({ retirements }),
@@ -191,8 +245,6 @@ export function reportDueAsks({
     tickResyncIds: deps.tickResyncIds,
     verdicts,
   });
-  writeDueReport({ deps, options, report });
-  return EXIT_OK;
 }
 
 /** Print the composed report in the shape `--json` and `--brief` asked for. */
@@ -228,48 +280,50 @@ function writeDueReport({
  * Shared with `./seat.ts`, which plans from the same report: a seat reading the retired claims file while
  * `automation due` read the ledger would plan rows the ledger already holds.
  *
+ * A store that will not answer is the same fail-safe: the rows print and nothing is actionable.
+ *
  * @param definitions every parsed row
  * @param writeDiagnostic where an unreadable record is reported
- * @param home the state home the ledger lives under
+ * @param home the state home the ledger belongs to
  * @param processAlive probes an open attempt's holder pid, so a dead in-process holder is not reported held
+ * @param slotAttempts the slot ledger's port
  * @param verdicts the due verdicts, index-aligned with `definitions`
  * @returns the holders by recipe id, and whether every record read
  */
-export function openAttempts({
+export async function openAttempts({
   definitions,
   writeDiagnostic,
   home,
   processAlive,
+  slotAttempts,
   verdicts,
 }: {
   readonly definitions: readonly RecipeDefinition[];
   readonly writeDiagnostic: (line: string) => void;
   readonly home: string;
   readonly processAlive: ProcessAlive;
+  readonly slotAttempts: RecipeSlotAttemptPort;
   readonly verdicts: readonly RecipeDueVerdict[];
-}): { readonly holders: RecipeDefinitionClaims; readonly readable: boolean } {
+}): Promise<{ readonly holders: RecipeDefinitionClaims; readonly readable: boolean }> {
   const holders: Record<string, RecipeDefinitionClaims[string]> = {};
   let readable = true;
-  definitions.forEach((definition, index) => {
+  for (const [index, definition] of definitions.entries()) {
     const slotIso = verdicts[index]!.slotIso;
     if (slotIso === null) {
-      return;
+      continue;
     }
-    const stored = readSlotAttempt({ home, recipeId: definition.recipeId, slotIso });
+    const stored = await readSlotAttempt({ home, recipeId: definition.recipeId, slotAttempts, slotIso });
     if (stored.isErr()) {
       readable = false;
       writeDiagnostic(`${stored.error.message} — NOTHING is actionable until that record reads`);
-      return;
+      continue;
     }
     const attempt = stored.value;
-    if (attempt?.outcome !== null) {
-      return;
-    }
     // An attempt whose in-process holder is GONE holds nothing: reporting it claimed would keep the row off
     // every tick until its lease ran out, which is silence over a dead run. `run-due` then judges it
     // under the ledger lock and routes it through the abandoned-attempt policy.
-    if (holderAliveFor({ processAlive, stored: attempt }) === false) {
-      return;
+    if (attempt?.outcome !== null || holderAliveFor({ processAlive, stored: attempt }) === false) {
+      continue;
     }
     holders[definition.recipeId] = {
       claimId: attempt.holderToken,
@@ -278,19 +332,22 @@ export function openAttempts({
       expiresAtIso: attempt.leaseExpiresIso,
       slotIso: attempt.slotIso,
     };
-  });
+  }
   return { holders, readable };
 }
 
-/** The stored runs, or an empty map with the reason reported — the same fail-open as the ledger. */
-function readRecipeDefinitionRunsOrEmpty({
+/**
+ * The stored runs, or an empty map with the reason reported — the same fail-open as the ledger. A report that
+ * says so on every row is this verb's whole contract (exit 0, rows printed); nothing here acts on the empty map.
+ */
+async function readRecipeDefinitionRunsOrEmpty({
   deps,
-  path,
+  home,
 }: {
   readonly deps: RecipeDueDeps;
-  readonly path: string;
-}): RecipeDefinitionRuns {
-  const runs = readRecipeDefinitionRuns({ path });
+  readonly home: string;
+}): Promise<RecipeDefinitionRuns> {
+  const runs = await readRecipeDefinitionRuns({ definitionRuns: deps.recipe.definitionRuns, home });
   if (runs.isErr()) {
     runs.error.forEach((line) => {
       deps.writeDiagnostic(`automation due · ${line} — every row is reported as never run`);

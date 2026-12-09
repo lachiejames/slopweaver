@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { reviewPlan } from "../../../../../cli/commands/turn/reviewLaunch.js";
 import { validatedAnswer } from "../../../../../cli/commands/turn/reviewOpen.js";
 import { briefSubject, type ReviewSubject } from "../../../../../cli/commands/turn/reviewSubject.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
@@ -76,5 +77,15 @@ describe("validatedAnswer", () => {
     expect(read.isErr()).toBe(true);
     expect(unwrapErr(read).code).toBe("DOCUMENT_NOT_JSON");
     expect(unwrapErr(read).message).toContain("the answer is not JSON");
+  });
+});
+
+describe("reviewPlan", () => {
+  it("pins the reviewer to the model it was handed, on the driver the subject's host runs", () => {
+    const { home, subject } = subjectInHome();
+    const paths = { dir: home, packet: join(home, "packet.md"), verdict: join(home, "verdict.json") };
+    const plan = reviewPlan({ model: "sonnet", paths, subject });
+    expect(plan.model).toBe("sonnet");
+    expect(plan.driver).toBe("claude");
   });
 });

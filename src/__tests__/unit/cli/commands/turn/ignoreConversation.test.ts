@@ -1,7 +1,7 @@
 /**
  * `slopweaver turn ignore-conversation` — permanently ignoring (or un-ignoring, or listing) every tag in one
- * whole conversation. Every case here is a real temp-home round trip rather than an injected fake, the same
- * posture `ignore.test.ts` takes for its exact-ask sibling.
+ * whole conversation. Every case runs the verb's real body over in-memory ask ledgers, the same posture
+ * `ignore.test.ts` takes for its exact-ask sibling.
  *
  * A temp home has no captured ask and no bot token, so every add case below takes the "nothing was ever
  * raised" settling path and stays a pure local-state round trip.
@@ -14,12 +14,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   parseTurnIgnoreConversationArgs,
   runTurnIgnoreConversation,
+  runTurnIgnoreConversationWith,
   turnIgnoreConversationCommand,
 } from "../../../../../cli/commands/turn/ignoreConversation.js";
 import { EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { turnManifest } from "../../../../../cli/manifests/turn.js";
-import { unwrapErr } from "../../../../../lib/result.js";
+import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { currentlyIgnoredConversations } from "../../../../../live/ask/ignoredConversationStore.js";
+import type { SlackAskLedgers } from "../../../../../live/ask/ports.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -34,6 +37,33 @@ function tempHome(): string {
   const dir = mkdtempSync(join(tmpdir(), "slopweaver-turn-ignore-conversation-"));
   fixtureDirs.push(dir);
   return dir;
+}
+
+/** One ask-ledger set per home, so every verb run and every read of one home share rows. */
+const ledgersByHome = new Map<string, SlackAskLedgers>();
+
+/** The in-memory ask ledgers standing in for `home`'s store, minted on first use. */
+function ledgersOf({ home }: { home: string }): SlackAskLedgers {
+  const known = ledgersByHome.get(home);
+  if (known !== undefined) {
+    return known;
+  }
+  const fresh = inMemoryAskLedgers().ledgers;
+  ledgersByHome.set(home, fresh);
+  return fresh;
+}
+
+/** Run `turn ignore-conversation`'s real body over the in-memory ledgers of the home its own `--home` names. */
+function runTurnIgnoreConversationIn(argv: readonly string[]): Promise<number> {
+  const home = argv[argv.indexOf("--home") + 1]!;
+  return runTurnIgnoreConversationWith({ argv, askLedgers: ledgersOf({ home }) });
+}
+
+/** The conversation registry `home`'s store folds to. */
+async function conversationsIn({ home }: { home: string }) {
+  return unwrap(
+    await currentlyIgnoredConversations({ home, ignoredConversations: ledgersOf({ home }).ignoredConversations }),
+  );
 }
 
 describe("parseTurnIgnoreConversationArgs", () => {
@@ -57,15 +87,15 @@ describe("runTurnIgnoreConversation — add", () => {
   it("refuses with a usage code when every required flag is absent, before any effect", async () => {
     const home = tempHome();
     await expect(
-      runTurnIgnoreConversation(["node", "slopweaver", "turn", "ignore-conversation", "--home", home]),
+      runTurnIgnoreConversationIn(["node", "slopweaver", "turn", "ignore-conversation", "--home", home]),
     ).resolves.toBe(EXIT_USAGE);
-    expect(currentlyIgnoredConversations({ home }).size).toBe(0);
+    expect((await conversationsIn({ home })).size).toBe(0);
   });
 
   it("refuses with a usage code when only SOME required flags are given", async () => {
     const home = tempHome();
     await expect(
-      runTurnIgnoreConversation([
+      runTurnIgnoreConversationIn([
         "node",
         "slopweaver",
         "turn",
@@ -76,12 +106,12 @@ describe("runTurnIgnoreConversation — add", () => {
         home,
       ]),
     ).resolves.toBe(EXIT_USAGE);
-    expect(currentlyIgnoredConversations({ home }).size).toBe(0);
+    expect((await conversationsIn({ home })).size).toBe(0);
   });
 
   it("appends a real entry an entrance check can read straight back", async () => {
     const home = tempHome();
-    const code = await runTurnIgnoreConversation([
+    const code = await runTurnIgnoreConversationIn([
       "node",
       "slopweaver",
       "turn",
@@ -95,7 +125,7 @@ describe("runTurnIgnoreConversation — add", () => {
     ]);
 
     expect(code).toBe(EXIT_OK);
-    const ignored = currentlyIgnoredConversations({ home });
+    const ignored = await conversationsIn({ home });
     expect(ignored.size).toBe(1);
     const entry = ignored.get("D0SYN000001")!;
     expect(entry.channel).toBe("D0SYN000001");
@@ -117,16 +147,16 @@ describe("runTurnIgnoreConversation — add", () => {
       "--home",
       home,
     ];
-    await runTurnIgnoreConversation(argv);
-    await runTurnIgnoreConversation(argv);
-    expect(currentlyIgnoredConversations({ home }).size).toBe(1);
+    await runTurnIgnoreConversationIn(argv);
+    await runTurnIgnoreConversationIn(argv);
+    expect((await conversationsIn({ home })).size).toBe(1);
   });
 });
 
 describe("runTurnIgnoreConversation — remove", () => {
   it("lifts a standing suppression — the channel reads as no longer ignored", async () => {
     const home = tempHome();
-    await runTurnIgnoreConversation([
+    await runTurnIgnoreConversationIn([
       "node",
       "slopweaver",
       "turn",
@@ -139,7 +169,7 @@ describe("runTurnIgnoreConversation — remove", () => {
       home,
     ]);
 
-    const code = await runTurnIgnoreConversation([
+    const code = await runTurnIgnoreConversationIn([
       "node",
       "slopweaver",
       "turn",
@@ -154,7 +184,7 @@ describe("runTurnIgnoreConversation — remove", () => {
     ]);
 
     expect(code).toBe(EXIT_OK);
-    const entry = currentlyIgnoredConversations({ home }).get("C1")!;
+    const entry = (await conversationsIn({ home })).get("C1")!;
     expect(entry.kind).toBe("unignore");
   });
 });
@@ -162,7 +192,7 @@ describe("runTurnIgnoreConversation — remove", () => {
 describe("runTurnIgnoreConversation — list", () => {
   it("reports no conversation ignored when the registry is empty", async () => {
     const home = tempHome();
-    const code = await runTurnIgnoreConversation([
+    const code = await runTurnIgnoreConversationIn([
       "node",
       "slopweaver",
       "turn",
@@ -177,7 +207,7 @@ describe("runTurnIgnoreConversation — list", () => {
 
   it("lists an ignored channel and exits OK", async () => {
     const home = tempHome();
-    await runTurnIgnoreConversation([
+    await runTurnIgnoreConversationIn([
       "node",
       "slopweaver",
       "turn",
@@ -190,7 +220,7 @@ describe("runTurnIgnoreConversation — list", () => {
       home,
     ]);
 
-    const code = await runTurnIgnoreConversation([
+    const code = await runTurnIgnoreConversationIn([
       "node",
       "slopweaver",
       "turn",

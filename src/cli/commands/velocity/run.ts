@@ -23,8 +23,9 @@ import { readRunJournal } from "../../../handover/runStore.js";
 import { repoRootFromDirectory } from "../../../lib/gitRepo.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { askLifecyclePath, readAskLifecycleText } from "../../../live/ask/store.js";
+import { slackAskLedgers } from "../../../live/ask/ports.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { askTurns, askTurnsInSpan } from "../../../velocity/askVelocity.js";
 import { docLandings, landingsByDay, landingsInSpan, type RunJournal } from "../../../velocity/docVelocity.js";
@@ -108,9 +109,9 @@ function readAllJournals({ runsDir }: { runsDir: string }): readonly RunJournal[
  * @param home the resolved `$SLOPWEAVER_HOME`
  * @param windowDays how many trailing days to measure
  * @param ref an explicit base ref, when the caller supplied one
- * @returns the composed report, or `undefined` when `windowDays` produced no window at all
+ * @returns the composed report, `undefined` when `windowDays` produced no window at all, or the ask ledger's refusal
  */
-function buildVelocityReport({
+async function buildVelocityReport({
   repoPath,
   home,
   windowDays,
@@ -120,12 +121,12 @@ function buildVelocityReport({
   home: string;
   windowDays: number;
   ref: string | undefined;
-}): VelocityReport | undefined {
+}): Promise<Result<VelocityReport | undefined, AskLedgerError>> {
   const ref = resolveVelocityRef({ cwd: repoPath, ...(explicitRef !== undefined ? { ref: explicitRef } : {}) });
   const windows = trailingDayWindows({ days: windowDays, nowIso: new Date().toISOString() });
   const span = spanOf({ windows });
   if (span === undefined) {
-    return undefined;
+    return ok(undefined);
   }
 
   const mergesByDay = mergesPerDay({ cwd: repoPath, ref, windows });
@@ -137,28 +138,34 @@ function buildVelocityReport({
     .map((landing) => landing.latencyHours)
     .filter((hours): hours is number => hours !== undefined);
 
-  const asksPath = askLifecyclePath({ home });
-  const { events: askEvents } = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
+  const asksPath = "store:slack-asks";
+  const asksText = await slackAskLedgers().asks.readAll({ home });
+  if (asksText.isErr()) {
+    return err(asksText.error);
+  }
+  const { events: askEvents } = parseAskLifecycleLog({ text: asksText.value });
   const turnsPerAsk = askTurnsInSpan({
     sinceIso: span.sinceIso,
     turns: askTurns({ events: askEvents }),
     untilIso: span.untilIso,
   }).map((turn) => turn.turns);
 
-  return composeVelocityReport({
-    asksPath,
-    docLatenciesHours,
-    docsLandedByDay,
-    mergesByDay,
-    ref,
-    repoLabel: basename(repoPath),
-    repoPath,
-    runsDir,
-    sinceIso: span.sinceIso,
-    turnsPerAsk,
-    untilIso: span.untilIso,
-    windowDays,
-  });
+  return ok(
+    composeVelocityReport({
+      asksPath,
+      docLatenciesHours,
+      docsLandedByDay,
+      mergesByDay,
+      ref,
+      repoLabel: basename(repoPath),
+      repoPath,
+      runsDir,
+      sinceIso: span.sinceIso,
+      turnsPerAsk,
+      untilIso: span.untilIso,
+      windowDays,
+    }),
+  );
 }
 
 /** The directory whose repository is measured: `--repo` when given, else where the verb was run from. */
@@ -175,7 +182,7 @@ function measuredDirectory({ options }: { options: VelocityOptions }): string {
  * @param argv the full process argv (verb tail starts at index 3, or 4 for the `run` spelling)
  * @returns the process exit code
  */
-export function runVelocity(argv: readonly string[]): number {
+export function runVelocity(argv: readonly string[]): Promise<number> | number {
   const rest = verbTail({ argv, verbs: ["run"] });
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: USAGE });
@@ -202,12 +209,22 @@ export function runVelocity(argv: readonly string[]): number {
     return EXIT_ERROR;
   }
 
-  const report = buildVelocityReport({
+  return reportVelocity({ options, repoPath });
+}
+
+/** Build and print the report once the repository is resolved; an ask ledger that cannot be read ends the verb. */
+async function reportVelocity({ options, repoPath }: { options: VelocityOptions; repoPath: string }): Promise<number> {
+  const built = await buildVelocityReport({
     home: options.home,
     ref: options.ref,
     repoPath,
     windowDays: options.windowDays,
   });
+  if (built.isErr()) {
+    logger.error({ msg: `velocity: ${built.error.message}` });
+    return EXIT_ERROR;
+  }
+  const report = built.value;
   if (report === undefined) {
     logger.error({ msg: "velocity: --days produced no window to measure" });
     return EXIT_ERROR;

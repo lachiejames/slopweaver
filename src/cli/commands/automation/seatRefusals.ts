@@ -12,9 +12,10 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import { type DueAskReport, type DueAskRow } from "../../../live/automation/dueReport.js";
 import { holderAliveFor, type ProcessAlive } from "../../../live/automation/holderLiveness.js";
 import { RESYNC_KIND } from "../../../live/automation/kinds.js";
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import { coolingWhy, judgeSlotAttempt, type RecipeSlotVerdict } from "../../../live/automation/slotAttempt.js";
 import { readSlotAttempt } from "../../../live/automation/slotLedger.js";
-import { readResyncState } from "../../../live/resync/outcomeStore.js";
+import type { ResyncStatePort } from "../../../live/resync/resyncStatePort.js";
 import {
   fleetSignInHold,
   hostOf,
@@ -23,7 +24,6 @@ import {
   signInSubjectKey,
 } from "../../../monitor/resyncSignedOut.js";
 import { readSignInCards } from "../../../monitor/resyncSignedOutSource.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { RecipeCommandErrors, type RecipeCommandSlotAttemptUnreadableError } from "./errors.js";
 
 /**
@@ -117,11 +117,12 @@ function refusalWhy({ verdict }: { readonly verdict: RecipeSlotVerdict }): strin
  * Which actionable spawn-shaped rows the ledger will refuse, read at the firing the report names — and which
  * resync rows it would hand over that still wait on the owner's sign-in.
  *
- * @param home the state home the ledger lives under
+ * @param home the state home the ledger belongs to
  * @param handRegister the hand-step register's door, read once for the owner's sign-in cards
  * @param report the due report the seat plans from
  * @param nowIso the reference instant the retry floors are judged at
  * @param processAlive probes an open attempt's holder pid, the same reading the ledger's own take makes
+ * @param recipe the recipe registers — the slot ledger, and each resync target's record
  * @returns the rows to step past, by recipe id, or why a firing's record could not be read
  */
 export async function unseatableRows({
@@ -130,12 +131,14 @@ export async function unseatableRows({
   report,
   nowIso,
   processAlive,
+  recipe,
 }: {
   readonly home: string;
   readonly handRegister: HandRegisterPort;
   readonly report: DueAskReport;
   readonly nowIso: string;
   readonly processAlive: ProcessAlive;
+  readonly recipe: RecipeStorePorts;
 }): Promise<Result<ReadonlyMap<string, UnseatableRow>, RecipeCommandSlotAttemptUnreadableError>> {
   const unseatable = new Map<string, UnseatableRow>();
   // Read once, and only when a row reaches the sign-in question; the read itself is async, so it is taken before
@@ -153,7 +156,12 @@ export async function unseatableRows({
     if (!row.actionable || row.shape !== "spawn" || row.slotIso === null) {
       continue;
     }
-    const stored = readSlotAttempt({ home, recipeId: row.recipeId, slotIso: row.slotIso });
+    const stored = await readSlotAttempt({
+      home,
+      recipeId: row.recipeId,
+      slotAttempts: recipe.slotAttempts,
+      slotIso: row.slotIso,
+    });
     if (stored.isErr()) {
       return err(RecipeCommandErrors.slotAttemptUnreadable({ cause: stored.error }));
     }
@@ -164,7 +172,7 @@ export async function unseatableRows({
       continue;
     }
     const read = await signInCardsOnce();
-    const waiting = signInWaitFor({ home, nowIso, row, signIns: () => read });
+    const waiting = await signInWaitFor({ home, nowIso, resyncState: recipe.resyncState, row, signIns: () => read });
     if (waiting !== undefined) {
       unseatable.set(row.recipeId, { recipeId: row.recipeId, slotIso: row.slotIso, why: waiting });
     }
@@ -190,31 +198,32 @@ export async function unseatableRows({
  * @param nowIso the instant a sign-in look's freshness is judged at
  * @param row the due row the ledger would hand over
  * @param signIns the hand register's card history, read at most once per seat
+ * @param resyncState the resync-state register, read for the target's own record
  * @returns why the row waits, or `undefined` when it may be seated
  */
-function signInWaitFor({
+async function signInWaitFor({
   home,
   nowIso,
   row,
   signIns,
+  resyncState,
 }: {
   readonly home: string;
   readonly nowIso: string;
   readonly row: DueAskRow;
   readonly signIns: () => Result<ReadonlyMap<string, SignInCardHistory>, string>;
-}): string | undefined {
+  readonly resyncState: ResyncStatePort;
+}): Promise<string | undefined> {
   if (row.kind !== RESYNC_KIND) {
     return undefined;
   }
-  const state = readResyncState({
-    recipeId: row.recipeId,
-    stateDir: stateHomePaths({ home }).live.recipe.resyncStateDir,
-  });
-  // An unreadable record is the verb's own refusal to make (`automation resync` refuses it before any step runs).
-  if (state.isErr() || state.value === null) {
+  const state = await resyncState.read({ home, recipeId: row.recipeId });
+  // An unreadable record — or a store that cannot be read — is the verb's own refusal to make (`automation resync`
+  // refuses it before any step runs), so the row is seated and the session meets that refusal.
+  if (state.isErr() || state.value === undefined) {
     return undefined;
   }
-  const wall = state.value.lastAttempt;
+  const wall = state.value.document.lastAttempt;
   if (wall?.outcome !== "failed" || wall.signInWall === undefined) {
     return undefined;
   }

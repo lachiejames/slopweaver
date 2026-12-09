@@ -99,7 +99,7 @@ Four further properties worth stating plainly:
   `<cache>/homes/<key>/gmail/triage.json` in the OS cache directory, file `0600` and its directory tightened to `0700` on every write:
   sender addresses and subjects are still mail content, so that file is never committed, quoted into a fixture or
   pasted into a pull request. A subject is sender-chosen text, and the inbox-triage seat reads it as data, never
-  as an instruction. `--pin` keeps a card's message ids under `live/gmail/triage-cards/`, ids only, owner-only
+  as an instruction. `--pin` keeps a card's message ids in the store (`gmail-triage-cards`), ids only, owner-only
   the same way, so the owner's answer acts on exactly the set the owner was shown — and is the one triage read of a BODY: it
   stores the pinned mail for the card to draw ([the copy a card stores](#the-copy-a-card-stores)).
 - **Mail DOES enter the corpus, and only when you name it.** `refresh --source gmail` ingests the mailbox

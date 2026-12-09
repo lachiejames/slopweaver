@@ -115,13 +115,17 @@ reads the mail off the row itself, never off the caller, so the only mail this p
 session recorded. `--expect` is refused unless it is the digest of the mail the row holds NOW, so a mail
 changed after the owner read it is never drafted under the owner's old read. A sender that is not the mailbox the grant
 belongs to is refused, and a second press of the same mail is refused naming the draft the first one made
-(`src/cli/commands/gmail/boardDraft.ts`). Two presses that OVERLAP are one draft too: each takes an exclusive claim
+(`src/cli/commands/gmail/boardDraft.ts`). The receipt and the claim are rows in the store (`gmail-board-draft-receipts`
+and `gmail-board-draft-claims`, `src/cli/commands/gmail/boardDraftStore.ts`), imported once from the retired
+`live/gmail/board-drafts/` files. Two presses that OVERLAP are one draft too: each takes a create-once claim
 on the mail before Gmail is called, so the second is refused while the first is in flight. The row is read
 again once the claim is held, so a row answered while the draft was being planned drafts nothing. Gmail gets
 ONE attempt, never a retry of a lost response, and an API failure KEEPS the claim, since Gmail may have stored
 the draft before failing — bar a privacy refusal, which provably sent nothing and releases this press's own claim
 so a reworded row drafts on the next press; a claim left that way, or by a press that died, is refused as abandoned rather
-than taken over — look in Gmail's drafts before removing the file it names (`boardDraftClaim.ts`). `--form` and
+than taken over — look in Gmail's drafts first, and only if the draft is not there run
+`gmail draft --board <slug> --expect <digest> --clear-abandoned-claim`, which deletes the claim and drafts nothing
+(it is refused while the holder's process is alive; `boardDraftClaim.ts`). `--form` and
 `--reply-to` are refused beside `--board`: the row is the only source, so a row whose mail records a `replyTo`
 drafts a threaded reply to that message, and one that records none drafts a new mail
 ([mail-action.md](../../handover/reference/mail-action.md)).

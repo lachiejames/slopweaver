@@ -1,7 +1,8 @@
 /**
  * The compose-time checks a worker's answer file passes before `turn resume` writes the READY marker. Every
  * refusal here is "not yet", never "not at all": it is decidable from the answer's own bytes, the decision and
- * the review on disk, so each case asserts the refusal AND that nothing durable was written.
+ * the review the store holds (an in-memory fake here), so each case asserts the refusal AND that nothing durable
+ * was written.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,10 +18,14 @@ import { EXIT_ERROR } from "../../../../../cli/exitCodes.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { buildTurnRoutingBrief } from "../../../../../live/turn/brief.js";
 import type { RoutingJudgementInput } from "../../../../../live/turn/judgement.js";
+import type { TurnRecordPorts } from "../../../../../live/turn/ports.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
-import { reviewPaths, writeReview } from "../../../../../live/turn/reviewStore.js";
+import { reviewPaths } from "../../../../../live/turn/reviewDrop.js";
+import { writeReview } from "../../../../../live/turn/reviewStore.js";
 import type { RespondDecision } from "../../../../../live/turn/tier.js";
+import type { AnswerEditedRow } from "../../../../../live/turn/turnJournal.js";
 import { readTurnJournal } from "../../../../../live/turn/turnJournalStore.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const ASK = { channel: "C1", messageTs: "1785000000.000100", threadTs: "1785000000.000100" };
 const REVIEWED_DIGEST = `sha256:${"a".repeat(64)}`;
@@ -109,9 +114,34 @@ function writeAnswer({ body, home }: { body: string; home: string }): string {
   return answerPath;
 }
 
+/** A fresh home and the in-memory turn records standing in for its store. */
+function freshWorld(): { readonly home: string; readonly turnRecords: TurnRecordPorts } {
+  return {
+    home: freshHome(),
+    turnRecords: inMemoryTurnStores({ now: () => new Date("2026-10-02T00:41:00.000Z") }).stores.turnRecords,
+  };
+}
+
+/** The answer-edit journal rows the store holds for the ask. */
+async function journalRows({
+  home,
+  turnRecords,
+}: {
+  home: string;
+  turnRecords: TurnRecordPorts;
+}): Promise<readonly AnswerEditedRow[]> {
+  return unwrap(await readTurnJournal({ askIdentity: ASK, home, turnRecords }));
+}
+
 /** Open a review round over {@link REVIEWED_DIGEST} with no verdict written yet. */
-function openReview({ home }: { home: string }): ReviewRecord {
-  const paths = reviewPaths({ askIdentity: ASK, home });
+async function openReview({
+  home,
+  turnRecords,
+}: {
+  home: string;
+  turnRecords: TurnRecordPorts;
+}): Promise<ReviewRecord> {
+  const paths = unwrap(reviewPaths({ askIdentity: ASK, home }));
   const record: ReviewRecord = {
     ...ASK,
     answerDigest: REVIEWED_DIGEST,
@@ -133,7 +163,7 @@ function openReview({ home }: { home: string }): ReviewRecord {
     spawnedAt: "2026-10-02T00:40:00.000Z",
     verdictPath: paths.verdict,
   };
-  writeReview({ home, packet: "packet", record });
+  unwrap(await writeReview({ home, packet: "packet", record, turnRecords }));
   return record;
 }
 
@@ -151,49 +181,49 @@ describe("refuseComposeTime", () => {
 });
 
 describe("answerFreezeRefusal", () => {
-  it("lets the author through when no review was ever opened, and journals nothing", () => {
-    const home = freshHome();
+  it("lets the author through when no review was ever opened, and journals nothing", async () => {
+    const world = freshWorld();
 
-    const refusal = answerFreezeRefusal({
+    const refusal = await answerFreezeRefusal({
+      ...world,
       answerDigest: REWRITTEN_DIGEST,
       askIdentity: ASK,
       editReason: undefined,
-      home,
       leaseExpiresAt: LEASE,
       postedDigest: undefined,
     });
 
     expect(refusal).toBeUndefined();
-    expect(readTurnJournal({ askIdentity: ASK, home })).toEqual([]);
+    expect(await journalRows(world)).toEqual([]);
   });
 
-  it("refuses an edit while a round is still reading the bytes, naming the round, the cost and the flag", () => {
-    const home = freshHome();
-    openReview({ home });
+  it("refuses an edit while a round is still reading the bytes, naming the round, the cost and the flag", async () => {
+    const world = freshWorld();
+    await openReview(world);
 
-    const refusal = answerFreezeRefusal({
+    const refusal = (await answerFreezeRefusal({
+      ...world,
       answerDigest: REWRITTEN_DIGEST,
       askIdentity: ASK,
       editReason: undefined,
-      home,
       leaseExpiresAt: LEASE,
       postedDigest: undefined,
-    })!;
+    }))!;
 
     expect(refusal[0]).toContain("round 2 is still reading the bytes you are about to replace");
     expect(refusal.at(-1)).toBe('if the edit is worth that, say why: --edit-reason "<why these bytes had to change>"');
-    expect(readTurnJournal({ askIdentity: ASK, home })).toEqual([]);
+    expect(await journalRows(world)).toEqual([]);
   });
 
-  it("treats a whitespace-only reason as no reason", () => {
-    const home = freshHome();
-    openReview({ home });
+  it("treats a whitespace-only reason as no reason", async () => {
+    const world = freshWorld();
+    await openReview(world);
 
-    const refusal = answerFreezeRefusal({
+    const refusal = await answerFreezeRefusal({
+      ...world,
       answerDigest: REWRITTEN_DIGEST,
       askIdentity: ASK,
       editReason: "   ",
-      home,
       leaseExpiresAt: LEASE,
       postedDigest: undefined,
     });
@@ -201,20 +231,20 @@ describe("answerFreezeRefusal", () => {
     expect(refusal![0]).toContain("round 2 is still reading");
   });
 
-  it("lets a stated reason through and JOURNALS it, trimmed, with both digests", () => {
-    const home = freshHome();
-    openReview({ home });
+  it("lets a stated reason through and JOURNALS it, trimmed, with both digests", async () => {
+    const world = freshWorld();
+    await openReview(world);
 
-    const refusal = answerFreezeRefusal({
+    const refusal = await answerFreezeRefusal({
+      ...world,
       answerDigest: REWRITTEN_DIGEST,
       askIdentity: ASK,
       editReason: "  the table named the wrong repo  ",
-      home,
       leaseExpiresAt: LEASE,
       postedDigest: undefined,
     });
 
-    const rows = readTurnJournal({ askIdentity: ASK, home });
+    const rows = await journalRows(world);
     expect(refusal).toBeUndefined();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -226,32 +256,32 @@ describe("answerFreezeRefusal", () => {
     });
   });
 
-  it("lets the final answer through, with no reason, once the reviewed bytes were already POSTED as the first answer", () => {
-    const home = freshHome();
-    openReview({ home });
+  it("lets the final answer through, with no reason, once the reviewed bytes were already POSTED as the first answer", async () => {
+    const world = freshWorld();
+    await openReview(world);
 
-    const refusal = answerFreezeRefusal({
+    const refusal = await answerFreezeRefusal({
+      ...world,
       answerDigest: REWRITTEN_DIGEST,
       askIdentity: ASK,
       editReason: undefined,
-      home,
       leaseExpiresAt: LEASE,
       postedDigest: REVIEWED_DIGEST,
     });
 
     expect(refusal).toBeUndefined();
-    expect(readTurnJournal({ askIdentity: ASK, home })).toEqual([]);
+    expect(await journalRows(world)).toEqual([]);
   });
 
-  it("lets the very bytes under review through unchanged", () => {
-    const home = freshHome();
-    openReview({ home });
+  it("lets the very bytes under review through unchanged", async () => {
+    const world = freshWorld();
+    await openReview(world);
 
-    const refusal = answerFreezeRefusal({
+    const refusal = await answerFreezeRefusal({
+      ...world,
       answerDigest: REVIEWED_DIGEST,
       askIdentity: ASK,
       editReason: undefined,
-      home,
       leaseExpiresAt: LEASE,
       postedDigest: undefined,
     });

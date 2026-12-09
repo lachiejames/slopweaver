@@ -19,6 +19,7 @@ import { writeSlackOwedDocument } from "../../../../../live/slack/owedStore.js";
 import type { BriefingSection } from "../../../../../outbound/briefing/types.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { findingsDigest, renderSweepBoardCensusJson } from "../../../../../sweep/census.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 const NOW = "2026-09-26T12:00:00.000Z";
 
@@ -175,9 +176,13 @@ const seededHome = ({
 const headlines = ({ section }: { section: BriefingSection }): readonly string[] =>
   section.notes.map((note) => note.headline.map((run) => run.text).join(""));
 
+/** The section over one home, its definitions imported into a fresh in-memory store from the seeded files. */
+const gather = async ({ home }: { home: string }): Promise<BriefingSection> =>
+  unwrap(await gatherNothingStaleSection({ home, nowIso: NOW, recipe: memoryRecipeStorePorts() }));
+
 describe("gatherNothingStaleSection", () => {
-  it("reads all five documents off the home and reports every surface seen", () => {
-    const section = unwrap(gatherNothingStaleSection({ home: seededHome(), nowIso: NOW }));
+  it("reads all five documents off the home and reports every surface seen", async () => {
+    const section = await gather({ home: seededHome() });
     expect(section.summary).toBe("2 known stale · all five surfaces seen · 4 unproven");
     expect(headlines({ section })).toEqual([
       "Nobody has it — 2",
@@ -187,7 +192,7 @@ describe("gatherNothingStaleSection", () => {
     ]);
   });
 
-  it("reads a pull request moving off its registration's run journal as it stands now", () => {
+  it("reads a pull request moving off its registration's run journal as it stands now", async () => {
     const home = seededHome();
     unwrap(
       appendRunEvent({
@@ -196,7 +201,7 @@ describe("gatherNothingStaleSection", () => {
         slug: "land-org-repo-4-abcdef1",
       }),
     );
-    const section = unwrap(gatherNothingStaleSection({ home, nowIso: NOW }));
+    const section = await gather({ home });
     expect(headlines({ section })).toEqual([
       "Nobody has it — 1",
       "Done for you — 1 moving",
@@ -205,19 +210,15 @@ describe("gatherNothingStaleSection", () => {
     ]);
   });
 
-  it("names pull requests unseen when the landing read is older than its row's cadence allows", () => {
-    const section = unwrap(
-      gatherNothingStaleSection({ home: seededHome({ landingIso: "2026-09-23T12:00:00.000Z" }), nowIso: NOW }),
-    );
+  it("names pull requests unseen when the landing read is older than its row's cadence allows", async () => {
+    const section = await gather({ home: seededHome({ landingIso: "2026-09-23T12:00:00.000Z" }) });
     expect(section.summary).toBe("0 known stale; not an all-clear — could not see pull requests · 4 unproven");
     expect(headlines({ section })[0]).toBe("Nobody has it — 0");
   });
 
-  it("refuses a census from another pass than the findings beside it, so yesterday's count never reads as today's", () => {
-    const paired = unwrap(gatherNothingStaleSection({ home: seededHome(), nowIso: NOW }));
-    const torn = unwrap(
-      gatherNothingStaleSection({ home: seededHome({ censusOf: '{"slug":"yesterday"}' }), nowIso: NOW }),
-    );
+  it("refuses a census from another pass than the findings beside it, so yesterday's count never reads as today's", async () => {
+    const paired = await gather({ home: seededHome() });
+    const torn = await gather({ home: seededHome({ censusOf: '{"slug":"yesterday"}' }) });
     expect({ paired: paired.summary, torn: torn.summary }).toStrictEqual({
       paired: "2 known stale · all five surfaces seen · 4 unproven",
       torn: "2 known stale; not an all-clear — could not see unproven count",
@@ -226,27 +227,27 @@ describe("gatherNothingStaleSection", () => {
 });
 
 describe("gatherNothingStaleSection over the installed rows", () => {
-  it("judges a document by the cadence its installed row carries, not the declared one", () => {
+  it("judges a document by the cadence its installed row carries, not the declared one", async () => {
     const landingIso = "2026-09-26T10:30:00.000Z";
     const hourly = seededHome({
       edit: (definition) =>
         definition.recipeId === "hygiene-sweep" ? { ...definition, cadence: "0 * * * *" } : definition,
       landingIso,
     });
-    const asDeclared = unwrap(gatherNothingStaleSection({ home: seededHome({ landingIso }), nowIso: NOW }));
-    const asInstalled = unwrap(gatherNothingStaleSection({ home: hourly, nowIso: NOW }));
+    const asDeclared = await gather({ home: seededHome({ landingIso }) });
+    const asInstalled = await gather({ home: hourly });
     expect({ asDeclared: asDeclared.summary, asInstalled: asInstalled.summary }).toStrictEqual({
       asDeclared: "2 known stale · all five surfaces seen · 4 unproven",
       asInstalled: "0 known stale; not an all-clear — could not see pull requests · 4 unproven",
     });
   });
 
-  it("names a document unseen when its producing row is paused", () => {
+  it("names a document unseen when its producing row is paused", async () => {
     const paused = seededHome({
       edit: (definition) =>
         definition.recipeId === "slack-owed-daily" ? { ...definition, enabled: false } : definition,
     });
-    const section = unwrap(gatherNothingStaleSection({ home: paused, nowIso: NOW }));
+    const section = await gather({ home: paused });
     expect(section.summary).toBe("2 known stale; not an all-clear — could not see threads · 4 unproven");
   });
 });

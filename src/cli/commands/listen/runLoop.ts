@@ -13,9 +13,10 @@ import { logger } from "../../../lib/logger.js";
 import { type ListenScope, scopeLine } from "../../../live/listen/scope.js";
 import type { ListenLog } from "../../../live/listen/socket.js";
 import type { ListenerBeatWriter } from "../../../live/listen/supervise/beatWriter.js";
+import type { ListenerPorts } from "../../../live/listen/supervise/ports.js";
 import { THREAD_REPLY_DAILY_CAP } from "../../../live/listen/threadReply.js";
 import { type ResponderWhitelist, whitelistSummary } from "../../../live/listen/whitelist.js";
-import { detectSupervisorSession, type SupervisorSession } from "../../../supervisor/session.js";
+import { detectSupervisorSession } from "../../../supervisor/session.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import type { ClockWake } from "./emit.js";
 import { type ListenerOwnership, listenerOwnership, refuseUnownedListener } from "./listenerOwnership.js";
@@ -85,62 +86,69 @@ function announceListenerStart({
   });
 }
 
+/**
+ * Arm the heartbeat, assemble the live seams with the witness tap around them, and drive the loop to its exit
+ * code. Every live-seam option {@link buildLiveListenDeps} takes is this function's too, bar the two it
+ * derives here: the heartbeat writer and whether a deadline races the socket.
+ *
+ * @param appToken the Socket Mode app token
+ * @param deadlineMs the epoch-ms instant racing the socket, or `undefined` for no race
+ * @param once whether to stop after one mention
+ * @param witness the peer bots whose tagged threads are witnessed, or `undefined` to leave witnessing inert
+ * @returns the process exit code
+ */
 async function driveLiveLoop({
-  allowMultipleConnections,
   appToken,
-  botToken,
   deadlineMs,
-  emit,
   follow,
   heartbeatArmId,
   home,
-  json,
   once,
+  ports,
   progressLog,
-  queuePath,
-  responderHatchOpen,
+  queue,
   scope,
-  supervisor,
   threadReplyChannels,
   witness,
-}: {
-  allowMultipleConnections: boolean;
+  // The rest are the live seams' own options, passed straight through to `buildLiveListenDeps`.
+  ...live
+}: Omit<Parameters<typeof buildLiveListenDeps>[0], "beat" | "deadlineMode"> & {
   appToken: string;
-  botToken: string;
   deadlineMs: number | undefined;
-  emit: boolean;
-  follow: boolean;
-  heartbeatArmId: string | undefined;
-  home: string;
-  json: boolean;
   once: boolean;
-  progressLog: ListenLog;
-  queuePath: string | undefined;
-  responderHatchOpen: () => boolean;
-  scope: ListenScope;
-  supervisor: SupervisorSession | undefined;
-  threadReplyChannels: readonly string[];
   witness: WitnessSetup | undefined;
 }): Promise<number> {
-  const beat = liveListenerBeatIfSupervised({ armId: heartbeatArmId, home, progressLog, scope, threadReplyChannels });
+  const beat = await liveListenerBeatIfSupervised({
+    armId: heartbeatArmId,
+    arms: ports.arms,
+    events: ports.events,
+    home,
+    progressLog,
+    scope,
+    threadReplyChannels,
+  });
   const addressDeps = await buildLiveListenDeps({
-    allowMultipleConnections,
+    ...live,
     beat,
-    botToken,
     deadlineMode: deadlineMs !== undefined,
-    emit,
     follow,
     heartbeatArmId,
     home,
-    json,
+    ports,
     progressLog,
-    queuePath,
-    responderHatchOpen,
+    queue,
     scope,
-    supervisor,
     threadReplyChannels,
   });
-  const deps = withWitnessTap({ deps: addressDeps, follow, progressLog, queuePath, witness });
+  // A witnessed line is recorded beside the captured tags when `--queue` is on, so it takes the same ledger.
+  const deps = withWitnessTap({
+    captures: queue ? ports.captures : undefined,
+    deps: addressDeps,
+    follow,
+    home,
+    progressLog,
+    witness,
+  });
   return exitCodeOfLoop({ appToken, beat, deadlineMs, deps, once, progressLog });
 }
 
@@ -231,7 +239,8 @@ async function exitCodeOfLoop({
  * @param follow whether the listener stays connected across mentions
  * @param json whether output is machine-readable
  * @param once whether to stop after one mention
- * @param queuePath the durability file a captured mention is appended to, when one was asked for
+ * @param ports the listener's store ports, built once at the verb
+ * @param queue whether a captured mention is also recorded in the store (`--queue`)
  * @param responderHatchOpen asks, per address, whether the journalled `responder-allow-open` grant is open
  * @param responderWhitelist the startup snapshot of who may command the bot, narrated once — admission itself re-reads
  *   `responders.json` per addressed mention, so a `responders add` needs no restart
@@ -245,7 +254,7 @@ async function exitCodeOfLoop({
 export async function startListening({
   deadlineMs,
   follow,
-  queuePath,
+  queue,
   responderHatchOpen,
   responderWhitelist,
   scope,
@@ -262,7 +271,8 @@ export async function startListening({
   follow: boolean;
   json: boolean;
   once: boolean;
-  queuePath: string | undefined;
+  ports: ListenerPorts;
+  queue: boolean;
   responderHatchOpen: () => boolean;
   responderWhitelist: ResponderWhitelist;
   scope: ListenScope;
@@ -271,7 +281,7 @@ export async function startListening({
 }): Promise<number> {
   const progressLog = progressLogFor({ deadlineMode: deadlineMs !== undefined, follow });
   const detection = detectSupervisorSession({ env: process.env });
-  const ownership = listenerOwnership({ detection, follow, queuePath });
+  const ownership = listenerOwnership({ detection, follow, queue });
   if (ownership.kind === "refuse") {
     return refuseUnownedListener({ reason: ownership.reason });
   }
@@ -282,7 +292,7 @@ export async function startListening({
     deadlineMs,
     follow,
     progressLog,
-    queuePath,
+    queue,
     responderHatchOpen,
     scope,
     supervisor: ownership.kind === "supervised" ? ownership.session : undefined,

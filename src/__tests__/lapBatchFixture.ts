@@ -301,7 +301,7 @@ export function batchDeps({
         tree: sha({ tag: `t${String(number)}` }),
       });
     },
-    standingHold: () => ({ kind: "clear" }),
+    standingHold: () => Promise.resolve({ kind: "clear" }),
     runStep: ({ step, env }) => {
       observed.ran.push(step.id);
       observed.envs.push(env);

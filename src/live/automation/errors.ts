@@ -1,7 +1,7 @@
 /**
- * The typed failures the recipe stores and parsers author themselves: a definition-runs file that cannot be
- * read, decoded or written, a definition store that cannot be opened, a digest card document that is not a
- * digest card, an `--intro` value that is not an intro, and a repairs register that cannot be read or written.
+ * The typed failures the recipe stores and parsers author themselves: a definition-runs document (the store's row
+ * or the retired file it was imported from) that will not decode, a definition store that cannot be opened, a digest card document that is not a
+ * digest card, an `--intro` value that is not an intro, and every recipe register's store failures (`./storeErrors.ts`).
  *
  * A union of its own per `.claude/rules/error-handling.md`, scoped to this directory. It is distinct from
  * `./digestShotErrors.ts`, which says why one digest citation takes no picture — a caller displays each of
@@ -12,16 +12,9 @@
  */
 
 import { type RecipeExplanationError, RecipeExplanationErrors } from "./explanationErrors.js";
+import { type RecipeStoreError, RecipeStoreErrors } from "./storeErrors.js";
 
-/** A present definition-runs file could not be read at all; `reasons` is the file reader's own list. */
-export interface RecipeRunsFileUnreadableError {
-  readonly code: "RUNS_FILE_UNREADABLE";
-  readonly message: string;
-  readonly path: string;
-  readonly reasons: readonly string[];
-}
-
-/** The definition-runs file was read and is not JSON. */
+/** The retired definition-runs file the one-time import read is not JSON. */
 export interface RecipeRunsFileNotJsonError {
   readonly code: "RUNS_FILE_NOT_JSON";
   readonly message: string;
@@ -29,7 +22,7 @@ export interface RecipeRunsFileNotJsonError {
   readonly cause: unknown;
 }
 
-/** The definition-runs file is JSON, and not the schema version this build writes. */
+/** A definition-runs document (the store's row, or the retired file) is not the schema version this build writes. */
 export interface RecipeRunsFileWrongSchemaError {
   readonly code: "RUNS_FILE_WRONG_SCHEMA";
   readonly message: string;
@@ -37,27 +30,19 @@ export interface RecipeRunsFileWrongSchemaError {
   readonly expected: number;
 }
 
-/** The definition-runs file carries no `runs` map. */
+/** A definition-runs document carries no `runs` map. */
 export interface RecipeRunsMapMissingError {
   readonly code: "RUNS_MAP_MISSING";
   readonly message: string;
   readonly path: string;
 }
 
-/** One recipe's entry in the definition-runs file is not a run this build can read. */
+/** One recipe's entry in a definition-runs document is not a run this build can read. */
 export interface RecipeRunEntryUnreadableError {
   readonly code: "RUN_ENTRY_UNREADABLE";
   readonly message: string;
   readonly path: string;
   readonly recipeId: string;
-}
-
-/** A run stamp did not persist — its lock could not be taken, or the write itself failed. */
-export interface RecipeRunsFileUnwritableError {
-  readonly code: "RUNS_FILE_UNWRITABLE";
-  readonly message: string;
-  readonly path: string;
-  readonly detail: string;
 }
 
 /** The definition store directory could not be created. */
@@ -90,14 +75,6 @@ export interface RecipeInvalidFlagValueError {
   readonly got: string;
 }
 
-/** The repairs register (`./repairTake.ts`) could not be read or appended to at all. */
-export interface RecipeRepairsFileError {
-  readonly code: "REPAIRS_FILE_UNREADABLE" | "REPAIRS_FILE_UNWRITABLE";
-  readonly message: string;
-  readonly path: string;
-  readonly detail: string;
-}
-
 /** A failed firing's hold (`./failureHoldStore.ts`) could not be written onto its definition file. */
 export interface RecipeHoldNotPlacedError {
   readonly code: "HOLD_NOT_PLACED";
@@ -106,11 +83,11 @@ export interface RecipeHoldNotPlacedError {
   readonly detail: string;
 }
 
-/** A finding a failed firing owes the board (`./findingDebt.ts`) could not be recorded or cleared. */
+/** A finding a failed firing owes the board (`./findingDebt.ts`) could not be recorded; `source` names which. */
 export interface RecipeFindingDebtError {
   readonly code: "FINDING_DEBT_NOT_WRITTEN";
   readonly message: string;
-  readonly path: string;
+  readonly source: string;
   readonly detail: string;
 }
 
@@ -128,13 +105,11 @@ export type RecipeError =
   | RecipeExplanationError
   | RecipeFindingDebtError
   | RecipeHoldNotPlacedError
-  | RecipeRepairsFileError
-  | RecipeRunsFileUnreadableError
+  | RecipeStoreError
   | RecipeRunsFileNotJsonError
   | RecipeRunsFileWrongSchemaError
   | RecipeRunsMapMissingError
   | RecipeRunEntryUnreadableError
-  | RecipeRunsFileUnwritableError
   | RecipeDefinitionStoreUnopenableError
   | RecipeDigestCardNotJsonError
   | RecipeDigestCardInvalidError
@@ -173,17 +148,18 @@ export const RecipeErrors = {
     path,
   }),
   ...RecipeExplanationErrors,
+  ...RecipeStoreErrors,
   holdNotPlaced: ({ path, detail }: { path: string; detail: string }): RecipeHoldNotPlacedError => ({
     code: "HOLD_NOT_PLACED",
     detail,
     message: `could not hold the row in ${path}: ${detail}`,
     path,
   }),
-  findingDebtNotWritten: ({ path, detail }: { path: string; detail: string }): RecipeFindingDebtError => ({
+  findingDebtNotWritten: ({ source, detail }: { source: string; detail: string }): RecipeFindingDebtError => ({
     code: "FINDING_DEBT_NOT_WRITTEN",
     detail,
-    message: `could not write the owed finding at ${path}: ${detail}`,
-    path,
+    message: `could not write the owed finding ${source}: ${detail}`,
+    source,
   }),
   introInvalid: ({ got, issue }: { got: string; issue: string }): RecipeInvalidFlagValueError => ({
     code: "INVALID_FLAG_VALUE",
@@ -196,18 +172,6 @@ export const RecipeErrors = {
     flag: "--intro",
     got,
     message: `--intro is not JSON: pass a JSON array of lines, e.g. '["this is a trial."]'`,
-  }),
-  repairsFileUnreadable: ({ path, detail }: { path: string; detail: string }): RecipeRepairsFileError => ({
-    code: "REPAIRS_FILE_UNREADABLE",
-    detail,
-    message: `cannot read the repairs register ${path}: ${detail}`,
-    path,
-  }),
-  repairsFileUnwritable: ({ path, detail }: { path: string; detail: string }): RecipeRepairsFileError => ({
-    code: "REPAIRS_FILE_UNWRITABLE",
-    detail,
-    message: `cannot append to the repairs register ${path}: ${detail}`,
-    path,
   }),
   runEntryUnreadable: ({ path, recipeId }: { path: string; recipeId: string }): RecipeRunEntryUnreadableError => ({
     code: "RUN_ENTRY_UNREADABLE",
@@ -227,24 +191,6 @@ export const RecipeErrors = {
     cause,
     code: "RUNS_FILE_NOT_JSON",
     message: `${path} is not valid JSON: ${detail}`,
-    path,
-  }),
-  runsFileUnreadable: ({
-    path,
-    reasons,
-  }: {
-    path: string;
-    reasons: readonly string[];
-  }): RecipeRunsFileUnreadableError => ({
-    code: "RUNS_FILE_UNREADABLE",
-    message: reasons.join("; "),
-    path,
-    reasons,
-  }),
-  runsFileUnwritable: ({ path, detail }: { path: string; detail: string }): RecipeRunsFileUnwritableError => ({
-    code: "RUNS_FILE_UNWRITABLE",
-    detail,
-    message: `cannot write ${path}: ${detail}`,
     path,
   }),
   runsFileWrongSchema: ({ path, expected }: { path: string; expected: number }): RecipeRunsFileWrongSchemaError => ({
@@ -267,7 +213,7 @@ export const RecipeErrors = {
  * @returns one line per problem, in the order they were found
  */
 export function recipeErrorLines({ error }: { error: RecipeError }): readonly string[] {
-  if (error.code === "RUNS_FILE_UNREADABLE" || error.code === "DIGEST_CARD_INVALID") {
+  if (error.code === "DIGEST_CARD_INVALID") {
     return error.reasons;
   }
   return [error.message];

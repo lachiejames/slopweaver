@@ -7,12 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { runTurnAnswer } from "../../../../../../cli/commands/turn/run.js";
 import { EXIT_ERROR } from "../../../../../../cli/exitCodes.js";
 import { askIdentityOf } from "../../../../../../live/ask/identity.js";
-import { appendAskLifecycleEvent, ensureCapturedAskLifecycle } from "../../../../../../live/ask/store.js";
 import type { RespondDecision } from "../../../../../../live/turn/tier.js";
-import { FULL_BRIEF, fixtureDirs, removeFixtureDirs } from "./harness.js";
+import { appendIn, captureIn, FULL_BRIEF, fixtureDirs, removeFixtureDirs, runTurnAnswer } from "./harness.js";
 
 afterEach(removeFixtureDirs);
 
@@ -67,12 +65,12 @@ describe("turn answer — decision binding", () => {
    * substitution `validateAnswerForDispatch` alone cannot catch, since it only ever sees whichever decision
    * this verb hands it.
    */
-  function fixtureWithSubstitutedDecision(): {
+  async function fixtureWithSubstitutedDecision(): Promise<{
     readonly answerPath: string;
     readonly briefPath: string;
     readonly decisionPath: string;
     readonly dir: string;
-  } {
+  }> {
     const dir = mkdtempSync(join(tmpdir(), "slopweaver-turn-answer-decision-binding-"));
     fixtureDirs.push(dir);
     const briefPath = join(dir, "brief.json");
@@ -82,8 +80,8 @@ describe("turn answer — decision binding", () => {
     writeFileSync(briefPath, JSON.stringify(brief), "utf8");
 
     const askIdentity = askIdentityOf({ source: brief });
-    ensureCapturedAskLifecycle({ askIdentity, home: dir, surface: "channel", userId: "U0OWNER" });
-    appendAskLifecycleEvent({
+    await captureIn({ askIdentity, home: dir, surface: "channel" });
+    await appendIn({
       event: {
         ...askIdentity,
         decision: DISPATCHED_DECISION,
@@ -104,7 +102,7 @@ describe("turn answer — decision binding", () => {
   }
 
   it("refuses a --decision file that differs from the decision this ask was actually dispatched under", async () => {
-    const { answerPath, briefPath, decisionPath, dir } = fixtureWithSubstitutedDecision();
+    const { answerPath, briefPath, decisionPath, dir } = await fixtureWithSubstitutedDecision();
 
     const code = await runTurnAnswer([
       "node",
@@ -125,10 +123,10 @@ describe("turn answer — decision binding", () => {
   });
 
   it("still refuses the substitution after a lease-expired event — a fold that ADVANCES past dispatched must not hide the recorded decision", async () => {
-    const { answerPath, briefPath, decisionPath, dir } = fixtureWithSubstitutedDecision();
+    const { answerPath, briefPath, decisionPath, dir } = await fixtureWithSubstitutedDecision();
     const brief = { ...FULL_BRIEF, userId: "U0OWNER" };
     const askIdentity = askIdentityOf({ source: brief });
-    appendAskLifecycleEvent({
+    await appendIn({
       event: { ...askIdentity, kind: "lease-expired", tsIso: "2026-08-13T01:00:00.000Z" },
       home: dir,
     });
@@ -161,8 +159,8 @@ describe("turn answer — decision binding", () => {
     writeFileSync(briefPath, JSON.stringify(brief), "utf8");
 
     const askIdentity = askIdentityOf({ source: brief });
-    ensureCapturedAskLifecycle({ askIdentity, home: dir, surface: "channel", userId: "U0OWNER" });
-    appendAskLifecycleEvent({
+    await captureIn({ askIdentity, home: dir, surface: "channel" });
+    await appendIn({
       event: {
         ...askIdentity,
         decision: DISPATCHED_DECISION,
@@ -174,11 +172,11 @@ describe("turn answer — decision binding", () => {
       home: dir,
     });
     // Lease expires, the session re-judges, and decides the ask needs no reply at all — the ask is DONE.
-    appendAskLifecycleEvent({
+    await appendIn({
       event: { ...askIdentity, kind: "lease-expired", tsIso: "2026-08-13T01:00:00.000Z" },
       home: dir,
     });
-    appendAskLifecycleEvent({
+    await appendIn({
       event: {
         ...askIdentity,
         kind: "triaged-no-response",

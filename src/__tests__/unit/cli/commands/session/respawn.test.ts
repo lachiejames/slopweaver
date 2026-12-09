@@ -12,16 +12,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  recordLoopBoot,
-  runSessionRespawn,
-  runSessionRespawnOver,
-} from "../../../../../cli/commands/session/respawn.js";
+import { runSessionRespawn, runSessionRespawnOver } from "../../../../../cli/commands/session/respawn.js";
+import { recordLoopBoot } from "../../../../../cli/commands/session/respawnRecord.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
-import { readSupervisorEventsTail } from "../../../../../events/store.js";
+import { readSupervisorEventsTail, type SupervisorEventPort } from "../../../../../events/store.js";
 import { unwrap } from "../../../../../lib/result.js";
 import type { StandingInspectDeps } from "../../../../../live/standing/inspect.js";
 import { readPendingLoopRespawn, writePendingLoopRespawn } from "../../../../../live/standing/respawnStore.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
+import { inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -52,9 +51,23 @@ function home(): string {
  */
 const NOTHING_RUNNING: StandingInspectDeps = { git: () => undefined, processes: () => [] };
 
-/** The verb over {@link NOTHING_RUNNING}, for every case that reaches the freshness gate. */
-function respawnOver({ rest }: { rest: readonly string[] }): Promise<number> {
-  return runSessionRespawnOver({ argv: argv({ rest }), inspect: NOTHING_RUNNING });
+/**
+ * The verb over {@link NOTHING_RUNNING} and in-memory stores, for every case that reaches the freshness gate or reads
+ * the supervisor stream.
+ */
+function respawnOver({
+  rest,
+  events = inMemorySupervisorEvents().port,
+}: {
+  rest: readonly string[];
+  events?: SupervisorEventPort;
+}): Promise<number> {
+  return runSessionRespawnOver({
+    argv: argv({ rest }),
+    askLedgers: inMemoryAskLedgers().ledgers,
+    events,
+    inspect: NOTHING_RUNNING,
+  });
 }
 
 describe("runSessionRespawn", () => {
@@ -136,7 +149,7 @@ describe("runSessionRespawn", () => {
   });
 
   it("does not need --successor under --confirm — the pending record names it", async () => {
-    expect(await runSessionRespawn(argv({ rest: ["loop", "--home", home(), "--confirm"] }))).toBe(EXIT_EXPECTED_EMPTY);
+    expect(await respawnOver({ rest: ["loop", "--home", home(), "--confirm"] })).toBe(EXIT_EXPECTED_EMPTY);
   });
 });
 
@@ -151,10 +164,11 @@ describe("runSessionRespawn --confirm", () => {
   it("reads 'not yet' and publishes nothing when a boot is pending and nothing is armed", async () => {
     const dir = home();
     writePendingLoopRespawn({ home: dir, pending });
+    const events = inMemorySupervisorEvents().port;
 
-    expect(await runSessionRespawn(argv({ rest: ["loop", "--home", dir, "--confirm"] }))).toBe(EXIT_EXPECTED_EMPTY);
+    expect(await respawnOver({ events, rest: ["loop", "--home", dir, "--confirm"] })).toBe(EXIT_EXPECTED_EMPTY);
     expect(unwrap(readPendingLoopRespawn({ home: dir }))).toStrictEqual(pending);
-    expect(unwrap(readSupervisorEventsTail({ home: dir }))).toStrictEqual([]);
+    expect(unwrap(await readSupervisorEventsTail({ events, home: dir }))).toStrictEqual([]);
   });
 
   // The record on disk read "confirmed" for an earlier successor, and `--confirm` exited
@@ -164,10 +178,11 @@ describe("runSessionRespawn --confirm", () => {
     const dir = home();
     const stale = { ...pending, confirmedArmId: "bbbb2222", confirmedAtIso: "2026-09-03T07:40:00.000Z" };
     writePendingLoopRespawn({ home: dir, pending: stale });
+    const events = inMemorySupervisorEvents().port;
 
-    expect(await runSessionRespawn(argv({ rest: ["loop", "--home", dir, "--confirm"] }))).toBe(EXIT_EXPECTED_EMPTY);
+    expect(await respawnOver({ events, rest: ["loop", "--home", dir, "--confirm"] })).toBe(EXIT_EXPECTED_EMPTY);
     expect(unwrap(readPendingLoopRespawn({ home: dir }))).toStrictEqual(stale);
-    expect(unwrap(readSupervisorEventsTail({ home: dir }))).toStrictEqual([]);
+    expect(unwrap(await readSupervisorEventsTail({ events, home: dir }))).toStrictEqual([]);
   });
 });
 

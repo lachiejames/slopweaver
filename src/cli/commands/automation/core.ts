@@ -315,18 +315,18 @@ export const RECIPE_REPAIR_FLAG_NAMES: readonly string[] = [
 export const RECIPE_REGISTER_STANDING_USAGE =
   "usage: slopweaver automation register-standing\n" +
   "         [--repo <owner/name>] [--dry-run] [--json] [--home <dir>]\n" +
-  "  Write back the rows this install declares that the definition store no longer holds. The definition\n" +
-  "  directory is outside the repository, so deleting a standing row is silent and permanent: the\n" +
+  "  Write back the rows this install declares that the definition store no longer holds. The definitions\n" +
+  "  live outside the repository, so deleting a standing row is silent and permanent: the\n" +
   "  `worktree-prune` row once left the store and nothing said so for seventeen\n" +
   "  days. `automation due` is what reports an absence; this is what answers it.\n" +
-  "  It CREATES into an empty path, and writes over an occupied one only when that file — the id's one\n" +
-  "  canonical `<recipeId>.json` — still holds exactly a row an earlier build declared (`automation due` calls\n" +
-  "  it SUPERSEDED); that is how the daily worktree-prune row becomes hourly. A row that is paused, held or\n" +
-  "  hand-edited is left exactly as it is — `automation due` already renders each of those states. The file is\n" +
-  "  re-read just before the atomic rename; an edit landing inside that window is overwritten.\n" +
+  "  It CREATES an absent row, and writes over a stored one only when that row still holds exactly a row an\n" +
+  "  earlier build declared (`automation due` calls it SUPERSEDED); that is how the daily worktree-prune row\n" +
+  "  becomes hourly. A row that is paused, held or hand-edited is left exactly as it is — `automation due`\n" +
+  "  already renders each of those states. The row is re-read just before one compare-and-set; an edit landing\n" +
+  "  inside that window is refused, never overwritten.\n" +
   "  Non-zero when a declared row is neither present nor written.\n" +
   "  What is declared: every install's generic rows, plus the rows of each TEAM repository registered in\n" +
-  "  $SLOPWEAVER_HOME/live/recipe/team-repositories.json — a bump drive and a weekly Error Tracking batch. A\n" +
+  "  the store's `recipe-team-repositories` register — a bump drive and a weekly Error Tracking batch. A\n" +
   "  fresh home registers none. A vulnerability-fix top-up is never declared here: it is an install's own\n" +
   "  definition, carrying its cadence and flags.\n" +
   "  --repo     register this team repository first (`owner/name`), then write its rows; a repeat is a no-op\n" +

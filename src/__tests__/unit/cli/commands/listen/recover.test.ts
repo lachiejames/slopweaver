@@ -20,8 +20,8 @@ import {
   recoverOptions,
   resolveSince,
   runListenRecover,
-  scanTargets,
 } from "../../../../../cli/commands/listen/recover.js";
+import { scanTargets } from "../../../../../cli/commands/listen/recoverTargets.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { listenManifest } from "../../../../../cli/manifests/listen.js";
 import type { SlackApi } from "../../../../../corpus/slack/fetch.js";

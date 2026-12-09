@@ -75,6 +75,7 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
 import { askIdentityFromDispatchId } from "../../../live/turn/dispatch.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { DEFAULT_REVIEWER_MODEL } from "../../../live/turn/workerModel.js";
 import { parseWaitOptions, type WaitOptions } from "../../../wait/flags.js";
 import { DEFAULT_WAIT_TIMEOUT_SECONDS } from "../../../wait/loop.js";
@@ -164,16 +165,18 @@ function modeFlags({ values }: { values: Readonly<Record<string, string | boolea
 }
 
 /** The open mode's subject, from whichever flag form was given. */
-function openSubject({
+async function openSubject({
   home,
+  stores,
   values,
 }: {
   home: string;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
-}): Result<ReviewSubject, TurnCommandError> {
+}): Promise<Result<ReviewSubject, TurnCommandError>> {
   const dispatchId = str({ key: "dispatch", values });
   if (dispatchId !== undefined) {
-    return dispatchSubject({ dispatchId, home });
+    return dispatchSubject({ dispatchId, home, stores });
   }
   const briefPath = str({ key: "brief", values });
   const decisionPath = str({ key: "decision", values });
@@ -192,17 +195,21 @@ function openSubject({
  * @param values the parsed flag values
  * @param home the resolved state home
  * @param wait what `--wait` asked for, already parsed
+ * @param stores the turn stores every mode reads and writes through
  * @returns the process exit code
  */
 async function runMode({
   home,
   values,
   wait,
+  stores,
 }: {
   home: string;
   values: Readonly<Record<string, string | boolean>>;
   wait: WaitOptions;
+  stores: TurnStores;
 }): Promise<number> {
+  const turnRecords = stores.turnRecords;
   if (values["poll"] === true || values["close"] === true) {
     if (values["delta-cleared"] === true || str({ key: "read-through", values }) !== undefined) {
       return refuse({
@@ -218,8 +225,8 @@ async function runMode({
       return refuse({ code: EXIT_USAGE, errors: turnCommandErrorLines({ error: askIdentity.error }) });
     }
     return values["close"] === true
-      ? runClose({ askIdentity: askIdentity.value, home })
-      : runPoll({ askIdentity: askIdentity.value, home, wait });
+      ? runClose({ askIdentity: askIdentity.value, home, turnRecords })
+      : runPoll({ askIdentity: askIdentity.value, home, turnRecords, wait });
   }
   const answerPath = str({ key: "answer", values });
   if (answerPath === undefined) {
@@ -232,7 +239,7 @@ async function runMode({
   if (readThrough.isErr()) {
     return refuse({ code: EXIT_USAGE, errors: [readThrough.error.message, TURN_REVIEW_USAGE] });
   }
-  const subject = openSubject({ home, values });
+  const subject = await openSubject({ home, stores, values });
   if (subject.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: subject.error }) });
   }
@@ -247,16 +254,34 @@ async function runMode({
     model: reviewerModel({ named: str({ key: "model", values }) }),
     subject: subject.value,
     threadRead: { cleared: values["delta-cleared"] === true, readThrough: readThrough.value },
+    turnRecords,
   });
 }
 
 /**
- * Run the review verb.
+ * Run the review verb: the composition root, which builds the turn stores once.
  *
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
 export async function runTurnReview(argv: readonly string[]): Promise<number> {
+  return runTurnReviewWith({ argv, stores: turnStores() });
+}
+
+/**
+ * Run the review verb over the stores it is handed — the seam a unit test drives over the in-memory stores.
+ *
+ * @param argv the FULL process argv — the tail starts at {@link VERB_ARG_OFFSET}
+ * @param stores the turn stores
+ * @returns the process exit code
+ */
+export async function runTurnReviewWith({
+  argv,
+  stores,
+}: {
+  argv: readonly string[];
+  stores: TurnStores;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_REVIEW_USAGE });
@@ -272,7 +297,7 @@ export async function runTurnReview(argv: readonly string[]): Promise<number> {
   if (mode.error !== undefined) {
     return refuse({ code: EXIT_USAGE, errors: [...turnCommandErrorLines({ error: mode.error }), TURN_REVIEW_USAGE] });
   }
-  return runMode({ home, values, wait: mode.wait });
+  return runMode({ home, stores, values, wait: mode.wait });
 }
 
 export const turnReviewCommand = defineCommand({ run: runTurnReview });

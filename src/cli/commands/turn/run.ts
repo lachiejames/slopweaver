@@ -37,6 +37,7 @@
 import { logger } from "../../../lib/logger.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
 import { validateAnswerForDispatch } from "../../../live/turn/briefAnswerable.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { readReachReceipts } from "../../../live/turn/progressLog.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -65,12 +66,29 @@ export { TURN_USAGE } from "./usage.js";
 const VERB_ARG_OFFSET = 4;
 
 /**
- * Run the turn verb.
+ * Run the turn verb — the composition root: the turn records and the ask ledgers, built once for the whole answer.
  *
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
 export async function runTurnAnswer(argv: readonly string[]): Promise<number> {
+  return runTurnAnswerWith({ argv, stores: turnStores() });
+}
+
+/**
+ * Run the turn verb over the stores it is handed — production's, or a unit test's in-memory fakes.
+ *
+ * @param argv the FULL process argv, the tail starting at {@link VERB_ARG_OFFSET}
+ * @param stores the turn records and the ask ledgers
+ * @returns the process exit code
+ */
+export async function runTurnAnswerWith({
+  argv,
+  stores,
+}: {
+  argv: readonly string[];
+  stores: TurnStores;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_USAGE });
@@ -87,7 +105,9 @@ export async function runTurnAnswer(argv: readonly string[]): Promise<number> {
   const home = resolveHome({ named: str({ key: "home", values }) });
   const dispatchId = str({ key: "dispatch", values });
   const loaded =
-    dispatchId === undefined ? loadDirectInputs({ home, values }) : await loadDispatchInputs({ dispatchId, home });
+    dispatchId === undefined
+      ? await loadDirectInputs({ home, stores, values })
+      : await loadDispatchInputs({ dispatchId, home, stores });
   if (loaded.isErr()) {
     // A MISSING flag is a usage error and prints the usage; an unreadable/malformed input, or a live screen
     // that has not confirmed readiness, is not — the caller typed the command correctly and the state is
@@ -99,18 +119,9 @@ export async function runTurnAnswer(argv: readonly string[]): Promise<number> {
       usage: missingFlag,
     });
   }
-  // Before anything else judges the answer: browser evidence from a page no `turn reach` found signed in is a gap the owner's
-  // sign-in closes, so it blocks the turn on the owner rather than reaching the thread.
-  const unchecked = uncheckedEvidenceOrigins({
-    answer: loaded.value.answer,
-    reaches: readReachReceipts({ askIdentity: askIdentityOf({ source: loaded.value.brief }), home }),
-  });
-  if (unchecked.length > 0) {
-    return refuse({
-      code: EXIT_ERROR,
-      errors: turnCommandErrorLines({ error: TurnCommandErrors.reachabilityUnchecked({ origins: unchecked }) }),
-      usage: false,
-    });
+  const reachRefusal = await uncheckedReachRefusal({ home, loaded: loaded.value, stores });
+  if (reachRefusal !== undefined) {
+    return reachRefusal;
   }
   const validated = validateAnswerForDispatch({
     answer: loaded.value.answer,
@@ -120,7 +131,45 @@ export async function runTurnAnswer(argv: readonly string[]): Promise<number> {
   if (validated.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: [validated.error.message], usage: false });
   }
-  return postAnswer({ ...loaded.value, home, values });
+  return postAnswer({ ...loaded.value, home, stores, values });
+}
+
+/**
+ * Before anything else judges the answer: browser evidence from a page no `turn reach` found signed in is a gap the
+ * owner's sign-in closes, so it blocks the turn on the owner rather than reaching the thread. A progress log the
+ * store cannot read refuses too — a missing receipt only ever refuses an answer, never lets one through.
+ *
+ * @param home the resolved state home
+ * @param loaded the loaded answer and its brief
+ * @param stores the turn stores the reach receipts are read from
+ * @returns the refusal's exit code, or `undefined` when every evidence origin was checked
+ */
+async function uncheckedReachRefusal({
+  home,
+  loaded,
+  stores,
+}: {
+  home: string;
+  loaded: Pick<Parameters<typeof validateAnswerForDispatch>[0], "answer" | "brief">;
+  stores: TurnStores;
+}): Promise<number | undefined> {
+  const reaches = await readReachReceipts({
+    askIdentity: askIdentityOf({ source: loaded.brief }),
+    home,
+    turnRecords: stores.turnRecords,
+  });
+  if (reaches.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [reaches.error.message], usage: false });
+  }
+  const unchecked = uncheckedEvidenceOrigins({ answer: loaded.answer, reaches: reaches.value });
+  if (unchecked.length === 0) {
+    return undefined;
+  }
+  return refuse({
+    code: EXIT_ERROR,
+    errors: turnCommandErrorLines({ error: TurnCommandErrors.reachabilityUnchecked({ origins: unchecked }) }),
+    usage: false,
+  });
 }
 
 export const turnAnswerCommand = defineCommand({ run: runTurnAnswer });

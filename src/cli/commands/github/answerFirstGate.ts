@@ -26,7 +26,8 @@
  *
  * ## One ordering consequence worth knowing before you read a refusal
  *
- * This gate runs from `stackPushLocalGatesRefused`, which `../github/stackPushRun.ts` calls BEFORE the
+ * This gate runs from `stackPushLocalGatesRefused` (over the push's own turn stores, `./stackPushGates.ts`), which
+ * `../github/stackPushRun.ts` calls BEFORE the
  * locus reservation that detects an already-open pull request. So it refuses a RE-push of a branch whose
  * pull request is already open, not only a first creation. That is the right side to err on — the
  * measured incident is exactly a worker pushing more onto a pull request it had already opened while the
@@ -37,10 +38,12 @@
 import { ESCAPE_HATCHES } from "../../../hatch/registry.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
 import type { EscapeHatch } from "../../../hatch/types.js";
+import { err, ok, type Result } from "../../../lib/result.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
 import { type AnswerFirstAsk, answerFirstDetail, answerFirstVerdict } from "../../../live/turn/answerFirst.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
+import type { TurnStoreError } from "../../../live/turn/turnRecordErrors.js";
 import { currentGenerationWorkerSession } from "../../../live/turn/workerSessionStore.js";
 import { detectSupervisorSession } from "../../../supervisor/session.js";
 
@@ -52,21 +55,40 @@ function answerFirstHatch(): EscapeHatch | undefined {
 /**
  * Every ask this state home knows about, in the shape the rule reads.
  *
- * The worker-session read is done only for an ask that still holds a dispatch, so a home with a long
- * lifecycle log costs one `readFileSync` per LIVE ask rather than per ask ever captured.
+ * The worker-session read is done only for an ask that still holds a dispatch, so a long ask ledger costs one
+ * worker-session read per LIVE ask rather than per ask ever captured.
  *
  * @param home the resolved state home
- * @returns one entry per captured ask
+ * @param stores the turn records and the ask ledgers
+ * @returns one entry per captured ask, or the first store's refusal
  */
-export function answerFirstAsksFrom({ home }: { home: string }): readonly AnswerFirstAsk[] {
-  const parsed = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
-  const folded = foldAskLifecycle({ events: parsed.events });
+export async function answerFirstAsksFrom({
+  home,
+  stores,
+}: {
+  home: string;
+  stores: TurnStores;
+}): Promise<Result<readonly AnswerFirstAsk[], TurnStoreError>> {
+  const text = await stores.askLedgers.asks.readAll({ home });
+  if (text.isErr()) {
+    return err(text.error);
+  }
+  const folded = foldAskLifecycle({ events: parseAskLifecycleLog({ text: text.value }).events });
   const asks: AnswerFirstAsk[] = [];
   for (const entry of folded.values()) {
     const dispatched = entry.activeDispatch !== undefined;
-    const worker = dispatched
-      ? currentGenerationWorkerSession({ askIdentity: askIdentityOf({ source: entry }), home })
-      : undefined;
+    let workerSessionId: string | undefined;
+    if (dispatched) {
+      const worker = await currentGenerationWorkerSession({
+        askIdentity: askIdentityOf({ source: entry }),
+        home,
+        stores,
+      });
+      if (worker.isErr()) {
+        return err(worker.error);
+      }
+      workerSessionId = worker.value?.sessionId;
+    }
     asks.push({
       capturedIso: entry.capturedIso,
       channel: entry.channel,
@@ -74,36 +96,40 @@ export function answerFirstAsksFrom({ home }: { home: string }): readonly Answer
       firstAnswered: entry.firstAnswer !== undefined,
       messageTs: entry.messageTs,
       surface: entry.surface,
-      ...(worker === undefined ? { workerSessionId: undefined } : { workerSessionId: worker.sessionId }),
+      workerSessionId,
     });
   }
-  return asks;
+  return ok(asks);
 }
 
 /**
  * Whether the creation door must refuse this push because the session opening it owes a public thread an
  * answer first, printing the four-line refusal when it does.
  *
- * Never throws: an unreadable or absent lifecycle log folds to no asks, which is CLEAR. This gate exists
- * to catch a specific ordering mistake, and a home it cannot read is not evidence of one.
+ * The hatch is read FIRST and opens before any store is opened. A store that cannot answer REFUSES through the same
+ * hatch row, naming the outage: whether this session owes a public answer cannot be told, and the hatch is the way
+ * past it when the owner would approve. An empty ask ledger is CLEAR.
  *
  * @param env the environment, read only for the hatch
- * @param home the resolved state home holding the ask lifecycle log
+ * @param home the resolved state home the stores are selected under
  * @param nowIso the instant the refusal's elapsed clause is measured against
  * @param out where to print each line
+ * @param openStores builds the turn stores; called only once the hatch is closed
  * @returns `true` when the caller must refuse, `false` when it may proceed
  */
-export function answerFirstGateRefused({
+export async function answerFirstGateRefusedOver({
   env,
   home,
-  nowIso = new Date().toISOString(),
+  nowIso,
   out,
+  openStores,
 }: {
   env: Readonly<Record<string, string | undefined>>;
   home: string;
-  nowIso?: string;
+  nowIso: string;
   out: (args: { line: string }) => void;
-}): boolean {
+  openStores: () => TurnStores;
+}): Promise<boolean> {
   const hatch = answerFirstHatch();
   if (hatch === undefined) {
     return false;
@@ -115,9 +141,17 @@ export function answerFirstGateRefused({
   if (open) {
     return false;
   }
+  const asks = await answerFirstAsksFrom({ home, stores: openStores() });
+  if (asks.isErr()) {
+    const detail = `whether this session owes a public thread an answer cannot be told: ${asks.error.message}`;
+    for (const line of hatchRefusalLines({ detail, hatch })) {
+      out({ line });
+    }
+    return true;
+  }
   const detected = detectSupervisorSession({ env });
   const verdict = answerFirstVerdict({
-    asks: answerFirstAsksFrom({ home }),
+    asks: asks.value,
     nowIso,
     sessionId: detected.kind === "active" ? detected.session.id : undefined,
   });

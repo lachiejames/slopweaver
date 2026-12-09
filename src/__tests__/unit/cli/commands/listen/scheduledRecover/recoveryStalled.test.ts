@@ -14,7 +14,6 @@ import type { SlackApi } from "../../../../../../corpus/slack/fetch.js";
 import { readSupervisorEventsTail } from "../../../../../../events/store.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { RECOVERY_INTERVAL_MS } from "../../../../../../live/listen/recoverSchedule.js";
-import { writeRecoverySweepState } from "../../../../../../live/listen/recoverScheduleStore.js";
 import { writeListenerArm, writeListenerHeartbeat } from "../../../../../../live/listen/supervise/store.js";
 import { BASE_OPTIONS, fakeTransport, listOnlyC1, NOW_MS } from "../scheduledRecoverFakes.js";
 
@@ -57,7 +56,8 @@ describe("runScheduledRecover", () => {
   it("publishes ONE recovery-stalled alert when a partial sweep leaves an hour-old watermark under a healthy listener", async () => {
     armHealthyListener({ home });
     // Seven hours stale at NOW_MS, and the sweep below fails transiently so it stays pinned.
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: {
         completedThroughTs: "1786604400.000000",
@@ -85,14 +85,15 @@ describe("runScheduledRecover", () => {
 
     expect(first).toBe(EXIT_ERROR);
     expect(second).toBe(EXIT_ERROR);
-    const events = unwrap(readSupervisorEventsTail({ home }));
+    const events = unwrap(await readSupervisorEventsTail({ events: BASE_OPTIONS.ports.events, home }));
     expect(events.map((event) => event.kind)).toEqual(["recovery-stalled"]);
     expect(events[0]!.why).toContain("2026-08-13T07:00:00.000Z");
     expect(events[0]!.why).toContain("listener is healthy");
   });
 
   it("publishes nothing about a stale watermark when no listener is armed", async () => {
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: {
         completedThroughTs: "1786604400.000000",
@@ -111,6 +112,6 @@ describe("runScheduledRecover", () => {
 
     await runScheduledRecover({ ...BASE_OPTIONS, api, home, transport: fakeTransport({ calls: [] }) });
 
-    expect(unwrap(readSupervisorEventsTail({ home }))).toEqual([]);
+    expect(unwrap(await readSupervisorEventsTail({ events: BASE_OPTIONS.ports.events, home }))).toEqual([]);
   });
 });

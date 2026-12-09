@@ -13,12 +13,13 @@ import { type DoorLedgerPort, doorLedgerPort } from "../../../admit/doorLedgerPo
 import { recordedProfilePort } from "../../../browser/recordedProfile.js";
 import { slopweaverHome } from "../../../config.js";
 import type { SupervisorEvent } from "../../../events/event.js";
-import { publishSupervisorEvent } from "../../../events/store.js";
+import { publishSupervisorEvent, type SupervisorEventPort, supervisorEventPort } from "../../../events/store.js";
 import type { AttachUploadStanding } from "../../../handover/attachUploadRuling.js";
 import { readAttachUploadStanding } from "../../../handover/attachUploadRulingStore.js";
 import { privateTermsOrRefusal } from "../../../hygiene/privateTerms.js";
 import { loadDenylistResult, unreadableDenylistMessage } from "../../../hygiene/scan.js";
 import { logger } from "../../../lib/logger.js";
+import { trackEffect } from "../../../lib/pendingEffects.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { type GithubAttachError, GithubAttachErrors } from "../../../outbound/github/attach.errors.js";
 import { type AttachFetch, productionAttachFetch } from "../../../outbound/github/attachClient.js";
@@ -133,6 +134,22 @@ function productionTextScan({
   return ok(publicationAttachScan({ denylist, ownRepository, privateTerms: privateTerms.value }));
 }
 
+/** Publish one event to the supervisor stream, narrating a failure on stderr rather than throwing it. */
+async function publishNarrated({
+  event,
+  events,
+  home,
+}: {
+  event: SupervisorEvent;
+  events: SupervisorEventPort;
+  home: string;
+}): Promise<void> {
+  const failure = await publishSupervisorEvent({ event, events, home });
+  if (failure !== undefined) {
+    logger.warn({ msg: `supervisor stream: ${failure}` });
+  }
+}
+
 /**
  * Production session, filesystem, transport and output seams.
  *
@@ -140,6 +157,7 @@ function productionTextScan({
  */
 export function productionGithubAttachDeps(): GithubAttachDeps {
   const profiles = recordedProfilePort();
+  const events = supervisorEventPort();
   return {
     attachUploadStanding: ({ home }) => readAttachUploadStanding({ runsDir: stateHomePaths({ home }).runs }),
     doorLedger: doorLedgerPort(),
@@ -156,11 +174,10 @@ export function productionGithubAttachDeps(): GithubAttachDeps {
     listSiblings,
     readFileBytes,
     nowIso: () => new Date().toISOString(),
+    // The stream is the store's now, so the append is asynchronous behind this synchronous edge: tracked, so the
+    // process shell waits for it before exiting (`lib/pendingEffects.ts`), and narrated, never thrown, on failure.
     publishEvent: ({ event, home }) => {
-      const failure = publishSupervisorEvent({ event, home });
-      if (failure !== undefined) {
-        logger.warn({ msg: `supervisor stream: ${failure}` });
-      }
+      trackEffect({ effect: publishNarrated({ event, events, home }) });
     },
     status: ({ home }) => githubSessionStatus({ home, profiles }),
     writeDiagnostic: (line) => {

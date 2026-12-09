@@ -37,6 +37,7 @@ import type { DoorFrictionEntry } from "../admit/doorLedgerPort.js";
 import type { DoorStoreError } from "../admit/doorStoreErrors.js";
 import { installedTreeRoot } from "../lib/pluginRoot.js";
 import type { CoverageSource } from "../lib/rareTokens.js";
+import type { TurnRecordError } from "../live/turn/turnRecordErrors.js";
 import { sessionLogPath } from "../sessions/sessionStore.js";
 import { stateHomePaths } from "../stateHome.js";
 import type { ReflectOwnerJudgement } from "./askedForMissingHeuristics.js";
@@ -44,7 +45,7 @@ import { collectDevGateFriction, collectPainPointFriction } from "./collect.js";
 import { collectDoorHolds, collectFeedbackDrafts } from "./collectArtifacts.js";
 import { collectAskedForMissing } from "./collectAskedForMissing.js";
 import { collectPrProofFriction } from "./collectPrProof.js";
-import { collectReviewClaimClasses } from "./collectReview.js";
+import { type AskReviewVerdicts, collectReviewClaimClasses } from "./collectReview.js";
 import { collectRunJournalFriction } from "./collectRunJournal.js";
 import { agreeing, countOf } from "./countPhrase.js";
 import {
@@ -75,7 +76,6 @@ import { type CollectorReading, createFsReader, type ReflectWindow, type Substra
  */
 export interface ReflectPaths {
   readonly runsDir: string;
-  readonly reviewsDir: string;
   readonly devGateLedger: string;
   readonly painPointsLedger: string;
   readonly feedbackDraftsDir: string;
@@ -131,7 +131,6 @@ export function reflectPaths({
     painPointsLedger: join(paths.ledgers, "pain-points.jsonl"),
     prsDir: join(paths.ledgers, "github-prs"),
     registerPath: join(installedTreeRoot({ importMetaUrl: import.meta.url }), REGISTER_RELATIVE_PATH),
-    reviewsDir: join(paths.root, "live", "slack", "reviews"),
     runsDir: paths.runs,
     sessionLogPath: sessionLogPath(home !== undefined ? { home } : {}),
   };
@@ -149,6 +148,7 @@ export function reflectPaths({
  * @param reader the filesystem seam
  * @param window the run's bounds
  * @param doorFriction the door's holds and overrides in the window, read from the store by the caller
+ * @param reviews every ask's stored review verdicts, read from the store by the caller (`./reviewVerdicts.ts`)
  * @returns one reading per source
  */
 export function mineSubstrates({
@@ -157,16 +157,18 @@ export function mineSubstrates({
   reader,
   window,
   doorFriction,
+  reviews,
 }: {
   paths: ReflectPaths;
   ownerJudgement: ReflectOwnerJudgement;
   reader: SubstrateReader;
   window: ReflectWindow;
   doorFriction: Result<readonly DoorFrictionEntry[], DoorStoreError>;
+  reviews: Result<readonly AskReviewVerdicts[], TurnRecordError>;
 }): readonly CollectorReading[] {
   return [
     collectRunJournalFriction({ reader, runsDir: paths.runsDir, window }),
-    collectReviewClaimClasses({ reader, reviewsDir: paths.reviewsDir, window }),
+    collectReviewClaimClasses({ reviews, window }),
     collectDevGateFriction({ ledgerPath: paths.devGateLedger, reader, window }),
     collectPainPointFriction({ ledgerPath: paths.painPointsLedger, reader, window }),
     collectFeedbackDrafts({ draftsDir: paths.feedbackDraftsDir, reader, window }),

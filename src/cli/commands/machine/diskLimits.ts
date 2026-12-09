@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 
 import { logger } from "#lib/logger.js";
-import { err, ok, type Result } from "#lib/result.js";
+import type { Result } from "#lib/result.js";
 import { safeJsonStringify } from "#lib/safeJson.js";
 
 import { slopweaverHome } from "../../../homeDir.js";
@@ -18,11 +18,7 @@ import {
   resolveDiskLimits,
 } from "../../../live/machine/diskLimits.js";
 import { diskLimitsDetailLines } from "../../../live/machine/diskLimitsRender.js";
-import {
-  clearDiskLimitSetting,
-  diskLimitSettingRead,
-  writeDiskLimitSetting,
-} from "../../../live/machine/diskLimitsStore.js";
+import { diskLimitPort, diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { helpBeforeSeparator } from "../../verbHelp.js";
@@ -39,9 +35,13 @@ export interface MachineDiskLimitsDeps {
   readonly home: () => string;
   /** `df -k` of a state home's volume, or `undefined` when it could not be read. */
   readonly volume: (args: { home: string }) => VolumeReading | undefined;
-  readonly readSetting: (args: { home: string }) => DiskLimitSettingRead;
-  readonly writeSetting: (args: { home: string; setting: DiskLimitSetting }) => Result<void, { message: string }>;
-  readonly clearSetting: (args: { home: string }) => Result<"absent" | "cleared", { message: string }>;
+  /** The owner's setting — an untrusted one, a store outage included, reads as `unreadable`. */
+  readonly readSetting: (args: { home: string }) => Promise<DiskLimitSettingRead>;
+  readonly writeSetting: (args: {
+    home: string;
+    setting: DiskLimitSetting;
+  }) => Promise<Result<void, { message: string }>>;
+  readonly clearSetting: (args: { home: string }) => Promise<Result<"absent" | "cleared", { message: string }>>;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
 }
@@ -68,16 +68,16 @@ function emit({
 }
 
 /** Read the volume and the setting afresh and resolve them, as every disk reading does. */
-function readNow({ deps, home }: { deps: MachineDiskLimitsDeps; home: string }): {
+async function readNow({ deps, home }: { deps: MachineDiskLimitsDeps; home: string }): Promise<{
   volume: VolumeReading | undefined;
   resolution: DiskLimitsResolution;
-} {
+}> {
   const volume = deps.volume({ home });
-  return { resolution: resolveDiskLimits({ setting: deps.readSetting({ home }), volume }), volume };
+  return { resolution: resolveDiskLimits({ setting: await deps.readSetting({ home }), volume }), volume };
 }
 
 /** Record the owner's two numbers against the volume read now, then print what is in force after it. */
-function runSet({
+async function runSet({
   args,
   deps,
   home,
@@ -89,7 +89,7 @@ function runSet({
   home: string;
   holdGb: number;
   reclaimGb: number;
-}): number {
+}): Promise<number> {
   const volume = deps.volume({ home });
   if (volume === undefined) {
     deps.writeDiagnostic(
@@ -97,7 +97,7 @@ function runSet({
     );
     return EXIT_ERROR;
   }
-  const written = deps.writeSetting({
+  const written = await deps.writeSetting({
     home,
     setting: { holdGb, reclaimGb, version: 1, volumeTotalKib: volume.totalKib },
   });
@@ -105,7 +105,7 @@ function runSet({
     deps.writeDiagnostic(`machine disk-limits: ${written.error.message}`);
     return EXIT_ERROR;
   }
-  const after = readNow({ deps, home });
+  const after = await readNow({ deps, home });
   emit({ deps, json: args.json, resolution: after.resolution });
   return after.resolution.kind === "resolved" && after.resolution.value.setting.kind === "applied"
     ? EXIT_OK
@@ -127,7 +127,13 @@ function homeFor({ args, deps }: { args: DiskLimitsArgs; deps: MachineDiskLimits
  * @param deps everything the verb touches outside itself
  * @returns the process exit code
  */
-export function runMachineDiskLimits({ rest, deps }: { rest: readonly string[]; deps: MachineDiskLimitsDeps }): number {
+export async function runMachineDiskLimits({
+  rest,
+  deps,
+}: {
+  rest: readonly string[];
+  deps: MachineDiskLimitsDeps;
+}): Promise<number> {
   if (helpBeforeSeparator({ args: rest })) {
     deps.writeOut(MACHINE_DISK_LIMITS_USAGE);
     return EXIT_OK;
@@ -147,7 +153,7 @@ export function runMachineDiskLimits({ rest, deps }: { rest: readonly string[]; 
     return runSet({ args, deps, holdGb: action.holdGb, home, reclaimGb: action.reclaimGb });
   }
   if (action.kind === "clear") {
-    const cleared = deps.clearSetting({ home });
+    const cleared = await deps.clearSetting({ home });
     if (cleared.isErr()) {
       deps.writeDiagnostic(`machine disk-limits: ${cleared.error.message}`);
       return EXIT_ERROR;
@@ -157,7 +163,7 @@ export function runMachineDiskLimits({ rest, deps }: { rest: readonly string[]; 
       return EXIT_EXPECTED_EMPTY;
     }
   }
-  const now = readNow({ deps, home });
+  const now = await readNow({ deps, home });
   emit({ deps, json: args.json, resolution: now.resolution });
   return now.resolution.kind === "resolved" ? EXIT_OK : EXIT_ERROR;
 }
@@ -174,18 +180,16 @@ function stateHomeVolume({ home }: { home: string }): VolumeReading | undefined 
 }
 
 /**
- * The real seams: `df`, the setting file and both output channels.
+ * The real seams: `df`, the store's `machine-disk-limits` register and both output channels.
  *
  * @returns the production dependencies for {@link runMachineDiskLimits}
  */
 export function productionMachineDiskLimitsDeps(): MachineDiskLimitsDeps {
+  const limits = diskLimitPort();
   return {
-    clearSetting: ({ home }) => {
-      const cleared = clearDiskLimitSetting({ home });
-      return cleared.isErr() ? err({ message: cleared.error.message }) : ok(cleared.value);
-    },
+    clearSetting: async ({ home }) => (await limits.clear({ home })).mapErr(({ message }) => ({ message })),
     home: slopweaverHome,
-    readSetting: ({ home }) => diskLimitSettingRead({ home }),
+    readSetting: ({ home }) => diskLimitSettingRead({ home, limits }),
     volume: stateHomeVolume,
     writeDiagnostic: (line) => {
       logger.error({ msg: line });
@@ -193,10 +197,8 @@ export function productionMachineDiskLimitsDeps(): MachineDiskLimitsDeps {
     writeOut: (line) => {
       logger.out({ line });
     },
-    writeSetting: ({ home, setting }) => {
-      const written = writeDiskLimitSetting({ home, setting });
-      return written.isErr() ? err({ message: written.error.message }) : ok(undefined);
-    },
+    writeSetting: async ({ home, setting }) =>
+      (await limits.set({ home, setting })).mapErr(({ message }) => ({ message })),
   };
 }
 

@@ -33,9 +33,15 @@
 import { sql } from "drizzle-orm";
 import { bigint, check, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
+import { KEYED_REGISTER_IDS } from "./keyedRegister.js";
+import { LEDGER_IDS } from "./ledgerLine.js";
 import { storeTablePolicies } from "./rls.js";
 
-/** The registers whose home file is imported once, spelled once so a writer and a reader agree. */
+/**
+ * The registers whose home file is imported once, spelled once so a writer and a reader agree. Every per-key register
+ * (`./keyedRegister.ts`) and every ledger (`./ledgerLine.ts`) is one too, its marker named by its own id; the marker
+ * carries no CHECK on its name, so a register added there costs no DDL here.
+ */
 export const HOME_FILE_IMPORT_REGISTERS = [
   "landing-presses",
   "landing-reads",
@@ -48,6 +54,8 @@ export const HOME_FILE_IMPORT_REGISTERS = [
   "hand-steps",
   "browser-break-glass",
   "hand-step-shots",
+  ...KEYED_REGISTER_IDS,
+  ...LEDGER_IDS,
 ] as const;
 
 /** One register's name on the marker row. */

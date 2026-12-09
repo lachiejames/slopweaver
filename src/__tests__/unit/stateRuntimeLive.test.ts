@@ -50,17 +50,20 @@ describe("liveRuntimePathsUnder", () => {
       browserSessionsDir: "/run/x/browser-sessions",
       claudeUsageSnapshotsDir: "/run/x/claude-usage",
       codexPassReservationsJson: "/run/x/codex-pass-reservations.json",
+      detectiveWavesDir: "/run/x/detective-waves",
       fseventsdOnsetDir: "/run/x/fseventsd-onset",
       listener: {
         armJson: "/run/x/listener/arm.json",
         heartbeatJson: "/run/x/listener/heartbeat.json",
         logsDir: "/run/x/listener/logs",
       },
+      metricsPushHandoffDir: "/run/x/metrics-push",
       planConnectionsDir: "/run/x/plan-connections",
       pollGateDir: "/run/x/poll-gate",
       seatPassDir: "/run/x/seat-pass",
       spawnBackoffJson: "/run/x/spawn-backoff.json",
       standingRespawnPendingJson: "/run/x/respawn-pending.json",
+      turnDropsDir: "/run/x/turn-drops",
     });
   });
 });

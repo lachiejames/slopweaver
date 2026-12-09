@@ -1,10 +1,7 @@
 /**
- * `live/automation/approvedChannels.ts` over a throwaway home — the effectful shell the door's half of owner
- * turn 000-06 reads, exercised against the real definition store rather than a restatement of it.
- *
- * A round-trip through a `mkdtempSync` directory is what `.claude/rules/testing.md` allows here and what
- * this function needs: its whole job is reading files, and every interesting case (an absent directory, a
- * row nobody can parse) is a property of that read.
+ * `live/automation/approvedChannels.ts` over the definitions port and its in-memory register — the effectful shell
+ * the door's half of owner turn 000-06 reads. Rows are seeded as the retired definition files under a throwaway home,
+ * which the port imports once exactly as an install with an empty store does.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,8 +9,10 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { approvedScheduledChannelsOf } from "../../../../live/automation/approvedChannels.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../../live/automation/definition.js";
+import { memoryRecipeDefinitionPort, memoryRecipeDefinitionRegister } from "../../../recipeStore/definitionFake.js";
 
 const homes: string[] = [];
 
@@ -23,7 +22,7 @@ afterEach(() => {
   });
 });
 
-/** A home carrying the given definition files, written as the store reads them. */
+/** A home carrying the given retired definition files, as the one-time import reads them. */
 function homeWith({ rows }: { rows: readonly Record<string, unknown>[] }): string {
   const home = mkdtempSync(join(tmpdir(), "ac-"));
   homes.push(home);
@@ -61,39 +60,56 @@ function approval(over: Record<string, unknown> = {}): Record<string, unknown> {
 }
 
 describe("approvedScheduledChannelsOf", () => {
-  it("answers an EMPTY list for a home with no definitions directory at all", () => {
+  it("answers an EMPTY list for a home with no definitions at all", async () => {
     const home = mkdtempSync(join(tmpdir(), "ac-"));
     homes.push(home);
-    expect(approvedScheduledChannelsOf({ home })).toEqual([]);
+    expect(unwrap(await approvedScheduledChannelsOf({ definitions: memoryRecipeDefinitionPort(), home }))).toEqual([]);
   });
 
-  it("answers an EMPTY list when no row records an approval, so nothing public is admitted by default", () => {
-    expect(approvedScheduledChannelsOf({ home: homeWith({ rows: [row()] }) })).toEqual([]);
+  it("answers an EMPTY list when no row records an approval, so nothing public is admitted by default", async () => {
+    const home = homeWith({ rows: [row()] });
+    expect(unwrap(await approvedScheduledChannelsOf({ definitions: memoryRecipeDefinitionPort(), home }))).toEqual([]);
   });
 
-  it("reads a row's approved channel back off disk", () => {
+  it("reads a row's approved channel back", async () => {
     const home = homeWith({ rows: [row({ channelApprovals: [approval()] })] });
-    expect(approvedScheduledChannelsOf({ home })).toEqual(["C0TEAM"]);
+    expect(unwrap(await approvedScheduledChannelsOf({ definitions: memoryRecipeDefinitionPort(), home }))).toEqual([
+      "C0TEAM",
+    ]);
   });
 
-  it("dedupes one channel two rows approve, and sorts so a refusal reads the same on two runs", () => {
+  it("dedupes one channel two rows approve, and sorts so a refusal reads the same on two runs", async () => {
     const home = homeWith({
       rows: [
         row({ channelApprovals: [approval({ channel: "C0ZED" }), approval()] }),
         row({ channelApprovals: [approval()], recipeId: "second-row" }),
       ],
     });
-    expect(approvedScheduledChannelsOf({ home })).toEqual(["C0TEAM", "C0ZED"]);
+    expect(unwrap(await approvedScheduledChannelsOf({ definitions: memoryRecipeDefinitionPort(), home }))).toEqual([
+      "C0TEAM",
+      "C0ZED",
+    ]);
   });
 
-  it("gives a row nobody can parse no approval at all, while a good row beside it still counts", () => {
+  it("gives a row nobody can parse no approval at all, while a good row beside it still counts", async () => {
+    const home = homeWith({
+      rows: [
+        row({ channelApprovals: [approval()] }),
+        row({ channelApprovals: [approval({ channel: "C0NEVER" })], kind: "retired-kind", recipeId: "wrong-row" }),
+      ],
+    });
+    expect(unwrap(await approvedScheduledChannelsOf({ definitions: memoryRecipeDefinitionPort(), home }))).toEqual([
+      "C0TEAM",
+    ]);
+  });
+
+  it("answers a store outage as the refusal it is, never as an empty list", async () => {
     const home = homeWith({ rows: [row({ channelApprovals: [approval()] })] });
-    writeFileSync(join(home, "live", "recipe", "definitions", "broken.json"), '{"kind":"verb-run"', "utf8");
-    writeFileSync(
-      join(home, "live", "recipe", "definitions", "wrong.json"),
-      JSON.stringify(row({ channelApprovals: [approval({ channel: "C0NEVER" })], kind: "retired-kind" })),
-      "utf8",
-    );
-    expect(approvedScheduledChannelsOf({ home })).toEqual(["C0TEAM"]);
+    const register = memoryRecipeDefinitionRegister();
+    register.failNext({ code: "storeUnavailable" });
+
+    const read = await approvedScheduledChannelsOf({ definitions: memoryRecipeDefinitionPort({ register }), home });
+
+    expect(unwrapErr(read)).toContain("the store could not be opened for the recipe definitions register");
   });
 });

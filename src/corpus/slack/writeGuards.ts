@@ -10,6 +10,8 @@
  * has landed and moves or cross-links a misplaced one — innermost so only a post every door passed is read back,
  * and so its repair calls the raw transport rather than crossing a door a second time.
  */
+
+import { placementJournalPort } from "../../live/slack/placementJournal.js";
 import {
   guardHighStakesReplies,
   type HighStakesReplySeams,
@@ -73,7 +75,10 @@ function placed({
   if (placementSeams !== undefined) {
     return guardPlacement({ seams: placementSeams, transport });
   }
-  return guardPlacement({ seams: productionPlacementSeams({ home, token }), transport });
+  return guardPlacement({
+    seams: productionPlacementSeams({ home, placements: placementJournalPort(), token }),
+    transport,
+  });
 }
 
 /**

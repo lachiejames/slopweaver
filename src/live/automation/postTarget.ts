@@ -121,8 +121,9 @@ export const ScheduledPostTargetErrors = {
       `conversation ${dmChannel} nor a channel it carries the owner's approval for. A scheduled post goes to the ` +
       "owner's DM and the owner shares it. Point it at the DM, or ask the owner on the Queue " +
       "(`handover register`, never in their DM) and, once they have said that channel, record the approval on the " +
-      "row's `channelApprovals` — { channel, runSlug, atIso } for the owner's Queue answer, or { channel, " +
-      "dmChannel, ts, atIso } for a message the owner sent — which a reader can go and read. There is " +
+      `row's \`channelApprovals\` with \`slopweaver automation edit ${recipeId} --approve-channel ${channel}\` and ` +
+      "the anchor of their word — `--run-slug <the row they answered>` for their Queue answer, or `--dm-channel " +
+      "<their bot DM> --ts <the message ts>` for a message they sent — which a reader can go and read. There is " +
       "deliberately NO escape hatch here, and that is not an omission: an override would be a documented way to do the thing this refusal exists to prevent.",
     recipeId,
     where,

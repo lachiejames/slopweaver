@@ -9,12 +9,16 @@
  * defect this whole family exists to remove — a ledger that knows and a thread that does not.
  */
 
+import { err, ok, type Result } from "#lib/result.js";
+
 import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { slackBotToken } from "../../../config.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { logger } from "../../../lib/logger.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
-import type { AskLifecycle, AskLifecycleEvent, DispatchedEvent } from "../../../live/ask/lifecycle.js";
+import type { AppendableAskLifecycleEvent, AskLifecycle, DispatchedEvent } from "../../../live/ask/lifecycle.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import { PENDING_ROUTE_STEPS, turnStepsForTier } from "../../../live/turn/answer.js";
 import { dispatchIdOf } from "../../../live/turn/dispatch.js";
@@ -40,14 +44,17 @@ import { chromeFromProfile, turnChromeFrom } from "../slack/wiring.js";
  * @param steps the checklist frame the standing card was drawn with — its tier's own steps for a dispatched
  *   ask, and `PENDING_ROUTE_STEPS` for one nothing ever routed, so the reason lands on a step the card has
  * @param report where an unsettled indicator is named — one line per indicator, never a throw
+ * @param asks the ask lifecycle the indicators record their reaction state against
  */
 async function finaliseSweptAsk({
+  asks,
   entry,
   home,
   state,
   steps,
   report,
 }: {
+  asks: AskLifecyclePort;
   entry: AskLifecycle;
   home: string;
   state: TurnTerminalState;
@@ -67,6 +74,7 @@ async function finaliseSweptAsk({
   const finalisation = await finaliseIndicators({
     seams: liveIndicatorSeams({
       askIdentity: entry,
+      asks,
       doorLedger: doorLedgerPort(),
       home,
       ...(started === undefined ? {} : { posted: { channel: entry.channel, ts: started.workingTs } }),
@@ -95,6 +103,36 @@ function sweepReporter(): (input: { ask: AskLifecycle; failure: string }) => voi
 }
 
 /**
+ * Append the durable event first, then — only once it is recorded — finalise the card. An event the ask ledger
+ * refused finalises nothing: a thread told an ending the ledger never recorded is the mirror of the defect this
+ * family removes, and the next sweep finds the ask unchanged and tries again.
+ *
+ * @param asks the ask lifecycle the event is appended to
+ * @param event the durable event
+ * @param finalise the indicator finalisation that follows it
+ * @param home the resolved state home
+ * @returns nothing, or the ask ledger's refusal
+ */
+async function appendThenFinalise({
+  asks,
+  event,
+  finalise,
+  home,
+}: {
+  asks: AskLifecyclePort;
+  event: AppendableAskLifecycleEvent;
+  finalise: () => Promise<void>;
+  home: string;
+}): Promise<Result<void, AskLedgerError>> {
+  const appended = await appendAskLifecycleEvent({ asks, event, home });
+  if (appended.isErr()) {
+    return err(appended.error);
+  }
+  await finalise();
+  return ok(undefined);
+}
+
+/**
  * Record that a dispatched ask's lease ran out, and leave every indicator it raised telling the truth.
  *
  * The two halves belong together and are one call for that reason: the durable `lease-expired` event is what
@@ -103,59 +141,78 @@ function sweepReporter(): (input: { ask: AskLifecycle; failure: string }) => voi
  * session was gone while the thread went on showing a half-ticked card, a `:eyes:` reaction and, inside its
  * two-minute window, a live thinking indicator.
  *
+ * @param asks the ask lifecycle the event is appended to
  * @param dispatched the ask's own last `dispatched` event, carrying the lease it ran past
  * @param entry the ask this dispatch is for
  * @param home the resolved state home
  * @param nowIso the current instant
+ * @returns nothing, or the ask ledger's refusal (and then nothing was finalised)
  */
 export async function recordLeaseExpiry({
+  asks,
   dispatched,
   entry,
   home,
   nowIso,
 }: {
+  asks: AskLifecyclePort;
   dispatched: DispatchedEvent;
   entry: AskLifecycle;
   home: string;
   nowIso: string;
-}): Promise<void> {
-  appendAskLifecycleEvent({
+}): Promise<Result<void, AskLedgerError>> {
+  const leaseExpiresAt = effectiveLeaseExpiresAt({ activeDispatch: dispatched, firstAnswer: entry.firstAnswer });
+  const state = leaseExpiryState({ firstAnswerIso: entry.firstAnswer?.tsIso, leaseExpiresAt, nowIso });
+  return appendThenFinalise({
+    asks,
     event: { ...askIdentityOf({ source: entry }), kind: "lease-expired", tsIso: nowIso },
+    finalise: () =>
+      finaliseSweptAsk({
+        asks,
+        entry,
+        home,
+        report: sweepReporter(),
+        state,
+        steps: turnStepsForTier({ tier: dispatched.tier }),
+      }),
     home,
   });
-  const leaseExpiresAt = effectiveLeaseExpiresAt({ activeDispatch: dispatched, firstAnswer: entry.firstAnswer });
-  const firstAnswer = entry.firstAnswer;
-  if (firstAnswer !== undefined) {
-    // A plan stands in the thread, so the card says so rather than that nobody came back.
-    const reason = recoveryCardReason({ context: "follow-through-stopped", reason: FOLLOW_THROUGH_STOPPED_FINDING });
-    await finaliseSweptAsk({
-      entry,
-      home,
-      report: sweepReporter(),
-      steps: turnStepsForTier({ tier: dispatched.tier }),
-      state: {
-        kind: "abandoned",
-        readerReason: reason,
-        reason:
-          `the session building the follow-through ran out of time — first answer posted ${firstAnswer.tsIso}, ` +
-          `lease ran out at ${leaseExpiresAt} (now ${nowIso})`,
-      },
-    });
-    return;
+}
+
+/**
+ * The card's ending for a lease that ran out: a plan stands in the thread when a first answer was posted, so the
+ * card says so rather than that nobody came back.
+ *
+ * @param firstAnswerIso when the first answer was posted, or `undefined` when none was
+ * @param leaseExpiresAt when the lease ran out
+ * @param nowIso the current instant
+ * @returns the terminal state
+ */
+function leaseExpiryState({
+  firstAnswerIso,
+  leaseExpiresAt,
+  nowIso,
+}: {
+  firstAnswerIso: string | undefined;
+  leaseExpiresAt: string;
+  nowIso: string;
+}): TurnTerminalState {
+  if (firstAnswerIso !== undefined) {
+    return {
+      kind: "abandoned",
+      readerReason: recoveryCardReason({ context: "follow-through-stopped", reason: FOLLOW_THROUGH_STOPPED_FINDING }),
+      reason:
+        `the session building the follow-through ran out of time — first answer posted ${firstAnswerIso}, ` +
+        `lease ran out at ${leaseExpiresAt} (now ${nowIso})`,
+    };
   }
   const reason = recoveryCardReason({
     context: "lease-ran-out",
     reason: `the session it was handed to never came back — its lease ran out at ${leaseExpiresAt} (now ${nowIso})`,
   });
-  await finaliseSweptAsk({
-    entry,
-    home,
-    report: sweepReporter(),
-    steps: turnStepsForTier({ tier: dispatched.tier }),
-    // The sweep composes this sentence itself, from a timestamp and a template — already colleague-safe, so
-    // both fields carry it.
-    state: { kind: "abandoned", readerReason: reason, reason },
-  });
+  // The sweep composes this sentence itself, from a timestamp and a template — already colleague-safe, so both
+  // fields carry it.
+  return { kind: "abandoned", readerReason: reason, reason };
 }
 
 /**
@@ -167,40 +224,50 @@ export async function recordLeaseExpiry({
  * recovery pass picks the ask up exactly once and announces it with the plan-posted notice
  * (`../../../live/listen/stranded.ts`).
  *
+ * @param asks the ask lifecycle the event is appended to
  * @param dispatched the ask's own last `dispatched` event, for the tier its checklist steps come from
  * @param entry the ask this dispatch is for
  * @param firstAnswerIso when the first answer was posted
  * @param home the resolved state home
  * @param nowIso the current instant
+ * @returns nothing, or the ask ledger's refusal (and then nothing was finalised)
  */
 export async function recordFollowThroughStopped({
+  asks,
   dispatched,
   entry,
   firstAnswerIso,
   home,
   nowIso,
 }: {
+  asks: AskLifecyclePort;
   dispatched: DispatchedEvent;
   entry: AskLifecycle;
   firstAnswerIso: string;
   home: string;
   nowIso: string;
-}): Promise<void> {
+}): Promise<Result<void, AskLedgerError>> {
   const reason = `the worker's workspace is gone after it posted its first answer at ${firstAnswerIso}`;
-  appendAskLifecycleEvent({
+  return appendThenFinalise({
+    asks,
     event: { ...askIdentityOf({ source: entry }), kind: "failed", reason, tsIso: nowIso },
+    finalise: () =>
+      finaliseSweptAsk({
+        asks,
+        entry,
+        home,
+        report: sweepReporter(),
+        state: {
+          kind: "failed",
+          readerReason: recoveryCardReason({
+            context: "follow-through-stopped",
+            reason: FOLLOW_THROUGH_STOPPED_FINDING,
+          }),
+          reason: recoveryCardReason({ context: "follow-through-stopped", reason }),
+        },
+        steps: turnStepsForTier({ tier: dispatched.tier }),
+      }),
     home,
-  });
-  await finaliseSweptAsk({
-    entry,
-    home,
-    report: sweepReporter(),
-    steps: turnStepsForTier({ tier: dispatched.tier }),
-    state: {
-      kind: "failed",
-      readerReason: recoveryCardReason({ context: "follow-through-stopped", reason: FOLLOW_THROUGH_STOPPED_FINDING }),
-      reason: recoveryCardReason({ context: "follow-through-stopped", reason }),
-    },
   });
 }
 
@@ -212,38 +279,45 @@ export async function recordFollowThroughStopped({
  * waiting in the thread sees. Recording only the first would leave the exact defect this whole change exists
  * to remove, just one layer down — a ledger that knows and a thread that does not.
  *
+ * @param asks the ask lifecycle the event is appended to
  * @param dispatched the ask's own last `dispatched` event, for the tier its checklist steps come from
  * @param entry the ask this dispatch is for
  * @param home the resolved state home
  * @param nowIso the current instant
  * @param reason what the liveness check found, verbatim
+ * @returns nothing, or the ask ledger's refusal (and then nothing was finalised)
  */
 export async function recordPhantomDispatch({
+  asks,
   dispatched,
   entry,
   home,
   nowIso,
   reason,
 }: {
+  asks: AskLifecyclePort;
   dispatched: DispatchedEvent;
   entry: AskLifecycle;
   home: string;
   nowIso: string;
   reason: string;
-}): Promise<void> {
-  appendAskLifecycleEvent({
-    event: { ...askIdentityOf({ source: entry }), kind: "dispatch-failed", reason, tsIso: nowIso },
-    home,
-  });
+}): Promise<Result<void, AskLedgerError>> {
   // `reason` here is the liveness check's own finding — a workspace/session lookup result the sweep
   // produced itself, already colleague-safe, so both fields carry the same composed sentence.
   const cardReason = recoveryCardReason({ context: "nothing-ran", reason });
-  await finaliseSweptAsk({
-    entry,
+  return appendThenFinalise({
+    asks,
+    event: { ...askIdentityOf({ source: entry }), kind: "dispatch-failed", reason, tsIso: nowIso },
+    finalise: () =>
+      finaliseSweptAsk({
+        asks,
+        entry,
+        home,
+        report: sweepReporter(),
+        state: { kind: "abandoned", readerReason: cardReason, reason: cardReason },
+        steps: turnStepsForTier({ tier: dispatched.tier }),
+      }),
     home,
-    report: sweepReporter(),
-    steps: turnStepsForTier({ tier: dispatched.tier }),
-    state: { kind: "abandoned", readerReason: cardReason, reason: cardReason },
   });
 }
 
@@ -264,36 +338,40 @@ export async function recordPhantomDispatch({
  * is the half the incident needed most: a follow-up queued behind an ask that never reaches another event
  * waits forever, and one had been waiting seventeen hours when this was written.
  *
+ * @param asks the ask lifecycle the event is appended to
  * @param entry the ask this card was raised for
  * @param home the resolved state home
  * @param nowIso the current instant
  * @param reason what the sweep found, verbatim — already colleague-safe, so it carries both fields
+ * @returns nothing, or the ask ledger's refusal (and then nothing was finalised)
  */
 export async function recordUndispatchedAsk({
+  asks,
   entry,
   home,
   nowIso,
   reason,
 }: {
+  asks: AskLifecyclePort;
   entry: AskLifecycle;
   home: string;
   nowIso: string;
   reason: string;
-}): Promise<void> {
-  const failed: AskLifecycleEvent = {
-    ...askIdentityOf({ source: entry }),
-    kind: "dispatch-failed",
-    reason,
-    tsIso: nowIso,
-  };
-  appendAskLifecycleEvent({ event: failed, home });
+}): Promise<Result<void, AskLedgerError>> {
   const cardReason = recoveryCardReason({ context: "never-routed", reason });
-  await finaliseSweptAsk({
-    entry,
+  return appendThenFinalise({
+    asks,
+    event: { ...askIdentityOf({ source: entry }), kind: "dispatch-failed", reason, tsIso: nowIso },
+    finalise: () =>
+      finaliseSweptAsk({
+        asks,
+        entry,
+        home,
+        report: sweepReporter(),
+        state: { kind: "abandoned", readerReason: cardReason, reason: cardReason },
+        steps: PENDING_ROUTE_STEPS,
+      }),
     home,
-    report: sweepReporter(),
-    state: { kind: "abandoned", readerReason: cardReason, reason: cardReason },
-    steps: PENDING_ROUTE_STEPS,
   });
 }
 
@@ -308,42 +386,51 @@ export async function recordUndispatchedAsk({
  * `failed` path drains it (`../listen/burstSurface.ts`) — measured, a follow-up left queued behind a
  * terminal ask with no further event to fire on waited silently forever.
  *
+ * @param asks the ask lifecycle the event is appended to
  * @param dispatched the ask's own last `dispatched` event, for the tier its checklist steps come from
  * @param entry the ask this dispatch is for
  * @param home the resolved state home
  * @param nowIso the current instant
  * @param reason the worker's own reason, verbatim
+ * @returns nothing, or the ask ledger's refusal (and then nothing was finalised)
  */
 export async function recordWorkerFailure({
+  asks,
   dispatched,
   entry,
   home,
   nowIso,
   reason,
 }: {
+  asks: AskLifecyclePort;
   dispatched: DispatchedEvent;
   entry: AskLifecycle;
   home: string;
   nowIso: string;
   reason: string;
-}): Promise<void> {
-  const failed: AskLifecycleEvent = { ...askIdentityOf({ source: entry }), kind: "failed", reason, tsIso: nowIso };
-  appendAskLifecycleEvent({ event: failed, home });
-  await finaliseSweptAsk({
-    entry,
-    home,
-    report: sweepReporter(),
-    steps: turnStepsForTier({ tier: dispatched.tier }),
-    state: {
-      kind: "failed",
-      // `reason` is the WORKER's own words — written for the next session to read, per `./abandoned.ts`'s own
-      // header, never for the channel. The card gets a generic, colleague-safe sentence instead; `reason`
-      // (the worker's verbatim report) still reaches the ledger event above and the journal.
-      readerReason: recoveryCardReason({
-        context: "worker-stopped",
-        reason: "the session working on this reported it could not finish",
+}): Promise<Result<void, AskLedgerError>> {
+  return appendThenFinalise({
+    asks,
+    event: { ...askIdentityOf({ source: entry }), kind: "failed", reason, tsIso: nowIso },
+    finalise: () =>
+      finaliseSweptAsk({
+        asks,
+        entry,
+        home,
+        report: sweepReporter(),
+        state: {
+          kind: "failed",
+          // `reason` is the WORKER's own words — written for the next session to read, per `./abandoned.ts`'s
+          // own header, never for the channel. The card gets a generic, colleague-safe sentence instead; `reason`
+          // (the worker's verbatim report) still reaches the ledger event above and the journal.
+          readerReason: recoveryCardReason({
+            context: "worker-stopped",
+            reason: "the session working on this reported it could not finish",
+          }),
+          reason: recoveryCardReason({ context: "worker-stopped", reason }),
+        },
+        steps: turnStepsForTier({ tier: dispatched.tier }),
       }),
-      reason: recoveryCardReason({ context: "worker-stopped", reason }),
-    },
+    home,
   });
 }

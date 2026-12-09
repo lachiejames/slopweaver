@@ -6,7 +6,7 @@
 import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { type DeclaredStandingRowsError, standingRowsFor } from "../../../live/automation/declaredStandingRows.js";
-import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
+import { loadRecipeDefinitions, type RecipeDefinitionRoster } from "../../../live/automation/definitionStore.js";
 import { recipeErrorLines } from "../../../live/automation/errors.js";
 import {
   type OwnRepositoryDeclaration,
@@ -14,7 +14,8 @@ import {
   ownRepositoryStateOf,
   ownRepositoryUnresolvedLine,
 } from "../../../live/automation/ownRepository.js";
-import { recordOwnRepository } from "../../../live/automation/ownRepositoryStore.js";
+import { type OwnRepositoryPort, recordOwnRepository } from "../../../live/automation/ownRepositoryStore.js";
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import { readAutomationRetirements, retiredRecipeIds } from "../../../live/automation/retirementStore.js";
 import {
   BUMP_DRIVE_OWN_RECIPE_ID,
@@ -24,15 +25,14 @@ import type { StandingRow } from "../../../live/automation/standingRow.js";
 import { absentStandingRows } from "../../../live/automation/standingRowAbsence.js";
 import { standingRowLines, writeStandingRows } from "../../../live/automation/standingRowStore.js";
 import { supersededStandingRows } from "../../../live/automation/standingRowSupersession.js";
-import {
-  addTeamRepository,
-  readTeamRepositories,
-  type TeamRepositoryStoreError,
-  writeTeamRepositories,
-} from "../../../live/automation/teamRepositoryStore.js";
 import type { TeamRepositoryRegistration } from "../../../live/automation/teamStandingRows.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
+import {
+  persistRegistration,
+  plannedRegistry,
+  type TeamRepositoryOutcome,
+  teamRepositoryLines,
+} from "./registerStandingRegistry.js";
 
 /** The resolved invocation. */
 export interface RegisterStandingOptions {
@@ -49,46 +49,8 @@ export interface RegisterStandingDeps {
   readonly writeDiagnostic: (line: string) => void;
   /** One declared checkout's own `origin` slug — `originSlugOf`, a git read, in production. */
   readonly originOf: (args: { cwd: string }) => string | undefined;
-}
-
-/** What the pass did to the team repository registry. */
-type TeamRepositoryOutcome =
-  | { readonly kind: "none-requested" }
-  | { readonly kind: "registered" | "would-register" | "already-registered"; readonly repository: string };
-
-/**
- * The registry as it stands once the requested registration is added, and what that addition was.
- *
- * @param home the state home whose registry is read
- * @param registration the requested registration, if any
- * @param dryRun whether the outcome is one a write would make
- * @returns every registration the declaration should cover, and the registry outcome, or why it is refused
- */
-function plannedRegistry({
-  home,
-  registration,
-  dryRun,
-}: {
-  readonly home: string;
-  readonly registration: TeamRepositoryRegistration | undefined;
-  readonly dryRun: boolean;
-}): Result<
-  { readonly repositories: readonly TeamRepositoryRegistration[]; readonly outcome: TeamRepositoryOutcome },
-  TeamRepositoryStoreError
-> {
-  return readTeamRepositories({ home }).andThen((read) => {
-    if (registration === undefined) {
-      return ok({ outcome: { kind: "none-requested" } as const, repositories: read.repositories });
-    }
-    return addTeamRepository({ current: read.repositories, registration }).map((repositories) => {
-      const repository = registration.repository;
-      if (repositories === read.repositories) {
-        return { outcome: { kind: "already-registered", repository } as const, repositories };
-      }
-      const kind = dryRun ? ("would-register" as const) : ("registered" as const);
-      return { outcome: { kind, repository }, repositories };
-    });
-  });
+  /** Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -98,30 +60,32 @@ function plannedRegistry({
  * @param options the resolved invocation
  * @returns the process exit code
  */
-export function registerPass({
+export async function registerPass({
   deps,
   options,
 }: {
   readonly deps: RegisterStandingDeps;
   readonly options: RegisterStandingOptions;
-}): number {
+}): Promise<number> {
   const refuse = ({ error }: { readonly error: DeclaredStandingRowsError }): number => {
     deps.writeDiagnostic(`automation register-standing · ${error.message}`);
     return EXIT_ERROR;
   };
   // Resolved and said FIRST, so a registry refusing below cannot swallow the one warning that a stored copy of either
   // row still fires as written.
-  const ownRepository = ownRepositoryDeclaration({ home: options.home, originOf: deps.originOf });
-  if (ownRepository.isOk()) {
-    warnOfUnresolved({ deps, ownRepository: ownRepository.value });
-  }
+  const ownRepository = await resolveAndWarnOwnRepository({ deps, home: options.home });
   // Read under the same lock `automation retire` writes under. An unreadable retirement registry refuses the
   // whole pass: read as "nothing retired", it would write every retired row straight back.
-  const retirements = readAutomationRetirements({ home: options.home });
+  const retirements = await readAutomationRetirements({ home: options.home, retirements: deps.recipe.retirements });
   if (retirements.isErr()) {
     return refuse({ error: retirements.error });
   }
-  const planned = plannedRegistry({ dryRun: options.dryRun, home: options.home, registration: options.registration });
+  const planned = await plannedRegistry({
+    dryRun: options.dryRun,
+    home: options.home,
+    registration: options.registration,
+    teamRepositories: deps.recipe.teamRepositories,
+  });
   if (planned.isErr()) {
     return refuse({ error: planned.error });
   }
@@ -138,11 +102,13 @@ export function registerPass({
   if (declared.isErr()) {
     return refuse({ error: declared.error });
   }
-  if (planned.value.outcome.kind === "registered") {
-    const registered = writeTeamRepositories({ home: options.home, repositories: planned.value.repositories });
-    if (registered.isErr()) {
-      return refuse({ error: registered.error });
-    }
+  const registered = await persistRegistration({
+    home: options.home,
+    planned: planned.value,
+    teamRepositories: deps.recipe.teamRepositories,
+  });
+  if (registered.isErr()) {
+    return refuse({ error: registered.error });
   }
   return writeDeclared({
     declared: declared.value.rows,
@@ -151,6 +117,31 @@ export function registerPass({
     ownRepository: ownRepository.value,
     teamRepository: planned.value.outcome,
   });
+}
+
+/**
+ * Resolve the own-repository declaration and, when it resolved to `unresolved`, say so at once.
+ *
+ * @param deps the injected edges
+ * @param home the state home whose own-repository record is read
+ * @returns the declaration, or why it could not be resolved
+ */
+async function resolveAndWarnOwnRepository({
+  deps,
+  home,
+}: {
+  readonly deps: RegisterStandingDeps;
+  readonly home: string;
+}): ReturnType<typeof ownRepositoryDeclaration> {
+  const ownRepository = await ownRepositoryDeclaration({
+    home,
+    originOf: deps.originOf,
+    ownRepositories: deps.recipe.ownRepositories,
+  });
+  if (ownRepository.isOk()) {
+    warnOfUnresolved({ deps, ownRepository: ownRepository.value });
+  }
+  return ownRepository;
 }
 
 /** Say that neither own-repository row is declared and a stored copy still fires, when that is so. */
@@ -174,25 +165,59 @@ function warnOfUnresolved({
  * says a pass MEANT to write there, not that it did: a write refused on an occupied path leaves the record standing, and
  * an exact row placed by hand on that address later reads as the pass's. Closing that takes a record per written row.
  */
-function recordOwnAddress({
+async function recordOwnAddress({
   home,
   ownRepository,
+  ownRepositories,
   writtenIds,
 }: {
   readonly home: string;
   readonly ownRepository: OwnRepositoryDeclaration;
+  readonly ownRepositories: OwnRepositoryPort;
   readonly writtenIds: readonly string[];
-}): Result<void, string> {
+}): Promise<Result<void, string>> {
   const writesOwnRow = writtenIds.some((id) => id === BUMP_DRIVE_OWN_RECIPE_ID || id === BUMP_FIX_OWN_RECIPE_ID);
   if (ownRepository.kind !== "resolved" || !writesOwnRow) {
     return ok(undefined);
   }
-  const recorded = recordOwnRepository({ home, repository: ownRepository.repository });
+  const recorded = await recordOwnRepository({ home, ownRepositories, repository: ownRepository.repository });
   return recorded.isErr() ? err(recorded.error.message) : ok(undefined);
 }
 
+/**
+ * Which declared rows a write touches. PURE: a row absent from the store is created, a superseded one with exactly
+ * one file is rewritten, and a superseded one spread over several files is ambiguous and left for a person.
+ *
+ * @param live the declared rows no retirement covers
+ * @param store the definitions register as it reads now
+ * @returns the absent, cleanly superseded and ambiguous recipe ids
+ */
+function standingWriteIds({
+  live,
+  store,
+}: {
+  readonly live: readonly StandingRow[];
+  readonly store: RecipeDefinitionRoster;
+}): { readonly absentIds: string[]; readonly supersededIds: string[]; readonly ambiguousIds: string[] } {
+  const absent = absentStandingRows({
+    declared: live,
+    existing: store.definitions,
+    unreadable: store.rejected.map((rejection) => rejection.file.replace(/\.json$/u, "")),
+  });
+  const superseded = supersededStandingRows({
+    declared: live,
+    existing: store.definitions,
+    files: store.definitionFiles,
+  });
+  return {
+    absentIds: absent.map((row) => row.recipeId),
+    ambiguousIds: superseded.filter((row) => row.ambiguousFiles.length > 0).map((row) => row.recipeId),
+    supersededIds: superseded.filter((row) => row.ambiguousFiles.length === 0).map((row) => row.recipeId),
+  };
+}
+
 /** Compare the declared rows against the store, write what is missing, and report. */
-function writeDeclared({
+async function writeDeclared({
   declared,
   deps,
   options,
@@ -204,33 +229,26 @@ function writeDeclared({
   readonly options: RegisterStandingOptions;
   readonly ownRepository: OwnRepositoryDeclaration;
   readonly teamRepository: TeamRepositoryOutcome;
-}): number {
-  const paths = stateHomePaths({ home: options.home }).live.recipe;
+}): Promise<number> {
   // Asked AGAIN right before the write: the lock is a lease another writer may take over from a pass paused past
   // its staleness, and a retirement landing after that takeover is absent from the declaration read at the top.
-  const retirementsNow = readAutomationRetirements({ home: options.home });
+  const retirementsNow = await readAutomationRetirements({ home: options.home, retirements: deps.recipe.retirements });
   if (retirementsNow.isErr()) {
     deps.writeDiagnostic(`automation register-standing · ${retirementsNow.error.message} — nothing written`);
     return EXIT_ERROR;
   }
   const retiredNow = retiredRecipeIds({ retirements: retirementsNow.value.retirements });
   const live = declared.filter((row) => !retiredNow.has(row.definition.recipeId));
-  const store = loadRecipeDefinitions({ board: null, directory: paths.definitionsDir });
-  const absent = absentStandingRows({
-    declared: live,
-    existing: store.definitions,
-    unreadable: store.rejected.map((rejection) => rejection.file.replace(/\.json$/u, "")),
-  });
-  const superseded = supersededStandingRows({
-    declared: live,
-    existing: store.definitions,
-    files: store.definitionFiles,
-  });
-  const absentIds = absent.map((row) => row.recipeId);
-  const supersededIds = superseded.filter((row) => row.ambiguousFiles.length === 0).map((row) => row.recipeId);
+  const roster = await loadRecipeDefinitions({ board: null, definitions: deps.recipe.definitions, home: options.home });
+  if (roster.isErr()) {
+    deps.writeDiagnostic(`automation register-standing · ${roster.error.message} — nothing written`);
+    return EXIT_ERROR;
+  }
+  const { absentIds, ambiguousIds, supersededIds } = standingWriteIds({ live, store: roster.value });
   if (!options.dryRun) {
-    const recorded = recordOwnAddress({
+    const recorded = await recordOwnAddress({
       home: options.home,
+      ownRepositories: deps.recipe.ownRepositories,
       ownRepository,
       writtenIds: [...absentIds, ...supersededIds],
     });
@@ -239,24 +257,16 @@ function writeDeclared({
       return EXIT_ERROR;
     }
   }
-  const written = writeStandingRows({
+  const written = await writeStandingRows({
     absentIds,
-    ambiguousIds: superseded.filter((row) => row.ambiguousFiles.length > 0).map((row) => row.recipeId),
-    definitionsDir: paths.definitionsDir,
+    ambiguousIds,
+    definitions: deps.recipe.definitions,
     dryRun: options.dryRun,
+    home: options.home,
     rows: live,
     supersededIds,
   });
   return reportWritten({ deps, options, ownRepository, teamRepository, written });
-}
-
-/** The registry outcome as the one line a reader sees, or nothing when no registration was asked for. */
-function teamRepositoryLines({ outcome }: { readonly outcome: TeamRepositoryOutcome }): readonly string[] {
-  if (outcome.kind === "none-requested") {
-    return [];
-  }
-  const verb = outcome.kind.replace("-", " ");
-  return [`automation register-standing · ${verb} team repository ${outcome.repository}`];
 }
 
 /**
@@ -274,7 +284,7 @@ function reportWritten({
   options: RegisterStandingOptions;
   ownRepository: OwnRepositoryDeclaration;
   teamRepository: TeamRepositoryOutcome;
-  written: ReturnType<typeof writeStandingRows>;
+  written: Awaited<ReturnType<typeof writeStandingRows>>;
 }): number {
   if (written.isErr()) {
     recipeErrorLines({ error: written.error }).forEach((line) => {

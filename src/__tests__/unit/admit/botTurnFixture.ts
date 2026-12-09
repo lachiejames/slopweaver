@@ -1,15 +1,22 @@
 /**
- * A real temp home holding a dispatched, announced bot turn — the two files `admit/botTurnAsk.ts` reads, each
- * written through the same store function the live path calls (`answerFirstGate.test.ts` is the shape).
+ * A real temp home holding a dispatched, announced bot turn — the ask-ledger events, the dispatch record and the
+ * worker-session record `admit/botTurnAsk.ts` reads. Written two ways:
+ *
+ * - {@link dispatchAskInto} through the live path's own ports, into turn stores a unit test hands it
+ *   (`src/__tests__/turnStoresFake.ts`), the shape `answerFirstGate.test.ts` uses;
+ * - {@link dispatchAsk} as the RETIRED `live/slack/` files, for a subprocess test whose spawned hook imports them once
+ *   into the store it is pointed at.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
+import { unwrap } from "../../../lib/result.js";
+import { askLifecycleEventLine } from "../../../live/ask/lifecycle.js";
+import type { AppendableAskLifecycleEvent } from "../../../live/ask/lifecycleEvents.js";
 import type { FreshDispatchRecord } from "../../../live/turn/dispatch.js";
-import { writeDispatchRecord } from "../../../live/turn/dispatchStore.js";
-import { writeWorkerSession } from "../../../live/turn/workerSessionStore.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
+import type { WorkerSessionRecord } from "../../../live/turn/workerSessionStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 
 /** The owner's Slack user id in every fixture profile. */
@@ -83,8 +90,82 @@ const dispatchRecord = ({ messageTs }: { messageTs: string }): FreshDispatchReco
   threadTs: messageTs,
 });
 
+/** The captured and dispatched events, the dispatch record and the worker row of one fixture ask. */
+function fixtureAsk({
+  asker,
+  messageTs,
+  announcedAs,
+}: {
+  asker: string;
+  messageTs: string;
+  announcedAs: string | undefined;
+}): {
+  readonly ask: { readonly channel: string; readonly messageTs: string; readonly threadTs: string };
+  readonly events: readonly AppendableAskLifecycleEvent[];
+  readonly record: FreshDispatchRecord;
+  readonly worker: WorkerSessionRecord | undefined;
+} {
+  const ask = { channel: "C0SYNDEPLOYS01", messageTs, threadTs: messageTs };
+  const record = dispatchRecord({ messageTs });
+  const events: AppendableAskLifecycleEvent[] = [
+    { ...ask, kind: "captured", surface: "channel", tsIso: "2026-10-13T02:38:28.000Z", userId: asker },
+    {
+      ...ask,
+      decision: record.decision,
+      kind: "dispatched",
+      leaseExpiresAt: LEASE,
+      tier: "fresh-visible-session",
+      tsIso: "2026-10-13T02:39:36.000Z",
+    },
+  ];
+  const worker =
+    announcedAs === undefined
+      ? undefined
+      : {
+          cwd: "/tmp/checkout",
+          host: "claude-code" as const,
+          leaseExpiresAt: LEASE,
+          recordedAtIso: "2026-10-13T02:40:00.000Z",
+          sessionId: announcedAs,
+        };
+  return { ask, events, record, worker };
+}
+
 /**
- * Capture and dispatch one ask, and optionally announce its worker, exactly as the live path writes each.
+ * Capture and dispatch one ask, and optionally announce its worker, through the live path's own ports.
+ *
+ * @param stores the turn stores the test hands its subject
+ * @param home the fixture home
+ * @param asker the Slack user who tagged the bot
+ * @param messageTs the ask's own message ts, which keys it
+ * @param announcedAs the worker session `turn resume` recorded, or `undefined` for a worker that never ran it
+ */
+export async function dispatchAskInto({
+  stores,
+  home,
+  asker,
+  messageTs,
+  announcedAs,
+}: {
+  stores: TurnStores;
+  home: string;
+  asker: string;
+  messageTs: string;
+  announcedAs: string | undefined;
+}): Promise<void> {
+  const { ask, events, record, worker } = fixtureAsk({ announcedAs, asker, messageTs });
+  for (const event of events) {
+    unwrap(await stores.askLedgers.asks.append({ event, home }));
+  }
+  unwrap(await stores.turnRecords.dispatches.write({ home, record }));
+  if (worker !== undefined) {
+    unwrap(await stores.turnRecords.workerSessions.write({ home, identity: ask, record: worker }));
+  }
+}
+
+/**
+ * Capture and dispatch one ask, and optionally announce its worker, as the RETIRED `live/slack/` files — what a
+ * spawned hook pointed at a fresh store imports once.
  *
  * @param home the fixture home
  * @param asker the Slack user who tagged the bot
@@ -102,34 +183,14 @@ export function dispatchAsk({
   messageTs: string;
   announcedAs: string | undefined;
 }): void {
-  const ask = { channel: "C0SYNDEPLOYS01", messageTs, threadTs: messageTs };
-  const record = dispatchRecord({ messageTs });
-  appendAskLifecycleEvent({
-    event: { ...ask, kind: "captured", surface: "channel", tsIso: "2026-10-13T02:38:28.000Z", userId: asker },
-    home,
-  });
-  appendAskLifecycleEvent({
-    event: {
-      ...ask,
-      decision: record.decision,
-      kind: "dispatched",
-      leaseExpiresAt: LEASE,
-      tier: "fresh-visible-session",
-      tsIso: "2026-10-13T02:39:36.000Z",
-    },
-    home,
-  });
-  writeDispatchRecord({ home, record });
-  if (announcedAs === undefined) return;
-  writeWorkerSession({
-    askIdentity: ask,
-    home,
-    record: {
-      cwd: "/tmp/checkout",
-      host: "claude-code",
-      leaseExpiresAt: LEASE,
-      recordedAtIso: "2026-10-13T02:40:00.000Z",
-      sessionId: announcedAs,
-    },
-  });
+  const { events, record, worker } = fixtureAsk({ announcedAs, asker, messageTs });
+  const slack = stateHomePaths({ home }).live.slack;
+  const key = `C0SYNDEPLOYS01-${messageTs}`;
+  mkdirSync(slack.dispatches, { recursive: true });
+  appendFileSync(slack.asksJsonl, events.map((event) => `${askLifecycleEventLine({ event })}\n`).join(""));
+  writeFileSync(join(slack.dispatches, `${key}.json`), `${JSON.stringify(record, null, 2)}\n`);
+  if (worker !== undefined) {
+    mkdirSync(slack.workerSessions, { recursive: true });
+    writeFileSync(join(slack.workerSessions, `${key}.json`), `${JSON.stringify(worker, null, 2)}\n`);
+  }
 }

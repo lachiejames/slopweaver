@@ -10,11 +10,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { classifyWorkspace } from "../../../../../cli/commands/listen/scheduledClassify.js";
 import { finishSweep } from "../../../../../cli/commands/listen/scheduledFinish.js";
+import type { WorkspaceScan } from "../../../../../cli/commands/listen/scheduledScan.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import type { SlackApi } from "../../../../../corpus/slack/fetch.js";
 import { unwrap } from "../../../../../lib/result.js";
+import type { RecoveryReport } from "../../../../../live/listen/recover.js";
+import type { ClassificationContext } from "../../../../../live/listen/recoverForegroundMessages.js";
 import { recoveryWindow } from "../../../../../live/listen/recoverSchedule.js";
-import { readRecoverySweepState } from "../../../../../live/listen/recoverScheduleStore.js";
 import { BASE_OPTIONS, BOT, listOnlyC1, NOW_MS } from "./scheduledRecoverFakes.js";
 
 const WINDOW = unwrap(
@@ -51,14 +53,19 @@ describe("scheduled sweep stages", () => {
    * @param channels the channels the bot may answer in
    * @returns what `classifyWorkspace` produced
    */
-  function classify({
+  async function classify({
     api,
     channels,
   }: {
     api: Pick<SlackApi, "history" | "replies" | "listChannels">;
     channels: readonly string[];
-  }): ReturnType<typeof classifyWorkspace> {
-    return classifyWorkspace({
+  }): Promise<{
+    readonly classification: ClassificationContext;
+    readonly report: RecoveryReport;
+    readonly scan: WorkspaceScan;
+  }> {
+    const classified = await classifyWorkspace({
+      askLedgers: BASE_OPTIONS.ports.askLedgers,
       api,
       botUserId: BOT,
       channels,
@@ -69,6 +76,7 @@ describe("scheduled sweep stages", () => {
       threadCheckpoints: {},
       window: WINDOW,
     });
+    return unwrap(classified);
   }
 
   it("classifies a tag in an allowed channel as recoverable, on a complete scan", async () => {
@@ -88,7 +96,10 @@ describe("scheduled sweep stages", () => {
   it("persists the window's latest bound and reports an empty complete sweep as expected-empty", async () => {
     const { report, scan } = await classify({ api: EMPTY_API, channels: ["C1"] });
 
-    const code = finishSweep({
+    const code = await finishSweep({
+      events: BASE_OPTIONS.ports.events,
+      expectedRevision: undefined,
+      recoverySweep: BASE_OPTIONS.ports.recoverySweep,
       home,
       incidents: scan.incidents,
       migrating: true,
@@ -102,7 +113,7 @@ describe("scheduled sweep stages", () => {
     });
 
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
-    expect(unwrap(readRecoverySweepState({ home }))).toEqual({
+    expect(unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state).toEqual({
       completedThroughTs: "1786622400.000000",
       nextDueAtIso: "2026-08-13T12:05:00.000Z",
       threadCheckpoints: {},
@@ -113,7 +124,10 @@ describe("scheduled sweep stages", () => {
   it("reports work to do when only the stranded lane picked something up", async () => {
     const { report, scan } = await classify({ api: EMPTY_API, channels: ["C1"] });
 
-    const code = finishSweep({
+    const code = await finishSweep({
+      events: BASE_OPTIONS.ports.events,
+      expectedRevision: undefined,
+      recoverySweep: BASE_OPTIONS.ports.recoverySweep,
       home,
       incidents: scan.incidents,
       migrating: true,
@@ -132,7 +146,10 @@ describe("scheduled sweep stages", () => {
   it("reports a partial migrating sweep as an error and writes the missing state back as V1", async () => {
     const { report, scan } = await classify({ api: EMPTY_API, channels: ["C1"] });
 
-    const code = finishSweep({
+    const code = await finishSweep({
+      events: BASE_OPTIONS.ports.events,
+      expectedRevision: undefined,
+      recoverySweep: BASE_OPTIONS.ports.recoverySweep,
       home,
       incidents: scan.incidents,
       migrating: true,
@@ -146,6 +163,9 @@ describe("scheduled sweep stages", () => {
     });
 
     expect(code).toBe(EXIT_ERROR);
-    expect(unwrap(readRecoverySweepState({ home }))).toEqual({ nextDueAtIso: "2026-08-13T12:05:00.000Z", version: 1 });
+    expect(unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state).toEqual({
+      nextDueAtIso: "2026-08-13T12:05:00.000Z",
+      version: 1,
+    });
   });
 });

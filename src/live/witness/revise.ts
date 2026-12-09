@@ -92,8 +92,12 @@ export function planWitnessRevision({
 
 /** The seams {@link reviseWitness} runs over. */
 export interface WitnessReviseDeps {
-  readonly readJournal: () => Result<readonly WitnessJournalEvent[], WitnessJournalError>;
-  readonly append: (args: { event: WitnessJournalEvent }) => Result<void, WitnessJournalError>;
+  readonly readJournal: () =>
+    | Promise<Result<readonly WitnessJournalEvent[], WitnessJournalError>>
+    | Result<readonly WitnessJournalEvent[], WitnessJournalError>;
+  readonly append: (args: {
+    event: WitnessJournalEvent;
+  }) => Promise<Result<void, WitnessJournalError>> | Result<void, WitnessJournalError>;
   readonly nowIso: () => string;
   /** The home's one witness lock — the same one `witness dispatch`, `settle`, `help` and `stand-down` take. */
   readonly lock: () => Result<{ readonly release: () => void }, string>;
@@ -124,7 +128,7 @@ async function reviseHeld({
   deps: WitnessReviseDeps;
   request: WitnessReviseRequest;
 }): Promise<Result<WitnessRevised, WitnessReviseError>> {
-  const events = deps.readJournal();
+  const events = await deps.readJournal();
   if (events.isErr()) {
     return err(WitnessReviseErrors.journal({ cause: events.error }));
   }
@@ -150,7 +154,7 @@ async function reviseHeld({
   if (request.dryRun) {
     return ok({ dryRun: true, event });
   }
-  const appended = deps.append({ event });
+  const appended = await deps.append({ event });
   if (appended.isErr()) {
     return err(WitnessReviseErrors.recordFailed({ cause: appended.error }));
   }

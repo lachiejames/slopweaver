@@ -17,6 +17,7 @@ import {
   judgedEndingContradicted,
   parseTurnSettleReactionArgs,
   runTurnSettleReaction,
+  runTurnSettleReactionWith,
   SETTLE_REACTION_ENDINGS,
   terminalReactionFrom,
 } from "../../../../../cli/commands/turn/settleReaction.js";
@@ -34,6 +35,7 @@ import {
 } from "../../../../../live/turn/lifecycleReactions.js";
 import { settleLifecycleReaction } from "../../../../../live/turn/poster.js";
 import { workspaceShapeRefusals } from "../../../../slackWorkspaceShapeFake.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 /** The profile-less defaults every emoji resolver falls back to, so a temp home needs no `profile.json`. */
 const COMPLETION = "white_check_mark";
@@ -63,6 +65,27 @@ function tempHome(): string {
   const dir = mkdtempSync(join(tmpdir(), "slopweaver-settle-reaction-"));
   fixtureDirs.push(dir);
   return dir;
+}
+
+/** The clock the in-memory ask ledger stamps its lines with. */
+const NOW = (): Date => new Date("2026-10-13T06:05:00.000Z");
+
+/** The full argv of one settle-reaction run against `home`, settling {@link ASK} to `to`. */
+function settleArgv({ home, to }: { home: string; to: string }): readonly string[] {
+  return [
+    "node",
+    "cli",
+    "turn",
+    "settle-reaction",
+    "--channel",
+    ASK.channel,
+    "--message-ts",
+    ASK.messageTs,
+    "--to",
+    to,
+    "--home",
+    home,
+  ];
 }
 
 /**
@@ -319,22 +342,24 @@ describe("turn settle-reaction — the verb's own rails", () => {
   });
 
   it("refuses a message the listener never captured, rather than stamping a signal onto it", async () => {
-    const code = await runTurnSettleReaction([
-      "node",
-      "cli",
-      "turn",
-      "settle-reaction",
-      "--channel",
-      ASK.channel,
-      "--message-ts",
-      ASK.messageTs,
-      "--to",
-      "completion",
-      "--home",
-      tempHome(),
-    ]);
+    const code = await runTurnSettleReactionWith({
+      argv: settleArgv({ home: tempHome(), to: "completion" }),
+      asks: inMemoryTurnStores({ now: NOW }).stores.askLedgers.asks,
+    });
 
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
+  });
+
+  it("refuses, settling nothing, when the ask ledger's store cannot be reached", async () => {
+    const { stores, fakes } = inMemoryTurnStores({ now: NOW });
+    fakes.asks.failNext({ code: "storeUnavailable" });
+
+    const code = await runTurnSettleReactionWith({
+      argv: settleArgv({ home: tempHome(), to: "completion" }),
+      asks: stores.askLedgers.asks,
+    });
+
+    expect(code).toBe(EXIT_ERROR);
   });
 
   it("gets PAST the capture rail for an ask that was captured, and stops on the absent token", async () => {
@@ -347,25 +372,16 @@ describe("turn settle-reaction — the verb's own rails", () => {
     const exportedToken = process.env["SLACK_BOT_TOKEN"];
     delete process.env["SLACK_BOT_TOKEN"];
     const home = tempHome();
-    appendAskLifecycleEvent({
-      event: { ...ASK, kind: "captured", surface: "channel", tsIso: "2026-08-24T03:02:44.389Z", userId: "U_OWNER" },
-      home,
-    });
+    const asks = inMemoryTurnStores({ now: NOW }).stores.askLedgers.asks;
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: { ...ASK, kind: "captured", surface: "channel", tsIso: "2026-08-24T03:02:44.389Z", userId: "U_OWNER" },
+        home,
+      }),
+    );
 
-    const code = await runTurnSettleReaction([
-      "node",
-      "cli",
-      "turn",
-      "settle-reaction",
-      "--channel",
-      ASK.channel,
-      "--message-ts",
-      ASK.messageTs,
-      "--to",
-      "completion",
-      "--home",
-      home,
-    ]);
+    const code = await runTurnSettleReactionWith({ argv: settleArgv({ home, to: "completion" }), asks });
     if (exportedToken !== undefined) {
       process.env["SLACK_BOT_TOKEN"] = exportedToken;
     }
@@ -435,29 +451,23 @@ describe("turn settle-reaction — never swaps one judged ending for the other",
 
   it("refuses `--to acknowledged` on an ask left for a person before reaching Slack", async () => {
     const home = tempHome();
-    appendAskLifecycleEvent({
-      event: { ...ASK, kind: "captured", surface: "channel", tsIso: "2026-10-13T06:00:00.000Z", userId: "U_OWNER" },
-      home,
-    });
-    appendAskLifecycleEvent({
-      event: { ...ASK, kind: "left-for-a-human", reason: "judged", tsIso: "2026-10-13T06:01:00.000Z" },
-      home,
-    });
+    const asks = inMemoryTurnStores({ now: NOW }).stores.askLedgers.asks;
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: { ...ASK, kind: "captured", surface: "channel", tsIso: "2026-10-13T06:00:00.000Z", userId: "U_OWNER" },
+        home,
+      }),
+    );
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: { ...ASK, kind: "left-for-a-human", reason: "judged", tsIso: "2026-10-13T06:01:00.000Z" },
+        home,
+      }),
+    );
 
-    const code = await runTurnSettleReaction([
-      "node",
-      "cli",
-      "turn",
-      "settle-reaction",
-      "--channel",
-      ASK.channel,
-      "--message-ts",
-      ASK.messageTs,
-      "--to",
-      "acknowledged",
-      "--home",
-      home,
-    ]);
+    const code = await runTurnSettleReactionWith({ argv: settleArgv({ home, to: "acknowledged" }), asks });
 
     expect(code).toBe(EXIT_ERROR);
   });

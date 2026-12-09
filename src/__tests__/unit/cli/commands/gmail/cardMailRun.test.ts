@@ -82,7 +82,7 @@ function depsFor({
         : ok({ path: `${home}/live/gmail/card-mail/${pin.slug}.json`, store: STORE });
     },
     home: () => "/ambient-home",
-    readPin: ({ slug, home }) => {
+    readPin: async ({ slug, home }) => {
       recorded.homes.push(home);
       return pinned ? ok(PIN) : err(TriageCardErrors.notPinned({ slug }));
     },

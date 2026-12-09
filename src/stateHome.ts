@@ -11,7 +11,7 @@
  * fields' types beside the resolver that derives them, and nothing else in the tree. The entry declares
  * {@link StateHomePaths} as every area's fields plus the home's own markers and the atlas sub-tree, and
  * {@link stateHomePaths} spreads every area's resolver into one object. The areas are `corpus.ts` (the medallion
- * store), `live.ts` (provider-current reads and per-turn records), `workstreams.ts` (knowledge, readings, the
+ * store), `live.ts` (the retired `live/` files, each read once by its register's import), `workstreams.ts` (knowledge, readings, the
  * owner's workstreams and the console voice), `accounts.ts` (plans, quotas and model-account records), `sessions.ts` (the
  * supervisor's sessions, the board, grants, fleet, cmux and hand steps), `ledgers.ts` (`ledgers/`),
  * `identity.ts` (who the owner is, who may reach the bot, per-install lists, secrets), `evidence.ts` (proof, pages,
@@ -66,27 +66,16 @@
  *   ├── .git/hooks/pre-push      # the hook `memory gate --install` writes (this repo's own hooks, not ours)
  *   ├── sync-author-denylist.txt  # `<id>` or `<id> @ <channel>` no ingest or index admits (live reads never see it)
  *   ├── org-domains.txt           # the org's own email domains (optional; inferred from members when absent)
- *   ├── live/events/stream.jsonl # the SUPERVISOR STREAM — every surface's state changes, append-only
- *   ├── live/events/cursors/     # one <name>.json per named stream reader (a byte offset)
- *   ├── live/listener/           # the standing Slack listener's arm journal, connection count and captured queue
- *   ├── live/sync-runs/<source>/ # one <start>-<runId>.jsonl per refresh run: started, progress, per-container commits, finished
- *   ├── live/console-sync-failures.jsonl # one row per failed refresh the console started, read by the console-sync-failed monitor
- *   ├── console-sync-failure-append-failures.jsonl # a failed refresh whose row that ledger refused, and why — outside live/
- *   ├── live/github/merge-hold.json  # which PR owns the merge queue, per repository (see outbound/github/mergeHold.ts)
- *   ├── live/github/hold-ledger.jsonl # append-only held/released/stale rows — how long each hold actually stood
- *   ├── live/gmail/board-drafts/  # one <slug>.<digest>.json receipt per board mail drafted, and its .claim while one is made
- *   ├── live/gmail/triage-cards/  # one <card-slug>.json per triage card: the exact ids it showed the owner
- *   ├── live/slack/asks.jsonl     # append-only ask-lifecycle events, keyed by (channel, messageTs)
- *   ├── live/slack/supersessions.jsonl # every correction-turn delete of the answer it superseded
- *   ├── live/slack/ignored-asks.jsonl  # the permanent ignore registry, same key
- *   ├── live/slack/dispatches/    # one fresh-visible-session dispatch record per (channel, messageTs)
- *   ├── live/slack/turn-markers/  # durable TURN_READY/TURN_FAILED completion signal, same keying
- *   ├── live/slack/worker-sessions/ # the worker's own "which visible session am I", same keying
- *   ├── live/slack/reviews/       # one reviewer locator + code-built packet + verdict path per ask, same keying
- *   ├── live/slack/progress/     # one append-only progress log per ask — stages + every card write
- *   ├── live/slack/turn-journal/ # one append-only journal per ask — every edit to a reviewed answer, and why
- *   ├── live/slack/checkpoints/  # one dir per ask — every validated DRAFT, ordered by its own log.jsonl
- *   └── live/slack/detectives/   # one dir per ask — every detective wave `--ask` planned: briefs, reports, wave.json
+ *   ├── console-sync-failure-append-failures.jsonl # a failed refresh the `console-sync-failures` ledger refused, and why
+ *   └── live/                     # RETIRED: nothing writes here; each file is read once, by its register's import
+ *       ├── events/stream.jsonl  events/cursors/       # → ledger supervisor-events, keyed supervisor-event-cursors
+ *       ├── sync-runs/  console-sync-failures.jsonl    # → ledgers sync-runs, console-sync-failures
+ *       ├── machine/  github/  vuln/                    # → machine-dispatches, machine-disk-limits, github-merge-holds,
+ *       │                                              #   github-hold-ledger, vuln-reviewers, vuln-not-a-bump
+ *       ├── listener/  gmail/                          # → listener-arms, listener-connections, listener-captures,
+ *       │                                              #   gmail-board-draft-receipts, -claims, gmail-triage-cards
+ *       ├── slack/                                     # → the slack-* ledgers, keyed registers and singletons
+ *       └── recipe/                                    # → the recipe-* registers
  *
  * Not under the home: process-lifetime state (the poll gate, seat passes, plan usage readings, open browser
  * sessions, the spawn backoff, the listener's current arm) is in the home's runtime directory
@@ -146,9 +135,9 @@ export interface StateHomePaths
   /** `$home/.home-version.json` — the layout-version marker. */
   readonly homeVersion: string;
   /**
-   * `$home/console-sync-failure-append-failures.jsonl` — a failed console refresh whose row
-   * `live/console-sync-failures.jsonl` refused, with the error it refused with. At the home root, not under `live/`,
-   * so a `live/` the console cannot write to does not lose this row too. Read by the `console-sync-failed` monitor.
+   * `$home/console-sync-failure-append-failures.jsonl` — a failed console refresh whose row the store's
+   * `console-sync-failures` ledger refused, with the error it refused with. A file rather than a row, so a store the
+   * console cannot reach does not lose this row too. Read by the `console-sync-failed` monitor.
    */
   readonly consoleSyncFailureAppendFailuresJsonl: string;
   /**

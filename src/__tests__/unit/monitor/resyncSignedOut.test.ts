@@ -17,7 +17,6 @@ import { appendHandRow } from "../../../hand/store.js";
 import { err, ok, unwrap } from "../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../live/automation/definition.js";
 import type { ResyncAttempt, ResyncState } from "../../../live/resync/outcome.js";
-import { writeResyncState } from "../../../live/resync/outcomeStore.js";
 import { buildArrival } from "../../../monitor/card.js";
 import { runMonitorPass } from "../../../monitor/pass.js";
 import { monitorDefinition } from "../../../monitor/registry.js";
@@ -30,10 +29,12 @@ import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryFleetHealthShownPort, memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
+import { memoryMonitorStorePorts } from "../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
+import { memoryRecipeStorePorts } from "../../recipeStorePortsFake.js";
 
 import { openInRegister, rowsInRegister } from "./handRegisterRead.js";
 
@@ -368,10 +369,13 @@ describe("resync-signed-out through the pass", () => {
   let home = "";
   /** What the pass did on the owner's screen, in order: each page it opened and each note it raised. */
   let screen: string[] = [];
+  /** The recipe registers every pass of the current test reads, fresh for each test. */
+  let registers = memoryRecipeStorePorts();
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "signin-pass-"));
     screen = [];
+    registers = memoryRecipeStorePorts();
   });
 
   afterEach(() => {
@@ -379,16 +383,18 @@ describe("resync-signed-out through the pass", () => {
   });
 
   /**
-   * Store each state in the home with a definition for its row, and write the pin so the card carries its paste.
+   * Seed each state, with a definition for its row, as the retired `live/recipe/` files the pass's recipe registers
+   * import on their first read; and write the pin so the card carries its paste.
    *
    * @param states the rows' remembered states
-   * @param retired the rows whose definition the registrar has removed, so only their state file is left
+   * @param retired the rows whose definition the registrar has removed, so only their state record is left
    */
   function remember({ states, retired = [] }: { states: readonly ResyncState[]; retired?: readonly string[] }): void {
     const recipe = stateHomePaths({ home }).live.recipe;
     mkdirSync(recipe.definitionsDir, { recursive: true });
+    mkdirSync(recipe.resyncStateDir, { recursive: true });
     for (const state of states) {
-      unwrap(writeResyncState({ state, stateDir: recipe.resyncStateDir }));
+      writeFileSync(join(recipe.resyncStateDir, `${state.recipeId}.json`), JSON.stringify(state));
       if (!retired.includes(state.recipeId)) {
         writeFileSync(
           join(recipe.definitionsDir, `${state.recipeId}.json`),
@@ -425,6 +431,7 @@ describe("resync-signed-out through the pass", () => {
       consoleBase: "http://localhost:3000",
       fire: true,
       inputs: {
+        ...memoryMonitorStorePorts({ now: () => new Date(0) }),
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
@@ -439,6 +446,7 @@ describe("resync-signed-out through the pass", () => {
         nowIso,
         nowMs: Date.parse(nowIso),
         only: "resync-signed-out",
+        recipe: registers,
       },
       nowIso,
       openIds,

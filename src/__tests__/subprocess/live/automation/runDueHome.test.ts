@@ -10,6 +10,11 @@
  * The witness row runs `init run`, which scaffolds whichever home it resolves — `profile.json` is the file it
  * writes there and nowhere else. Each case asserts the positive half (the tick's home got it) beside the
  * negative one (the ambient home did not), so a tick that ran nothing cannot pass by writing nothing anywhere.
+ *
+ * The rows are recipe definitions, which are store rows: each case copies a migrated proof database and selects it for
+ * the tick's home (`../../../replayStore.ts`), and the row files written below are the retired files its first
+ * store operation imports. The ambient home is never selected, so a verb that resolved it would refuse rather than
+ * read some other store. REQUIRED in CI (the subprocess job names `STORE_PROOF_ADMIN_URL`).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -19,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../../accountHomeSandboxChild.js";
+import { replayStoreLane } from "../../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -118,13 +124,16 @@ function runDue({ ambient, recipeId = RECIPE_ID, tick }: { ambient: string; reci
 }
 
 describe("bin/slopweaver automation run-due --home — a verb-run row runs against the tick's home", () => {
+  const store = replayStoreLane({ prefix: "run_due_home_proof" });
+
   // ONE spawn proves both shapes, because each spawn of the binary costs ~15s and the subprocess lane is ratcheted
   // on wall time: the outer row starts a second run-due in its verb child, and that inner tick runs the
   // witness row in a child of its own — so the witness's line, `profile.json` in the tick and an empty ambient home
   // prove both the direct and the nested case.
-  it("scaffolds the --home it was given through a nested run-due, and writes nothing into the ambient home", () => {
+  it("scaffolds the --home it was given through a nested run-due, and writes nothing into the ambient home", async () => {
     const ambient = freshDir({ prefix: "run-due-ambient-" });
     const tick = tickHomeWithWitnessRow();
+    await store.select({ home: tick });
     writeVerbRunRow({
       argv: ["automation", "run-due", "--recipe", RECIPE_ID],
       home: tick,
@@ -141,8 +150,9 @@ describe("bin/slopweaver automation run-due --home — a verb-run row runs again
     expect(readdirSync(ambient)).toEqual([]);
   }, 120_000);
 
-  it("leaves the ambient variable naming the ambient home for a tick that names no --home", () => {
+  it("leaves the ambient variable naming the ambient home for a tick that names no --home", async () => {
     const ambient = tickHomeWithWitnessRow();
+    await store.select({ home: ambient });
     const result = spawnSync(BIN, ["automation", "run-due", "--recipe", RECIPE_ID], {
       encoding: "utf8",
       env: {

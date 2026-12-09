@@ -30,11 +30,10 @@ import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCo
 import { parseHandoverDoc } from "../../../../../../handover/doc.js";
 import { permanentRefusalOf } from "../../../../../../handover/permanentRefusal.js";
 import { err, ok, unwrap, unwrapErr } from "../../../../../../lib/result.js";
-import { readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { gitInTemp } from "../../../../../tempGitRepo.js";
 import { resyncRow } from "./fixtures.js";
-import { homeWith, removeHomes, seatDeps } from "./harness.js";
+import { homeWith, removeHomes, seatDeps, slotRow } from "./harness.js";
 
 const SLUG = "automations-seat-token-00";
 const TOKEN = "token-0002-aaaa-bbbb-cccc-dddddddddddd";
@@ -100,7 +99,7 @@ describe("automation seat retires the row its refused spawn would have run", () 
     const row = rowOnDisk({ home });
     expect(row.text).toContain(`--claim-id ${TOKEN}`);
     expect([row.status, row.refusal]).toEqual(["cancelled", "terminal-status"]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
     expect(deps.out).toContain(`automation seat · ${SLUG} cancelled — no session opened on it, so it is not seatable`);
   });
 
@@ -110,7 +109,7 @@ describe("automation seat retires the row its refused spawn would have run", () 
     const code = await runRecipeSeat({ argv: argvFor({ home }), deps });
     expect(code).toBe(EXIT_ERROR);
     expect(rowOnDisk({ home }).status).toBe("cancelled");
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
   });
 
   it("leaves an opened seat's row ready and its claim held", async () => {
@@ -119,7 +118,7 @@ describe("automation seat retires the row its refused spawn would have run", () 
     const code = await runRecipeSeat({ argv: argvFor({ home }), deps });
     expect(code).toBe(EXIT_OK);
     expect([rowOnDisk({ home }).status, rowOnDisk({ home }).refusal]).toEqual(["ready", undefined]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.holderToken).toBe(TOKEN);
+    expect(unwrap(await slotRow({ home, recipeId: RECIPE, slotIso: SLOT }))!.holderToken).toBe(TOKEN);
   });
 
   it("retires the row BEFORE it releases the claim, so a failed retirement never leaves a dead token", async () => {
@@ -128,14 +127,14 @@ describe("automation seat retires the row its refused spawn would have run", () 
     const heldAtRetirement: string[] = [];
     const deps: typeof base = {
       ...base,
-      retireRow: (args) => {
-        heldAtRetirement.push(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.holderToken);
+      retireRow: async (args) => {
+        heldAtRetirement.push(unwrap(await slotRow({ home, recipeId: RECIPE, slotIso: SLOT }))!.holderToken);
         return retireSeatRow(args);
       },
     };
     await runRecipeSeat({ argv: argvFor({ home }), deps });
     expect(heldAtRetirement).toEqual([TOKEN]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
   });
 
   it("keeps the claim live and exits 1, not 4, when the row cannot be retired", async () => {
@@ -148,7 +147,7 @@ describe("automation seat retires the row its refused spawn would have run", () 
     const code = await runRecipeSeat({ argv: argvFor({ home }), deps });
     expect(code).toBe(EXIT_ERROR);
     expect(rowOnDisk({ home }).status).toBe("ready");
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.holderToken).toBe(TOKEN);
+    expect(unwrap(await slotRow({ home, recipeId: RECIPE, slotIso: SLOT }))!.holderToken).toBe(TOKEN);
     expect(deps.out.filter((line) => line.includes("claim released"))).toEqual([]);
     expect(deps.diag).toContain(`automation seat · could not retire ${SLUG}: disk full`);
   });
@@ -159,7 +158,7 @@ describe("automation seat retires the row its refused spawn would have run", () 
     const code = await runRecipeSeat({ argv: argvFor({ home }), deps });
     expect(code).toBe(EXIT_ERROR);
     expect(deps.opened).toEqual([]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: RECIPE, slotIso: SLOT }))).toBe(null);
   });
 });
 

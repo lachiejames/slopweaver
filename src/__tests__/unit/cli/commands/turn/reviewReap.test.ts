@@ -1,5 +1,5 @@
 /**
- * Releasing a reviewer, over a temp home's real review record and session ledger with a recording closer and
+ * Releasing a reviewer, over a review record in the in-memory store and a temp home's session ledger, with a recording closer and
  * clock in place of the harness and the wall clock: the closer is handed exactly the reviewer's recorded session
  * BEFORE the clock is read; a close the harness refused is returned unchanged while the record is still stamped
  * and the ledger row still retired; with nothing to close the closer is never called and both writes still
@@ -14,10 +14,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type ReviewerReleaseNow, releaseReviewerWorkspace } from "../../../../../cli/commands/turn/reviewReap.js";
 import type { RecordedSessionCloser } from "../../../../../cli/commands/turn/sessionClose.js";
+import { unwrap } from "../../../../../lib/result.js";
+import type { TurnRecordPorts } from "../../../../../live/turn/ports.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
 import { readReviewRecord, writeReview } from "../../../../../live/turn/reviewStore.js";
 import { foldSessions, parseSessionLog, type SessionEvent } from "../../../../../sessions/session.js";
 import { appendSessionEvent, readSessionLogText } from "../../../../../sessions/sessionStore.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const RELEASED_AT = "2026-10-01T12:00:00.000Z";
 const SESSION_KEY = "review-C0SYNREVIEW1-1789000000.000100";
@@ -47,9 +50,11 @@ const RECORD: ReviewRecord = {
 };
 
 let home: string;
+let turnRecords: TurnRecordPorts;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "review-reap-"));
+  turnRecords = inMemoryTurnStores({ now: () => new Date(RELEASED_AT) }).stores.turnRecords;
 });
 
 afterEach(() => {
@@ -100,12 +105,13 @@ describe("releaseReviewerWorkspace", () => {
         sessionId: "abc-1",
       },
     };
-    writeReview({ home, packet: "the packet", record: appRecord });
+    unwrap(await writeReview({ home, packet: "the packet", record: appRecord, turnRecords }));
 
     const failure = await releaseReviewerWorkspace({
       closeReviewer: tracingCloser({ answer: undefined, trace }),
       closeWorkspace: true,
       home,
+      turnRecords,
       nowIso: tracingClock({ trace }),
       record: appRecord,
     });
@@ -119,55 +125,67 @@ describe("releaseReviewerWorkspace", () => {
 
   it("closes exactly the reviewer's workspace, then reads the clock, then stamps the record and retires the row", async () => {
     const trace: string[] = [];
-    writeReview({ home, packet: "the packet", record: RECORD });
+    unwrap(await writeReview({ home, packet: "the packet", record: RECORD, turnRecords }));
 
     const failure = await releaseReviewerWorkspace({
       closeReviewer: tracingCloser({ answer: undefined, trace }),
       closeWorkspace: true,
       home,
+      turnRecords,
       nowIso: tracingClock({ trace }),
       record: RECORD,
     });
 
     expect(failure).toBeUndefined();
     expect(trace).toEqual(["close cmux workspace-id-2", "clock"]);
-    expect(readReviewRecord({ askIdentity: RECORD, home })).toEqual({ ...RECORD, releasedAt: RELEASED_AT });
+    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toEqual({
+      ...RECORD,
+      releasedAt: RELEASED_AT,
+    });
     expect(ledgerEvents()).toEqual([CLOSED_ROW]);
   });
 
   it("returns a close cmux refused unchanged, and still stamps the record and retires the row", async () => {
     const trace: string[] = [];
-    writeReview({ home, packet: "the packet", record: RECORD });
+    unwrap(await writeReview({ home, packet: "the packet", record: RECORD, turnRecords }));
 
     const failure = await releaseReviewerWorkspace({
       closeReviewer: tracingCloser({ answer: "workspace not found", trace }),
       closeWorkspace: true,
       home,
+      turnRecords,
       nowIso: tracingClock({ trace }),
       record: RECORD,
     });
 
     expect(failure).toBe("workspace not found");
     expect(trace).toEqual(["close cmux workspace-id-2", "clock"]);
-    expect(readReviewRecord({ askIdentity: RECORD, home })).toEqual({ ...RECORD, releasedAt: RELEASED_AT });
+    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toEqual({
+      ...RECORD,
+      releasedAt: RELEASED_AT,
+    });
     expect(ledgerEvents()).toEqual([CLOSED_ROW]);
   });
 
   it("never calls the closer when there is no workspace to close, and still stamps and retires", async () => {
     const trace: string[] = [];
-    writeReview({ home, packet: "the packet", record: RECORD });
+    unwrap(await writeReview({ home, packet: "the packet", record: RECORD, turnRecords }));
 
     const failure = await releaseReviewerWorkspace({
       closeReviewer: tracingCloser({ answer: "must not be reached", trace }),
       closeWorkspace: false,
       home,
+      turnRecords,
       nowIso: tracingClock({ trace }),
       record: RECORD,
     });
 
     expect(failure).toBeUndefined();
     expect(trace).toEqual(["clock"]);
-    expect(readReviewRecord({ askIdentity: RECORD, home })).toEqual({ ...RECORD, releasedAt: RELEASED_AT });
+    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toEqual({
+      ...RECORD,
+      releasedAt: RELEASED_AT,
+    });
     expect(ledgerEvents()).toEqual([CLOSED_ROW]);
   });
 
@@ -183,12 +201,13 @@ describe("releaseReviewerWorkspace", () => {
     });
     appendSessionEvent({ event: spawned({ tsIso: "2026-10-01T10:00:00.000Z", workspaceRef: "workspace:1" }), home });
     appendSessionEvent({ event: spawned({ tsIso: "2026-10-01T11:00:00.000Z", workspaceRef: "workspace:2" }), home });
-    writeReview({ home, packet: "the packet", record: RECORD });
+    unwrap(await writeReview({ home, packet: "the packet", record: RECORD, turnRecords }));
 
     await releaseReviewerWorkspace({
       closeReviewer: tracingCloser({ answer: undefined, trace: [] }),
       closeWorkspace: true,
       home,
+      turnRecords,
       nowIso: tracingClock({ trace: [] }),
       record: RECORD,
     });
@@ -204,12 +223,13 @@ describe("releaseReviewerWorkspace", () => {
       closeReviewer: tracingCloser({ answer: undefined, trace: [] }),
       closeWorkspace: false,
       home,
+      turnRecords,
       nowIso: tracingClock({ trace: [] }),
       record: RECORD,
     });
 
     expect(failure).toBeUndefined();
-    expect(readReviewRecord({ askIdentity: RECORD, home })).toBeUndefined();
+    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toBeUndefined();
     expect(ledgerEvents()).toEqual([CLOSED_ROW]);
   });
 });

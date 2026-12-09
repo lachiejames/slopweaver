@@ -1,17 +1,19 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+/**
+ * The supervisor stream in the store (`src/events/store.ts`), over the in-memory ledger and cursor register running
+ * the REAL orchestration and the REAL retired-file import (`src/__tests__/supervisorEventFake.ts`).
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { ListenerStreamEvent, RecipeStreamEvent } from "../../../events/event.js";
-import {
-  appendSupervisorEvent,
-  publishSupervisorEvent,
-  readSupervisorEventsFrom,
-  readSupervisorEventsTail,
-  supervisorStreamPath,
-} from "../../../events/store.js";
-import { unwrap } from "../../../lib/result.js";
+import { SupervisorEventStoreErrors } from "../../../events/errors.js";
+import { type ListenerStreamEvent, type RecipeStreamEvent, supervisorEventLine } from "../../../events/event.js";
+import { publishSupervisorEvent, readSupervisorEventsTail } from "../../../events/store.js";
+import { unwrap, unwrapErr } from "../../../lib/result.js";
+import { stateHomePaths } from "../../../stateHome.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../ledgerFake.js";
+import { inMemorySupervisorEvents } from "../../supervisorEventFake.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -48,144 +50,227 @@ const recipe = (over: Partial<RecipeStreamEvent> = {}): RecipeStreamEvent => ({
   ...over,
 });
 
+/** Write the retired stream file, and any retired cursors, under a home. */
+const retired = ({
+  dir,
+  stream,
+  cursors = {},
+}: {
+  dir: string;
+  stream: string;
+  cursors?: Readonly<Record<string, string>>;
+}): void => {
+  const paths = stateHomePaths({ home: dir }).live.events;
+  mkdirSync(paths.cursorsDir, { recursive: true });
+  writeFileSync(paths.streamJsonl, stream);
+  for (const [name, body] of Object.entries(cursors)) {
+    writeFileSync(join(paths.cursorsDir, `${name}.json`), body);
+  }
+};
+
 describe("reading a home that has never published", () => {
-  it("is an empty read at offset zero, not a fault", () => {
-    const read = unwrap(readSupervisorEventsFrom({ home: home() }));
-    expect(read.entries).toStrictEqual([]);
-    expect(read.offset).toBe(0);
-    expect(read.gap).toBe(false);
+  it("is an empty read at seq zero, not a fault", async () => {
+    const { port } = inMemorySupervisorEvents();
+    expect(unwrap(await port.readAfter({ afterSeq: 0, home: home(), limit: 10 }))).toStrictEqual({
+      entries: [],
+      gap: false,
+      lastSeq: 0,
+      unreadable: 0,
+    });
   });
 });
 
 describe("append then read", () => {
-  it("reads back both events in file order", () => {
+  it("reads every event back in seq order", async () => {
+    const { port } = inMemorySupervisorEvents();
     const dir = home();
-    expect(unwrap(appendSupervisorEvent({ event: listener(), home: dir }))).toBe(undefined);
-    unwrap(appendSupervisorEvent({ event: recipe(), home: dir }));
-    const read = unwrap(readSupervisorEventsFrom({ home: dir }));
-    expect(read.entries.map((entry) => entry.event)).toStrictEqual([listener(), recipe()]);
+    expect(unwrap(await port.append({ event: listener(), home: dir }))).toStrictEqual({ seq: 1 });
+    expect(unwrap(await port.append({ event: recipe(), home: dir }))).toStrictEqual({ seq: 2 });
+    expect(unwrap(await port.readAfter({ afterSeq: 0, home: dir, limit: 10 }))).toStrictEqual({
+      entries: [
+        { event: listener(), seq: 1 },
+        { event: recipe(), seq: 2 },
+      ],
+      gap: false,
+      lastSeq: 2,
+      unreadable: 0,
+    });
   });
 
-  it("reports the offset just past the last complete line", () => {
+  it("resumes after the seq it was handed, and a read at the end is empty there", async () => {
+    const { port } = inMemorySupervisorEvents();
     const dir = home();
-    unwrap(appendSupervisorEvent({ event: listener(), home: dir }));
-    const read = unwrap(readSupervisorEventsFrom({ home: dir }));
-    expect(read.offset).toBe(Buffer.byteLength(`${JSON.stringify(listener())}\n`, "utf8"));
+    unwrap(await port.append({ event: listener(), home: dir }));
+    unwrap(await port.append({ event: recipe(), home: dir }));
+    const after = unwrap(await port.readAfter({ afterSeq: 1, home: dir, limit: 10 }));
+    expect(after.entries).toStrictEqual([{ event: recipe(), seq: 2 }]);
+    expect(unwrap(await port.readAfter({ afterSeq: 2, home: dir, limit: 10 }))).toStrictEqual({
+      entries: [],
+      gap: false,
+      lastSeq: 2,
+      unreadable: 0,
+    });
   });
 
-  it("gives each entry the offset a reader that consumed it resumes at", () => {
+  it("reports a GAP and restarts from the beginning when the position is past the end", async () => {
+    const { port } = inMemorySupervisorEvents();
     const dir = home();
-    unwrap(appendSupervisorEvent({ event: listener(), home: dir }));
-    unwrap(appendSupervisorEvent({ event: recipe(), home: dir }));
-    const read = unwrap(readSupervisorEventsFrom({ home: dir }));
-    expect(read.entries[0]!.endOffset).toBe(Buffer.byteLength(`${JSON.stringify(listener())}\n`, "utf8"));
-    expect(read.entries[1]!.endOffset).toBe(read.offset);
+    unwrap(await port.append({ event: listener(), home: dir }));
+    expect(unwrap(await port.readAfter({ afterSeq: 9, home: dir, limit: 10 }))).toStrictEqual({
+      entries: [{ event: listener(), seq: 1 }],
+      gap: true,
+      lastSeq: 1,
+      unreadable: 0,
+    });
   });
 
-  it("reads nothing new from the offset the previous read stopped at", () => {
+  it("the tail is the newest lines, oldest first", async () => {
+    const { port } = inMemorySupervisorEvents();
     const dir = home();
-    unwrap(appendSupervisorEvent({ event: listener(), home: dir }));
-    const first = unwrap(readSupervisorEventsFrom({ home: dir }));
-    const second = unwrap(readSupervisorEventsFrom({ fromOffset: first.offset, home: dir }));
-    expect(second.entries).toStrictEqual([]);
-    expect(second.offset).toBe(first.offset);
-  });
-
-  it("reads only what arrived after the recorded offset", () => {
-    const dir = home();
-    unwrap(appendSupervisorEvent({ event: listener(), home: dir }));
-    const first = unwrap(readSupervisorEventsFrom({ home: dir }));
-    unwrap(appendSupervisorEvent({ event: recipe(), home: dir }));
-    const second = unwrap(readSupervisorEventsFrom({ fromOffset: first.offset, home: dir }));
-    expect(second.entries.map((entry) => entry.event)).toStrictEqual([recipe()]);
-  });
-});
-
-describe("a record still being written", () => {
-  it("leaves a trailing partial line unconsumed rather than parsing half of it", () => {
-    const dir = home();
-    unwrap(appendSupervisorEvent({ event: listener(), home: dir }));
-    const complete = unwrap(readSupervisorEventsFrom({ home: dir })).offset;
-    appendFileSync(supervisorStreamPath({ home: dir }), '{"source":"listener","kind":"di');
-    const read = unwrap(readSupervisorEventsFrom({ home: dir }));
-    expect(read.entries.map((entry) => entry.event)).toStrictEqual([listener()]);
-    expect(read.offset).toBe(complete);
-  });
-
-  it("consumes that same record once its line is finished", () => {
-    const dir = home();
-    const path = supervisorStreamPath({ home: dir });
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(listener())}\n`);
-    const first = unwrap(readSupervisorEventsFrom({ home: dir }));
-    appendFileSync(path, JSON.stringify(recipe()));
-    expect(unwrap(readSupervisorEventsFrom({ fromOffset: first.offset, home: dir })).entries).toStrictEqual([]);
-    appendFileSync(path, "\n");
-    const third = unwrap(readSupervisorEventsFrom({ fromOffset: first.offset, home: dir }));
-    expect(third.entries.map((entry) => entry.event)).toStrictEqual([recipe()]);
-  });
-});
-
-describe("a stream that shrank under its reader", () => {
-  it("reports a gap and restarts from the beginning of the file", () => {
-    const dir = home();
-    const path = supervisorStreamPath({ home: dir });
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(listener())}\n${JSON.stringify(recipe())}\n`);
-    const stale = unwrap(readSupervisorEventsFrom({ home: dir })).offset;
-    writeFileSync(path, `${JSON.stringify(listener({ kind: "died", why: "the listener DIED" }))}\n`);
-    const read = unwrap(readSupervisorEventsFrom({ fromOffset: stale, home: dir }));
-    expect(read.gap).toBe(true);
-    expect(read.entries.map((entry) => entry.event.kind)).toStrictEqual(["died"]);
-  });
-
-  it("reports no gap when the offset is exactly the end of the file", () => {
-    const dir = home();
-    unwrap(appendSupervisorEvent({ event: listener(), home: dir }));
-    const read = unwrap(readSupervisorEventsFrom({ home: dir }));
-    expect(unwrap(readSupervisorEventsFrom({ fromOffset: read.offset, home: dir })).gap).toBe(false);
-  });
-});
-
-describe("a line that will not decode", () => {
-  it("is counted and dropped, and never blinds the reader to the rest", () => {
-    const dir = home();
-    const path = supervisorStreamPath({ home: dir });
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `{"torn":true}\n${JSON.stringify(recipe())}\n`);
-    const read = unwrap(readSupervisorEventsFrom({ home: dir }));
-    expect(read.unreadable).toBe(1);
-    expect(read.entries.map((entry) => entry.event)).toStrictEqual([recipe()]);
-  });
-});
-
-describe("the bounded tail", () => {
-  it("is empty for a home that has never published", () => {
-    expect(unwrap(readSupervisorEventsTail({ home: home() }))).toStrictEqual([]);
-  });
-
-  it("returns the newest events without reading the whole file", () => {
-    const dir = home();
-    for (let index = 0; index < 40; index += 1) {
-      unwrap(appendSupervisorEvent({ event: listener({ why: `beat ${String(index)}` }), home: dir }));
+    for (const why of ["one", "two", "three"]) {
+      unwrap(await port.append({ event: listener({ why }), home: dir }));
     }
-    const tail = unwrap(readSupervisorEventsTail({ home: dir, maxBytes: 400 }));
-    expect(tail.length).toBeGreaterThan(0);
-    expect(tail.at(-1)!.why).toBe("beat 39");
-    expect(tail.length < 40).toBe(true);
+    expect(unwrap(await readSupervisorEventsTail({ events: port, home: dir }))).toStrictEqual([
+      listener({ why: "one" }),
+      listener({ why: "two" }),
+      listener({ why: "three" }),
+    ]);
+    expect(unwrap(await port.readTail({ home: dir, limit: 2 })).entries.map((entry) => entry.seq)).toStrictEqual([
+      2, 3,
+    ]);
   });
 });
 
-describe("publishing without sinking the caller", () => {
-  it("returns undefined when the append succeeded", () => {
-    expect(publishSupervisorEvent({ event: listener(), home: home() })).toBe(undefined);
+describe("the one-time import of the retired files", () => {
+  it("imports every line verbatim, counts the ones that will not decode, and never reads the file again", async () => {
+    const { port } = inMemorySupervisorEvents();
+    const dir = home();
+    retired({ dir, stream: `${supervisorEventLine({ event: listener() })}\nnot an event\n` });
+    const first = unwrap(await port.readAfter({ afterSeq: 0, home: dir, limit: 10 }));
+    expect(first).toStrictEqual({ entries: [{ event: listener(), seq: 1 }], gap: false, lastSeq: 2, unreadable: 1 });
+    retired({ dir, stream: `${supervisorEventLine({ event: recipe() })}\n` });
+    expect(unwrap(await port.readAfter({ afterSeq: 0, home: dir, limit: 10 }))).toStrictEqual(first);
   });
 
-  it("returns the reason as a sentence when the stream path cannot be written", () => {
+  it("turns a retired byte-offset cursor into the seq of the last line it had read", async () => {
+    const { port } = inMemorySupervisorEvents();
     const dir = home();
-    // A FILE where the stream's directory must be: `mkdirSync` fails, so the append cannot happen.
-    writeFileSync(join(dir, "live"), "not a directory");
-    const failure = publishSupervisorEvent({ event: listener(), home: dir });
-    expect(failure?.includes("could not append to the supervisor stream")).toBe(true);
+    const one = `${supervisorEventLine({ event: listener() })}\n`;
+    retired({
+      cursors: {
+        supervisor: JSON.stringify({ offset: Buffer.byteLength(one), recordedAtIso: "2026-08-23T03:05:00Z" }),
+      },
+      dir,
+      stream: `${one}${supervisorEventLine({ event: recipe() })}\n`,
+    });
+    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({
+      afterSeq: 1,
+      revision: 1,
+    });
+    expect(unwrap(await port.readAfter({ afterSeq: 1, home: dir, limit: 10 })).entries).toStrictEqual([
+      { event: recipe(), seq: 2 },
+    ]);
+  });
+
+  it("refuses the whole import, naming the file, when a retired cursor will not decode", async () => {
+    const { port, ledger } = inMemorySupervisorEvents();
+    const dir = home();
+    retired({ cursors: { supervisor: "{not json" }, dir, stream: `${supervisorEventLine({ event: listener() })}\n` });
+    expect(unwrapErr(await port.readAfter({ afterSeq: 0, home: dir, limit: 10 }))).toStrictEqual(
+      SupervisorEventStoreErrors.importUnreadable({
+        detail: "it is not JSON",
+        source: join("live", "events", "cursors", "supervisor.json"),
+      }),
+    );
+    expect(ledger.store.marker).toBe(undefined);
+  });
+
+  it("the cursor register opened before the stream refuses rather than claiming its marker over nothing", async () => {
+    const { cursors } = inMemorySupervisorEvents();
+    const dir = home();
+    expect(unwrapErr(await cursors.get({ home: dir, key: "supervisor" })).code).toBe(
+      "SUPERVISOR_EVENTS_IMPORT_UNREADABLE",
+    );
+    expect(cursors.store.marker).toBe(undefined);
+  });
+});
+
+describe("a store outage", () => {
+  it("is the typed refusal and never reads the retired file", async () => {
+    const { port, ledger } = inMemorySupervisorEvents();
+    const dir = home();
+    retired({ dir, stream: `${supervisorEventLine({ event: listener() })}\n` });
+    unwrap(await port.readTail({ home: dir, limit: 10 }));
+    retired({ dir, stream: `${supervisorEventLine({ event: recipe() })}\n` });
+    ledger.failNext({ code: "storeUnavailable" });
+    expect(unwrapErr(await port.readAfter({ afterSeq: 0, home: dir, limit: 10 }))).toStrictEqual(
+      SupervisorEventStoreErrors.storeUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON }),
+    );
+    expect(unwrap(await port.readAfter({ afterSeq: 0, home: dir, limit: 10 })).entries).toStrictEqual([
+      { event: listener(), seq: 1 },
+    ]);
+  });
+
+  it("is narrated by a publish, never thrown", async () => {
+    const { port, ledger } = inMemorySupervisorEvents();
+    ledger.failNext({ code: "storeUnavailable" });
+    expect(await publishSupervisorEvent({ event: listener(), events: port, home: home() })).toBe(
+      `the supervisor stream's store could not be opened: ${LEDGER_FAKE_OUTAGE_REASON}`,
+    );
+  });
+
+  it("a publish that lands answers undefined", async () => {
+    const { port } = inMemorySupervisorEvents();
+    expect(await publishSupervisorEvent({ event: listener(), events: port, home: home() })).toBe(undefined);
+  });
+});
+
+describe("named cursors", () => {
+  it("records a position, then moves it by compare-and-set", async () => {
+    const { port } = inMemorySupervisorEvents();
+    const dir = home();
+    expect(
+      unwrap(await port.advanceCursor({ afterSeq: 3, expectedRevision: undefined, home: dir, name: "supervisor" })),
+    ).toStrictEqual({ revision: 1 });
+    expect(
+      unwrap(await port.advanceCursor({ afterSeq: 5, expectedRevision: 1, home: dir, name: "supervisor" })),
+    ).toStrictEqual({ revision: 2 });
+    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({
+      afterSeq: 5,
+      revision: 2,
+    });
+  });
+
+  it("a conflict is returned once and never retried", async () => {
+    const { port, cursors } = inMemorySupervisorEvents();
+    const dir = home();
+    unwrap(await port.advanceCursor({ afterSeq: 3, expectedRevision: undefined, home: dir, name: "supervisor" }));
+    const writesBefore = cursors.store.writes;
+    cursors.failNext({ code: "revisionConflict" });
+    expect(
+      unwrapErr(await port.advanceCursor({ afterSeq: 4, expectedRevision: 1, home: dir, name: "supervisor" })),
+    ).toStrictEqual(SupervisorEventStoreErrors.cursorRevisionConflict({ name: "supervisor" }));
+    expect(cursors.store.writes).toBe(writesBefore + 1);
+    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({
+      afterSeq: 3,
+      revision: 1,
+    });
+  });
+
+  it("a first write that finds the name already recorded is a conflict, not an overwrite", async () => {
+    const { port } = inMemorySupervisorEvents();
+    const dir = home();
+    unwrap(await port.advanceCursor({ afterSeq: 3, expectedRevision: undefined, home: dir, name: "supervisor" }));
+    expect(
+      unwrapErr(await port.advanceCursor({ afterSeq: 9, expectedRevision: undefined, home: dir, name: "supervisor" })),
+    ).toStrictEqual(SupervisorEventStoreErrors.cursorRevisionConflict({ name: "supervisor" }));
+  });
+
+  it("refuses an unusable name before opening the store", async () => {
+    const { port, ledger } = inMemorySupervisorEvents();
+    expect(unwrapErr(await port.readCursor({ home: home(), name: "../etc/thing" }))).toStrictEqual(
+      SupervisorEventStoreErrors.nameUnusable({ name: "../etc/thing" }),
+    );
+    expect(ledger.store.opened).toBe(0);
   });
 });

@@ -48,14 +48,17 @@ import { type Logger, logger } from "../../../lib/logger.js";
 import { machineAnomaly } from "../../../live/machine/anomaly.js";
 import { DEFAULT_TOP_N } from "../../../live/machine/capacity.js";
 import { readMachineCapacity } from "../../../live/machine/capacityWait.js";
+import { type DiskLimitPort, diskLimitPort, diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
+import type { MachineDispatchStoreError } from "../../../live/machine/dispatchErrors.js";
 import { type DispatchRow, type DispatchSeat, dispatchLine } from "../../../live/machine/dispatchRow.js";
 import {
-  appendDispatchRow,
-  dispatchRegisterPath,
+  DISPATCH_REGISTER_ADDRESS,
   liveDispatchSignatures,
+  type MachineDispatchPort,
+  machineDispatchPort,
   readDispatchRows,
 } from "../../../live/machine/dispatchStore.js";
-import { type MachineCapacityDeps, productionMachineCapacityDeps } from "../../../live/machine/read.js";
+import { type MachineCapacityDepsFor, productionMachineCapacityDeps } from "../../../live/machine/read.js";
 import { watchDecision } from "../../../live/machine/watchDecision.js";
 import { realWaitClock, type WaitClock } from "../../../wait/loop.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -108,19 +111,23 @@ export function parseMachineWatchArgs({ rest }: { rest: readonly string[] }): Re
 
 /** Everything this verb touches outside itself, injected so a test drives it without a machine or a seat. */
 export interface MachineWatchDeps {
-  /** Builds the capacity read seams for a resolved `topN` and state home. */
-  readonly depsFor: (args: { topN: number; home: string }) => MachineCapacityDeps;
+  /** Builds the capacity read seams for a resolved `topN`, state home and the owner's disk limits setting. */
+  readonly depsFor: MachineCapacityDepsFor;
+  /** The dispatch register every sample reads and appends to. */
+  readonly dispatches: MachineDispatchPort;
+  /** The owner's disk limits setting, read before each synchronous sample. */
+  readonly limits: DiskLimitPort;
   /**
    * Opens a VISIBLE investigation and reports what it opened, or why it could not — `./watchSeat.ts`. It MUST
-   * call `recordRegistered` once the board row exists and before the spawn: that is what leaves the dispatch
+   * AWAIT `recordRegistered` once the board row exists and before the spawn: that is what leaves the dispatch
    * id the board row cites in the register when a caller's timeout kills this process mid-spawn.
    */
   readonly seat: (args: {
     row: DispatchRow;
-    recordRegistered: (args: { slug: string }) => void;
+    recordRegistered: (args: { slug: string }) => Promise<void>;
   }) => Promise<DispatchSeat>;
-  /** The signatures an investigation is currently live on — a liveness fact, read off cmux. */
-  readonly liveSignatures: () => ReadonlySet<string>;
+  /** The signatures an investigation is live on right now, judged off the register's rows this sample read. */
+  readonly liveSignatures: (args: { rows: readonly DispatchRow[] }) => ReadonlySet<string>;
   readonly now: () => string;
   readonly clock: WaitClock;
   readonly newId: () => string;
@@ -188,15 +195,15 @@ async function rowFor({
   // The seat is opened against the row so the investigation can cite the id it is answering — and that id is
   // in the register from the moment the board row cites it, before the slow spawn — `./watchSeat.ts` — for
   // every reader that knows the `registered` arm (an older one drops the line: `DispatchSeat` says so).
-  const recordRegistered = ({ slug }: { slug: string }): void => {
-    const written = appendDispatchRow({
+  const recordRegistered = async ({ slug }: { slug: string }): Promise<void> => {
+    const written = await deps.dispatches.append({
       home,
       row: { ...base, seated: { kind: "registered", sinceIso: deps.now(), slug } },
     });
     if (written.isErr()) {
-      for (const line of written.error) {
-        log.error({ msg: `machine watch: ${line} — the seat carries on; its final row is still appended` });
-      }
+      log.error({
+        msg: `machine watch: ${written.error.message} — the seat carries on; its final row is still appended`,
+      });
     }
   };
   return { ...base, seated: await deps.seat({ recordRegistered, row: base }) };
@@ -213,11 +220,19 @@ async function rowFor({
  * reader is exact in every interleaving, because its fold keeps a settlement sticky; the old reader's residue
  * is the stale-seat class (`src/cli/staleSeat.ts`) and ends when that seat's checkout syncs.
  */
-function restateLateSettlement({ home, row }: { home: string; row: DispatchRow }): Result<void> {
+async function restateLateSettlement({
+  dispatches,
+  home,
+  row,
+}: {
+  dispatches: MachineDispatchPort;
+  home: string;
+  row: DispatchRow;
+}): Promise<Result<void, MachineDispatchStoreError>> {
   if (row.settled !== undefined) {
     return ok(undefined);
   }
-  const recorded = readDispatchRows({ home });
+  const recorded = await readDispatchRows({ dispatches, home });
   if (recorded.isErr()) {
     return err(recorded.error);
   }
@@ -225,7 +240,28 @@ function restateLateSettlement({ home, row }: { home: string; row: DispatchRow }
   if (settled === undefined) {
     return ok(undefined);
   }
-  return appendDispatchRow({ home, row: { ...row, settled } });
+  return dispatches.append({ home, row: { ...row, settled } });
+}
+
+/**
+ * Append the sample's final row, then re-state a settlement that landed mid-spawn.
+ *
+ * @returns ok, or the first refusal
+ */
+async function appendFinalRow({
+  dispatches,
+  home,
+  row,
+}: {
+  dispatches: MachineDispatchPort;
+  home: string;
+  row: DispatchRow;
+}): Promise<Result<void, MachineDispatchStoreError>> {
+  const appended = await dispatches.append({ home, row });
+  if (appended.isErr()) {
+    return err(appended.error);
+  }
+  return restateLateSettlement({ dispatches, home, row });
 }
 
 /** Take one sample, write what it found, and report whether it found anything. */
@@ -242,21 +278,22 @@ async function sampleOnce({
   log: Pick<Logger, "error" | "out">;
   json: boolean;
 }): Promise<boolean> {
-  const report = readMachineCapacity({ deps: deps.depsFor({ home, topN }), topN });
+  // The owner's setting first: the sample is synchronous, and an outage rides into it as an unreadable setting.
+  const setting = await diskLimitSettingRead({ home, limits: deps.limits });
+  const report = readMachineCapacity({ deps: deps.depsFor({ home, setting, topN }), topN });
   const anomaly = machineAnomaly({ report });
-  const existing = readDispatchRows({ home });
-  if (existing.isErr()) {
-    for (const line of existing.error) {
-      log.error({ msg: `machine watch: ${line}` });
-    }
-  }
+  const existing = await readDispatchRows({ dispatches: deps.dispatches, home });
+  // A register that will not read is said, and the sample judges as if nothing were open: the watcher is then free
+  // to seat, which is the safe way to be wrong — inventing an open row nobody can see would suppress the seat.
   let rows: readonly DispatchRow[] = [];
-  if (existing.isOk()) {
+  if (existing.isErr()) {
+    log.error({ msg: `machine watch: ${existing.error.message}` });
+  } else {
     rows = existing.value;
   }
   const decision = watchDecision({
     anomaly,
-    liveSignatures: deps.liveSignatures(),
+    liveSignatures: deps.liveSignatures({ rows }),
     nowIso: deps.now(),
     rows,
   });
@@ -267,18 +304,16 @@ async function sampleOnce({
     return false;
   }
   const row = await rowFor({ decision, deps, home, load1: report.load?.load1, log });
-  const written = appendDispatchRow({ home, row }).andThen(() => restateLateSettlement({ home, row }));
+  const written = await appendFinalRow({ dispatches: deps.dispatches, home, row });
   if (written.isErr()) {
-    for (const line of written.error) {
-      log.error({ msg: `machine watch: ${line}` });
-    }
+    log.error({ msg: `machine watch: ${written.error.message}` });
   }
   if (json) {
     log.out({ line: JSON.stringify(row) });
     return true;
   }
   log.out({ line: `machine watch: DISPATCH ${dispatchLine({ row })}` });
-  log.out({ line: `  register: ${dispatchRegisterPath({ home })}` });
+  log.out({ line: `  register: ${DISPATCH_REGISTER_ADDRESS}` });
   for (const process of row.subject.tree) {
     log.out({
       line: `    ${String(process.cpuPct).padStart(6)}%  ${process.label} (pid ${String(process.pid)})`,
@@ -353,16 +388,12 @@ export function productionMachineWatchDeps({ home }: { home: string }): MachineW
   return {
     clock: realWaitClock(),
     depsFor: productionMachineCapacityDeps,
-    liveSignatures: () => {
-      // The signature an open investigation is on is carried by its own register row, so liveness is read
-      // from the register rather than from cmux titles — reading cmux would add a second notion of the same
-      // fact. `liveDispatchSignatures` carries which rows count.
-      const rows = readDispatchRows({ home });
-      if (rows.isErr()) {
-        return new Set<string>();
-      }
-      return liveDispatchSignatures({ nowMs: Date.now(), rows: rows.value });
-    },
+    dispatches: machineDispatchPort(),
+    limits: diskLimitPort(),
+    // The signature an open investigation is on is carried by its own register row, so liveness is read from the
+    // register rather than from cmux titles — reading cmux would add a second notion of the same fact.
+    // `liveDispatchSignatures` carries which rows count.
+    liveSignatures: ({ rows }) => liveDispatchSignatures({ nowMs: Date.now(), rows }),
     newId: () => randomUUID(),
     now: () => new Date().toISOString(),
     seat: productionSeat({ home }),

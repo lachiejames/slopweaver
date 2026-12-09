@@ -1,15 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   parseRefreshOptions,
   type RefreshOptions,
   type RefreshResult,
 } from "../../../../../cli/commands/refresh/core.js";
 import type { RefreshDeps } from "../../../../../cli/commands/refresh/deps.js";
-import { ingestUnderSyncRun, syncRunOutcomeOf } from "../../../../../cli/commands/refresh/syncRunLedger.js";
+import {
+  ingestUnderSyncRun,
+  productionOpenSyncRun,
+  syncRunOutcomeOf,
+} from "../../../../../cli/commands/refresh/syncRunLedger.js";
 import { coverageGap, type SourceIngestJob, type SourceIngestResult } from "../../../../../corpus/ingestJob.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import { currentSyncRunObserver } from "../../../../../syncRun/observerScope.js";
 import type { SyncRunOutcome, SyncRunRecorder } from "../../../../../syncRun/recorder.js";
+import { inMemorySyncRuns } from "../../../../syncRunFake.js";
 
 const result = (over: Partial<RefreshResult>): RefreshResult => ({
   deduped: 0,
@@ -47,6 +55,7 @@ const fakeRecorder = (): { recorder: SyncRunRecorder; finished: (readonly SyncRu
   const recorder: SyncRunRecorder = {
     finish: ({ outcomes }) => {
       finished.push(outcomes);
+      return Promise.resolve();
     },
     observer: { commit: () => undefined, progress: () => undefined },
   };
@@ -187,5 +196,33 @@ describe("ingestUnderSyncRun", () => {
     });
     expect(results).toEqual([result({ errors: ["ingest blew up"], ok: false, source: "slack" })]);
     expect(finished.map((outcomes) => outcomes.map((o) => `${o.source}:${String(o.ok)}`))).toEqual([["slack:false"]]);
+  });
+});
+
+describe("productionOpenSyncRun", () => {
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "slop-refresh-syncrun-"));
+  });
+  afterEach(() => {
+    rmSync(home, { force: true, recursive: true });
+  });
+
+  it("writes each planned source's run through the port it is handed, opened and closed", async () => {
+    const syncRuns = inMemorySyncRuns();
+    const recorder = productionOpenSyncRun({
+      home,
+      jobs: [{ source: "slack", window: { since: "2026-12-01", until: "2026-12-09" } }],
+      syncRuns: syncRuns.port,
+    });
+
+    await recorder.finish({ outcomes: [] });
+
+    const runs = unwrap(await syncRuns.port.recentRuns({ home, limit: 5, source: "slack" }));
+    expect(runs.map((run) => run.events.map((event) => event.type))).toEqual([["started", "finished"]]);
+    const [run] = runs;
+    expect(run!.runId).toHaveLength(8);
+    expect(run!.events[0]!.runId).toBe(run!.runId);
+    expect(run!.stream.split("/")[0]).toBe("slack");
   });
 });

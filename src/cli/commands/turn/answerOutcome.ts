@@ -3,6 +3,7 @@
  * `./postAnswer.ts` because it runs after every gate and every effect there, and shares none of their wiring.
  */
 import { logger } from "../../../lib/logger.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import type { Mention } from "../../../live/listen/mention.js";
 import { lifecycleEventForCompletion } from "../../../live/turn/completionLifecycle.js";
@@ -17,22 +18,28 @@ import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
  * was asked to do — composed a reply, judged it, held it, and said so in the thread — so an operator who
  * scripts this verb must not have the mechanism working read as the tool breaking.
  *
+ * The terminal event goes to the `slack-asks` ledger FIRST; a ledger that refuses it is an error exit naming the
+ * store's message — the answer is already in the thread, and a dispatch left unsuperseded is the recoverable state.
+ *
+ * @param asks the ask lifecycle port the terminal event is appended to
  * @param completion the turn's durable outcome
- * @param home the state home whose ask-lifecycle log records it
+ * @param home the state home the ask ledger is selected under
  * @param mention the ask being reported on
  * @returns the process exit code
  */
-export function reportAnswerOutcome({
+export async function reportAnswerOutcome({
+  asks,
   completion,
   home,
   mention,
 }: {
+  asks: AskLifecyclePort;
   completion: TurnCompletion;
   home: string;
   mention: Mention;
-}): number {
+}): Promise<number> {
   const event = lifecycleEventForCompletion({ completion, tsIso: new Date().toISOString() });
-  appendAskLifecycleEvent({ event, home });
+  const appended = await appendAskLifecycleEvent({ asks, event, home });
   for (const secondary of completion.secondaryFailures) {
     // Verbatim, one line per failure: `reason` already says WHICH half failed — a title, a status set, a
     // status clear, or a checklist — and prefixing here once claimed "not set" over a message that said
@@ -44,6 +51,10 @@ export function reportAnswerOutcome({
     logger.error({ msg: outcome.line });
   } else {
     logger.out({ line: outcome.line });
+  }
+  if (appended.isErr()) {
+    logger.error({ msg: `turn answer: its ${event.kind} event was not recorded — ${appended.error.message}` });
+    return EXIT_ERROR;
   }
   return outcome.code;
 }

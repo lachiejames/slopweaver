@@ -28,10 +28,13 @@
  * {@link earlierCardsOf} is pure — records in, message refs out; {@link earlierCardsForAsk} is its one reader, and
  * {@link reapEarlierCards} its one effect, through the poster seam.
  */
+import { err, ok, type Result } from "#lib/result.js";
+
+import type { AskLedgerError } from "../ask/errors.js";
 import type { AskIdentity } from "../ask/identity.js";
 import type { AskLifecycleEvent } from "../ask/lifecycle.js";
 import { parseAskLifecycleLog } from "../ask/lifecycle.js";
-import { readAskLifecycleText } from "../ask/store.js";
+import type { AskLifecyclePort } from "../ask/ports.js";
 import { parseTurnCompletionLog } from "./completionLog.js";
 import { readTurnCompletionText } from "./completionStore.js";
 import type { TurnCompletion } from "./envelope.js";
@@ -150,27 +153,37 @@ export async function reapEarlierCards({
 }
 
 /**
- * Read both durable records under `home` and name every card this ask published.
+ * Read both durable records and name every card this ask published.
  *
  * An unreadable line is skipped rather than failing the read, the posture both parsers already hold: a
- * corrupt ledger line must not stop an answer from cleaning up after itself.
+ * corrupt ledger line must not stop an answer from cleaning up after itself. An ask ledger whose store cannot be
+ * reached is a refusal, never "no earlier cards": read as empty, every card this ask left would stand above its answer.
  *
  * @param askIdentity the ask whose answer is posting
+ * @param asks the ask lifecycle port
  * @param home the state home both records live under
- * @returns the cards to reap, oldest first
+ * @returns the cards to reap, oldest first, or the ask ledger's refusal
  */
-export function earlierCardsForAsk({
+export async function earlierCardsForAsk({
   askIdentity,
+  asks,
   home,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   home: string;
-}): readonly PostedRef[] {
-  return earlierCardsOf({
-    askEvents: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events,
-    askIdentity,
-    completions: parseTurnCompletionLog({ text: readTurnCompletionText({ home }) }).events.map(
-      (event) => event.completion,
-    ),
-  });
+}): Promise<Result<readonly PostedRef[], AskLedgerError>> {
+  const text = await asks.readAll({ home });
+  if (text.isErr()) {
+    return err(text.error);
+  }
+  return ok(
+    earlierCardsOf({
+      askEvents: parseAskLifecycleLog({ text: text.value }).events,
+      askIdentity,
+      completions: parseTurnCompletionLog({ text: readTurnCompletionText({ home }) }).events.map(
+        (event) => event.completion,
+      ),
+    }),
+  );
 }

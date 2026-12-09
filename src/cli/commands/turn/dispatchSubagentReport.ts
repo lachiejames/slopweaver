@@ -9,7 +9,9 @@ import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { askLifecycleKey, foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { appendAskLifecycleEvent, readAskLifecycleText } from "../../../live/ask/store.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import {
   type ExecutionEvidence,
   parseExecutionEvidence,
@@ -18,18 +20,24 @@ import {
 import { executeTier, type RespondDecision, type TierDeps } from "../../../live/turn/tier.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { readOrReport, refuse } from "./core.js";
-import { neverCalled } from "./dispatchFreshSession.js";
+import { neverCalled } from "./dispatchLaunch.js";
 import { type TurnCommandError, TurnCommandErrors, turnCommandErrorLines } from "./errors.js";
 
 /** The still-open `read-only-subagent` dispatch's own recorded lease, or the one reason none is open. */
-function openSubagentLease({
+async function openSubagentLease({
   askIdentity,
+  asks,
   home,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   home: string;
-}): Result<string, TurnCommandError> {
-  const folded = foldAskLifecycle({ events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events });
+}): Promise<Result<string, TurnCommandError>> {
+  const text = await readAskLifecycleText({ asks, home });
+  if (text.isErr()) {
+    return err(TurnCommandErrors.upstreamRefused({ reasons: [text.error.message] }));
+  }
+  const folded = foldAskLifecycle({ events: parseAskLifecycleLog({ text: text.value }).events });
   // `activeDispatch` rather than `state`, for the same reason the sweep reads it: an observation appended
   // over a live dispatch moves `state` without ending the dispatch.
   const dispatched = folded.get(askLifecycleKey({ askIdentity }))?.activeDispatch;
@@ -96,6 +104,7 @@ async function executeReportBackedSubagent({
  * Handle the SECOND `read-only-subagent` call: reload the lease from the ask-lifecycle log, then execute.
  *
  * @param nowIso the clock, called where the lease is judged and again where its expiry is recorded
+ * @param stores the turn stores the lifecycle sits in
  * @returns the process exit code — `EXIT_OK` once the evidence is accepted, `EXIT_ERROR` on any refusal
  */
 export async function handleSubagentReport({
@@ -106,6 +115,7 @@ export async function handleSubagentReport({
   home,
   nowIso = () => new Date().toISOString(),
   reportPath,
+  stores,
 }: {
   askIdentity: AskIdentity;
   briefPath: string;
@@ -114,6 +124,7 @@ export async function handleSubagentReport({
   home: string;
   nowIso?: SubagentReportClock;
   reportPath: string;
+  stores: TurnStores;
 }): Promise<number> {
   if (decision.tier !== "read-only-subagent") {
     return refuse({
@@ -121,7 +132,7 @@ export async function handleSubagentReport({
       errors: ["--subagent-report was given, but the decision's tier is not read-only-subagent"],
     });
   }
-  const lease = openSubagentLease({ askIdentity, home });
+  const lease = await openSubagentLease({ askIdentity, asks: stores.askLedgers.asks, home });
   if (lease.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: lease.error }) });
   }
@@ -136,13 +147,15 @@ export async function handleSubagentReport({
     nowIso,
   });
   if (result.kind === "lease-expired") {
-    appendAskLifecycleEvent({
+    const recorded = await appendAskLifecycleEvent({
+      asks: stores.askLedgers.asks,
       event: { ...askIdentity, kind: "lease-expired", tsIso: nowIso() },
       home,
     });
+    const unrecorded = recorded.isErr() ? [`the expiry was not recorded: ${recorded.error.message}`] : [];
     return refuse({
       code: EXIT_ERROR,
-      errors: ["the read-only-subagent dispatch's lease expired — re-judge this ask"],
+      errors: ["the read-only-subagent dispatch's lease expired — re-judge this ask", ...unrecorded],
     });
   }
   if (result.kind === "failed") {

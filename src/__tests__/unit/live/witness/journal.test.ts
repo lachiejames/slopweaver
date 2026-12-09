@@ -7,6 +7,7 @@ import {
   witnessDispatchPermit,
   witnessesNewestFirst,
 } from "../../../../live/witness/journal.js";
+import { WitnessSettleErrors } from "../../../../live/witness/settleErrors.js";
 import {
   threadStandDownIdOf,
   type WitnessDispatchedEvent,
@@ -347,6 +348,7 @@ describe("planWitnessSettlement", () => {
     );
 
     expect(error.code).toBe("POSTED_TS_REQUIRED");
+    expect(error).toEqual(WitnessSettleErrors.postedTsRequired());
   });
 
   it("refuses a posted ts on any other outcome", () => {

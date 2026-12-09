@@ -10,20 +10,14 @@
  */
 import { slopweaverHome } from "../../../homeDir.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
 import {
   completeThrough,
   type PropagationBatch,
   type PropagationRecord,
   pendingSyncs,
 } from "../../../live/resync/propagationBatch.js";
-import {
-  readActiveBatch,
-  readPropagationRecord,
-  retireActiveBatch,
-  writeActiveBatch,
-} from "../../../live/resync/propagationStore.js";
 import type { HarnessName } from "../../../sessionHarness/harnessChoice.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { RECIPE_PROPAGATE_USAGE } from "./core.js";
@@ -42,21 +36,31 @@ export interface RecipePropagateDeps {
 }
 
 /**
+ * The production edges: the propagation edges over the store the home selects, and stderr.
+ *
+ * @returns the edges `automation propagate` runs over
+ * @internal
+ */
+export function productionRecipePropagateDeps(): RecipePropagateDeps {
+  return {
+    propagation: productionCorpusPropagationDeps({ propagation: recipeStorePorts().propagation }),
+    writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
+  };
+}
+
+/**
  * Run the verb.
  *
  * @param argv the whole process argv, as the CLI received it
- * @param deps the injected edges; omitted takes the production ones
+ * @param deps the injected edges — {@link productionRecipePropagateDeps} in production
  * @returns the process exit code
  */
 export async function runRecipePropagate({
   argv,
-  deps = {
-    propagation: productionCorpusPropagationDeps(),
-    writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
-  },
+  deps,
 }: {
   readonly argv: readonly string[];
-  readonly deps?: RecipePropagateDeps;
+  readonly deps: RecipePropagateDeps;
 }): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
@@ -79,7 +83,7 @@ export async function runRecipePropagate({
     home,
     run: () =>
       action.kind === "done"
-        ? Promise.resolve(confirmPass({ batchId: action.batchId, home, through: action.through }))
+        ? confirmPass({ batchId: action.batchId, deps, home, through: action.through })
         : seatPass({ deps, harness: action.harness, home }),
   });
   if (outcome.isErr()) {
@@ -124,41 +128,50 @@ function exitOfLead({ lead }: { readonly lead: string | undefined }): number {
  * @param home the state home
  * @param batchId the batch the pass read
  * @param through the revision the pass read
+ * @param deps the injected edges, whose propagation registers are read and written
  * @returns the lead line, then the lines to print
  */
-function confirmPass({
+async function confirmPass({
   home,
   batchId,
   through,
+  deps,
 }: {
   readonly home: string;
   readonly batchId: string;
   readonly through: number;
-}): string[] {
-  const dir = stateHomePaths({ home }).live.recipe.propagationDir;
-  const active = readActiveBatch({ dir });
+  readonly deps: RecipePropagateDeps;
+}): Promise<string[]> {
+  const port = deps.propagation.propagation;
+  const active = await port.readActiveBatch({ home });
   if (active.isErr()) {
     return ["error", active.error.message];
   }
-  if (active.value === null) {
+  if (active.value === undefined) {
     return ["empty", "automation propagate · no pass is open, so there is nothing to confirm"];
   }
-  const completed = completeThrough({ batch: active.value, batchId, through });
+  const completed = completeThrough({ batch: active.value.batch, batchId, through });
   if (completed.isErr()) {
     return ["error", completed.error.message];
   }
   const { batch, remaining } = completed.value;
   if (remaining.length === 0) {
-    const retired = retireActiveBatch({ batch, dir });
+    const retiredAtIso = deps.propagation.now();
+    const retired = await port.retireActiveBatch({
+      batch,
+      expectedRevision: active.value.revision,
+      home,
+      retiredAtIso,
+    });
     if (retired.isErr()) {
       return ["error", retired.error.message];
     }
     return [
       "ok",
-      `automation propagate · ${batch.seat.slug} confirmed through revision ${String(through)}, nothing pending — retired to ${retired.value}`,
+      `automation propagate · ${batch.seat.slug} confirmed through revision ${String(through)}, nothing pending — retired at ${retiredAtIso}`,
     ];
   }
-  const saved = writeActiveBatch({ batch, dir });
+  const saved = await port.writeActiveBatch({ batch, expectedRevision: active.value.revision, home });
   if (saved.isErr()) {
     return ["error", saved.error.message];
   }
@@ -185,21 +198,22 @@ async function seatPass({
   readonly harness: HarnessName | undefined;
   readonly deps: RecipePropagateDeps;
 }): Promise<string[]> {
-  const dir = stateHomePaths({ home }).live.recipe.propagationDir;
-  const active = readActiveBatch({ dir });
+  const port = deps.propagation.propagation;
+  const active = await port.readActiveBatch({ home });
   if (active.isErr()) {
     return ["error", active.error.message];
   }
-  if (active.value === null) {
+  if (active.value === undefined) {
     return ["empty", "automation propagate · no pass is open, so there is nothing to seat"];
   }
   const report = await seatIfNeeded({
-    batch: active.value,
+    batch: active.value.batch,
     deps: deps.propagation,
-    dir,
-    harness: passHarnessOf({ batch: active.value, named: harness }),
+    harness: passHarnessOf({ batch: active.value.batch, named: harness }),
     home,
     nowIso: deps.propagation.now(),
+    propagation: port,
+    revision: active.value.revision,
   });
   const reported = report.lines.map((line) => `automation propagate · ${line}`);
   // A spawn the fleet-wide backoff deferred is NOT YET, whether or not its marker saved: the batch stays unseated
@@ -208,9 +222,9 @@ async function seatPass({
     return ["deferred", ...reported];
   }
   // The batch as written after the attempt is the verdict, never the wording of the lines reporting it.
-  const after = readActiveBatch({ dir });
-  const written = after.isOk() ? after.value : null;
-  if (written !== null && written.seat.seatedAtIso !== null) {
+  const after = await port.readActiveBatch({ home });
+  const seated = after.isOk() && after.value !== undefined && after.value.batch.seat.seatedAtIso !== null;
+  if (seated) {
     return ["ok", ...reported];
   }
   return ["error", ...reported];
@@ -224,7 +238,7 @@ async function seatPass({
  * @param deps the injected edges
  * @returns the exit code — 3 when no pass is open
  */
-function printStatus({
+async function printStatus({
   home,
   json,
   deps,
@@ -232,15 +246,14 @@ function printStatus({
   readonly home: string;
   readonly json: boolean;
   readonly deps: RecipePropagateDeps;
-}): number {
-  const dir = stateHomePaths({ home }).live.recipe.propagationDir;
-  const active = readActiveBatch({ dir });
+}): Promise<number> {
+  const port = deps.propagation.propagation;
+  const active = await port.readActiveBatch({ home });
   if (active.isErr()) {
     deps.writeDiagnostic(active.error.message);
     return EXIT_ERROR;
   }
-  const batch = active.value;
-  if (batch === null) {
+  if (active.value === undefined) {
     if (json) {
       deps.propagation.writeOut(safeJsonStringify({ label: "propagate status", value: { batch: null, records: [] } }));
     } else {
@@ -248,11 +261,16 @@ function printStatus({
     }
     return EXIT_EXPECTED_EMPTY;
   }
+  const { batch } = active.value;
   const records: PropagationRecord[] = [];
   for (const sync of batch.covered) {
-    const read = readPropagationRecord({ dir, propagationId: sync.propagationId });
+    const read = await port.readRecord({ home, propagationId: sync.propagationId });
     if (read.isErr()) {
       deps.writeDiagnostic(read.error.message);
+      continue;
+    }
+    if (read.value === undefined) {
+      deps.writeDiagnostic(`the propagation record ${sync.propagationId} is not in the store`);
       continue;
     }
     records.push(read.value);
@@ -304,4 +322,6 @@ export function statusLines({
   return lines;
 }
 
-export const recipePropagateCommand = defineCommand({ run: (argv) => runRecipePropagate({ argv }) });
+export const recipePropagateCommand = defineCommand({
+  run: (argv) => runRecipePropagate({ argv, deps: productionRecipePropagateDeps() }),
+});

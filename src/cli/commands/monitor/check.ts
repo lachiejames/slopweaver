@@ -206,6 +206,7 @@ async function passBody({
     return faulted ? EXIT_ERROR : EXIT_OK;
   }
   const pushed = runHandPush({
+    askLedgers: deps.askLedgers,
     deps: deps.hand,
     rest: ["--home", home, "--by-session", bySession({ values })],
   });
@@ -332,20 +333,24 @@ function passInputs({
   values: Readonly<Record<string, unknown>>;
 }): MonitorInputs {
   return {
+    askLedgers: deps.askLedgers,
     claudeProbesPort: deps.claudeProbesPort,
     claudeProjectsDir: deps.claudeProjectsDir,
+    consoleSyncFailures: deps.consoleSyncFailures,
     drawdownPort: deps.drawdownPort,
     fleetCapPort: deps.fleetCapPort,
     fleetHealthShown: deps.hand.fleetHealthShown,
     handRegister: deps.hand.register,
     home,
     landingPath: flag({ name: "landing", values }),
+    listener: deps.listener,
     nowIso: scope.nowIso,
     nowMs: scope.nowMs,
     only: scope.only,
     orgHealthPort: deps.orgHealthPort,
     pagePublished: deps.pagePublished,
     processes: deps.processes,
+    recipe: deps.recipe,
     registerPort: deps.registerPort,
     signInPort: deps.signInPort,
   };

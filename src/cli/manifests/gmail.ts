@@ -133,12 +133,15 @@ const ARCHIVE_USAGE =
   "  Up to 100 ids, each its own change and its own report; any id that fails makes the exit 1";
 
 const DRAFT_USAGE =
-  "usage: slopweaver gmail draft (--form <json|-> [--reply-to <message-id>] | --board <slug> --expect <digest>) " +
+  "usage: slopweaver gmail draft (--form <json|-> [--reply-to <message-id>] | --board <slug> --expect <digest> [--clear-abandoned-claim]) " +
   "[--dry-run] [--json] [--home <dir>]\n" +
   "  Composes a message and stores it as a draft in your own mailbox. Nothing is sent\n" +
   "  --form     the message as JSON: { to, cc, bcc, subject, body }. `-` reads it from stdin\n" +
   "  --board    draft the MAIL action a board row's open ask offers, instead of a form — a reply when it records one\n" +
   "  --expect   the digest its console preview printed; a row whose mail changed since is refused\n" +
+  "  --clear-abandoned-claim  with --board: delete the claim a press left behind when it died, drafting nothing. Look in\n" +
+  "             your Gmail drafts FIRST — the dead press may have stored the draft before it died. Refused while the\n" +
+  "             holder process is alive\n" +
   "  --reply-to compose as a reply to this message id, inheriting its thread and its subject\n" +
   "  --dry-run  print the composed message and store nothing\n" +
   "  Prefer `--form -`: a body on a command line is a body the shell rewrites. The form is STRICT,\n" +

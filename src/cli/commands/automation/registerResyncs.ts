@@ -32,9 +32,10 @@ import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
+import type { RecipeDefinitionPort } from "../../../live/automation/definitionPort.js";
 import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { readAutomationRetirements, retiredRecipeIds } from "../../../live/automation/retirementStore.js";
-import { readOwnedResyncIds } from "../../../live/resync/ownershipRecord.js";
 import type { ResyncPolicy } from "../../../live/resync/policy.js";
 import {
   aliasedRecipeIds,
@@ -44,7 +45,6 @@ import {
 } from "../../../live/resync/registrationPlan.js";
 import { applyResyncRegistration, type RefusedWrite } from "../../../live/resync/registrationStore.js";
 import { readResyncRoster } from "../../../live/resync/roster.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseFlags } from "../../parseFlags.js";
@@ -64,6 +64,8 @@ interface RegisterResyncsOptions {
 export interface RegisterResyncsDeps {
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
+  /** Every recipe register in the store: the definitions, the retirement registry and the ownership record. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -74,6 +76,7 @@ export interface RegisterResyncsDeps {
  */
 export function productionRegisterResyncsDeps(): RegisterResyncsDeps {
   return {
+    recipe: recipeStorePorts(),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
     writeOut: (line) => {
       logger.out({ line });
@@ -159,15 +162,15 @@ export function registerResyncsLines({
  * scheduled pass that reported it and exited clean would be the tick lying about its own coverage.
  *
  * @param argv the whole process argv, as the CLI received it
- * @param deps the injected edges; omitted takes the production ones
+ * @param deps the injected edges — {@link productionRegisterResyncsDeps} in production
  * @returns the process exit code
  */
 export async function runRegisterResyncs({
   argv,
-  deps = productionRegisterResyncsDeps(),
+  deps,
 }: {
   readonly argv: readonly string[];
-  readonly deps?: RegisterResyncsDeps;
+  readonly deps: RegisterResyncsDeps;
 }): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
@@ -184,59 +187,106 @@ export async function runRegisterResyncs({
   }
 
   const { dryRun, home, json } = options.value;
-  const paths = stateHomePaths({ home }).live.recipe;
-  const retirements = readAutomationRetirements({ home });
+  const { recipe } = deps;
+  const retirements = await readAutomationRetirements({ home, retirements: recipe.retirements });
   if (retirements.isErr()) {
     deps.writeDiagnostic(`automation register-resyncs · ${retirements.error.message} — nothing planned or written`);
     return EXIT_ERROR;
   }
   const roster = await readResyncRoster({ home });
-  const owned = readOwnedResyncIds({ ownedPath: paths.resyncOwnedJson });
-  const retiredIds = retiredRecipeIds({ retirements: retirements.value.retirements });
-  const plan = planOverStore({ definitionsDir: paths.definitionsDir, owned, policies: roster.policies, retiredIds });
-
-  let refused: readonly RefusedWrite[] = [];
-  if (!dryRun) {
-    const applied = applyResyncRegistration({
-      definitionsDir: paths.definitionsDir,
-      home,
-      nowIso: new Date().toISOString(),
-      ownedPath: paths.resyncOwnedJson,
-      plan,
-    });
-    if (applied.isErr()) {
-      applied.error.forEach((line) => {
-        deps.writeDiagnostic(line);
-      });
-      return EXIT_ERROR;
-    }
-    refused = applied.value.refused;
+  // An ownership record that will not read is never an empty set: planned over one, every managed row would read as
+  // somebody else's and every delisting would be withheld as a conflict.
+  const owned = await recipe.resyncOwned.read({ home });
+  if (owned.isErr()) {
+    deps.writeDiagnostic(`automation register-resyncs · ${owned.error.message} — nothing planned or written`);
+    return EXIT_ERROR;
   }
-  const planned = reportPlan({ deps, dryRun, json, plan, problems: roster.problems });
-  return reportRefusals({ deps, planned, refused });
+  const retiredIds = retiredRecipeIds({ retirements: retirements.value.retirements });
+  const plan = await planOverStore({
+    definitions: recipe.definitions,
+    home,
+    owned: owned.value.recipeIds,
+    policies: roster.policies,
+    retiredIds,
+  });
+  if (plan.isErr()) {
+    deps.writeDiagnostic(`automation register-resyncs · ${plan.error} — nothing planned or written`);
+    return EXIT_ERROR;
+  }
+
+  const applied = await applyUnlessDryRun({ dryRun, home, plan: plan.value, recipe });
+  if (applied.isErr()) {
+    applied.error.forEach((line) => {
+      deps.writeDiagnostic(line);
+    });
+    return EXIT_ERROR;
+  }
+  const planned = reportPlan({ deps, dryRun, json, plan: plan.value, problems: roster.problems });
+  return reportRefusals({ deps, planned, refused: applied.value });
 }
 
-/** The plan for this roster over what the definition store holds now, refused and misnamed files included. */
-function planOverStore({
-  definitionsDir,
+/**
+ * Write the plan, unless this is a dry run — which writes nothing and so has nothing refused.
+ *
+ * @param plan the plan just decided
+ * @param dryRun whether the effects are withheld
+ * @param home the state home the registers belong to
+ * @param recipe the registers the writer updates
+ * @returns the rows the writer declined to touch, or every line saying why the write failed
+ */
+async function applyUnlessDryRun({
+  dryRun,
+  home,
+  plan,
+  recipe,
+}: {
+  readonly dryRun: boolean;
+  readonly home: string;
+  readonly plan: RegistrationPlan;
+  readonly recipe: RegisterResyncsDeps["recipe"];
+}): Promise<Result<readonly RefusedWrite[]>> {
+  if (dryRun) {
+    return ok([]);
+  }
+  const applied = await applyResyncRegistration({
+    definitions: recipe.definitions,
+    home,
+    nowIso: new Date().toISOString(),
+    plan,
+    resyncOwned: recipe.resyncOwned,
+    retirements: recipe.retirements,
+  });
+  return applied.map((value) => value.refused);
+}
+
+/** The plan for this roster over what the definitions register holds now, refused rows included. */
+async function planOverStore({
+  definitions,
+  home,
   owned,
   policies,
   retiredIds,
 }: {
-  readonly definitionsDir: string;
+  readonly definitions: RecipeDefinitionPort;
+  readonly home: string;
   readonly owned: readonly string[];
   readonly policies: readonly ResyncPolicy[];
   readonly retiredIds: ReadonlySet<string>;
-}): RegistrationPlan {
-  const store = loadRecipeDefinitions({ board: null, directory: definitionsDir });
-  return planResyncRegistration({
-    existing: store.definitions,
-    owned,
-    policies,
-    retiredIds,
-    aliased: aliasedRecipeIds({ definitionFiles: store.definitionFiles, definitions: store.definitions }),
-    unreadable: store.rejected.map((rejection) => rejection.file),
-  });
+}): Promise<Result<RegistrationPlan, string>> {
+  const store = await loadRecipeDefinitions({ board: null, definitions, home });
+  if (store.isErr()) {
+    return err(store.error.message);
+  }
+  return ok(
+    planResyncRegistration({
+      existing: store.value.definitions,
+      owned,
+      policies,
+      retiredIds,
+      aliased: aliasedRecipeIds({ definitionFiles: store.value.definitionFiles, definitions: store.value.definitions }),
+      unreadable: store.value.rejected.map((rejection) => rejection.file),
+    }),
+  );
 }
 
 /**
@@ -308,4 +358,6 @@ function reportPlan({
   return EXIT_OK;
 }
 
-export const recipeRegisterResyncsCommand = defineCommand({ run: (argv) => runRegisterResyncs({ argv }) });
+export const recipeRegisterResyncsCommand = defineCommand({
+  run: (argv) => runRegisterResyncs({ argv, deps: productionRegisterResyncsDeps() }),
+});

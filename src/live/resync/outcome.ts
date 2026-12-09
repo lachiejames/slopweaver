@@ -55,6 +55,7 @@
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../cli/exitCodes.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import type { ResyncDemandRecord } from "./demand.js";
+import { type ResyncStoreError, ResyncStoreErrors } from "./resyncStoreErrors.js";
 import type { ResyncTarget } from "./target.js";
 
 /**
@@ -134,31 +135,32 @@ export interface ResyncPostconditionError {
   readonly recipeId: string;
 }
 
-/** A record that is there but cannot be believed — unreadable, not JSON, or not a resync record. */
+/** A record that is there but cannot be believed — not JSON, not a resync record, or another target's record. */
 export interface ResyncStateCorruptError {
   readonly code: "RESYNC_STATE_CORRUPT";
   readonly message: string;
+  /** Where the record was read: the store row, or the retired file a first import carried into it. */
   readonly path: string;
   readonly recipeId: string;
 }
 
-/** The resync state directory is there but cannot be listed, so no record in it can be read. */
-export interface ResyncStateDirUnreadableError {
-  readonly code: "RESYNC_STATE_DIR_UNREADABLE";
-  readonly message: string;
-  readonly stateDir: string;
-}
-
-/** Why the stored resync records cannot all be read. */
-export type ResyncStateReadError = ResyncStateCorruptError | ResyncStateDirUnreadableError;
+/** Every failure the resync registers and their judgement author. */
+export type ResyncError = ResyncPostconditionError | ResyncStateCorruptError | ResyncStoreError;
 
 /**
- * Construct one {@link ResyncPostconditionError} or {@link ResyncStateReadError}. A test builds its fixtures through this, never a
- * hand-built literal, so a factory that stops matching its own type is caught by the test that uses it.
+ * Why the stored resync records cannot all be read: one target's corrupt row (`RESYNC_STATE_CORRUPT`, carrying its
+ * `recipeId`), or — any other code — the whole register, which a reader applies to every row.
+ */
+export type ResyncStateReadError = ResyncError;
+
+/**
+ * Construct one {@link ResyncError}. A test builds its fixtures through this, never a hand-built literal, so a
+ * factory that stops matching its own type is caught by the test that uses it.
  *
  * @internal
  */
 export const ResyncErrors = {
+  ...ResyncStoreErrors,
   postconditionFailed: ({
     recipeId,
     message,
@@ -182,22 +184,10 @@ export const ResyncErrors = {
     code: "RESYNC_STATE_CORRUPT",
     message:
       `the resync record for ${recipeId} at ${path} is there but cannot be trusted (${detail}) — delete that ` +
-      "file to start the target's history over; its last success is lost either way",
+      "row (`keyed_register`, register `recipe-resync-state`) to start the target's history over; its last " +
+      "success is lost either way",
     path,
     recipeId,
-  }),
-  stateDirUnreadable: ({
-    stateDir,
-    detail,
-  }: {
-    readonly stateDir: string;
-    readonly detail: string;
-  }): ResyncStateDirUnreadableError => ({
-    code: "RESYNC_STATE_DIR_UNREADABLE",
-    message:
-      `the resync state directory ${stateDir} is there but cannot be listed (${detail}) — restore its permissions or ` +
-      "the target of its link so its records read again; moving it aside starts every target's history over",
-    stateDir,
   }),
 } as const;
 

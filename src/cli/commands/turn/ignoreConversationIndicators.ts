@@ -13,6 +13,7 @@
 
 import { slackBotToken } from "../../../config.js";
 import { foldAskLifecycle, parseAskLifecycleLog, terminalAskLifecycleEvent } from "../../../live/ask/lifecycle.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { readAskLifecycleText } from "../../../live/ask/store.js";
 import { ignoredAskIndicatorPlan, settleOneAskIndicatorPlan } from "./ignoreIndicators.js";
 
@@ -23,6 +24,10 @@ import { ignoredAskIndicatorPlan, settleOneAskIndicatorPlan } from "./ignoreIndi
  * Slack bot token, means there is nothing this can correct and the registry write still stands on its own.
  * What it must never do is fail the verb — the ignore itself has already been recorded by the time this runs.
  *
+ * An ask ledger that cannot be read is reported like an unsettled indicator: which asks are unresolved cannot be
+ * told, so nothing is corrected, and the registry write stands.
+ *
+ * @param asks the ask lifecycle port
  * @param channel the conversation being ignored
  * @param home the resolved state home
  * @param reason the operator's own words, shown on each settled card
@@ -31,19 +36,26 @@ import { ignoredAskIndicatorPlan, settleOneAskIndicatorPlan } from "./ignoreIndi
  *   injects `{}` here instead of relying on the ambient shell (defaults to `process.env`)
  */
 export async function settleIgnoredConversationIndicators({
+  asks,
   channel,
   home,
   reason,
   report,
   env,
 }: {
+  asks: AskLifecyclePort;
   channel: string;
   home: string;
   reason: string;
   report: (input: { failure: string }) => void;
   env?: Readonly<Record<string, string | undefined>>;
 }): Promise<void> {
-  const events = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events;
+  const text = await readAskLifecycleText({ asks, home });
+  if (text.isErr()) {
+    report({ failure: `could not settle its already-captured asks — ${text.error.message}` });
+    return;
+  }
+  const events = parseAskLifecycleLog({ text: text.value }).events;
   const folded = foldAskLifecycle({ events });
   const unresolved = [...folded.values()].filter(
     (entry) => entry.channel === channel && terminalAskLifecycleEvent({ event: entry.lastEvent }) === undefined,
@@ -64,6 +76,7 @@ export async function settleIgnoredConversationIndicators({
       continue;
     }
     const failures = await settleOneAskIndicatorPlan({
+      asks,
       botToken,
       entry,
       home,

@@ -1,7 +1,8 @@
 /**
- * The sweep's recording half — the durable lifecycle event each swept ask earns. The Slack half (finalising
- * the card, the status and the reaction) needs a bot token, which these cases deliberately do not have: the
- * ledger must still be written when the thread cannot be reached.
+ * The sweep's recording half — the durable lifecycle event each swept ask earns, appended to the ask ledger (an
+ * in-memory fake behind the real port). The Slack half (finalising the card, the status and the reaction) needs a
+ * bot token, which these cases deliberately do not have: the ledger must still be written when the thread cannot be
+ * reached.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,11 +16,13 @@ import {
   recordUndispatchedAsk,
   recordWorkerFailure,
 } from "../../../../../cli/commands/turn/sweptRecords.js";
+import { unwrap } from "../../../../../lib/result.js";
 import {
   type AppendableDispatchedEvent,
   type AskLifecycle,
   parseAskLifecycleLog,
 } from "../../../../../live/ask/lifecycle.js";
+import type { AskLifecyclePort } from "../../../../../live/ask/ports.js";
 import {
   appendAskLifecycleEvent,
   capturedAskFor,
@@ -27,6 +30,7 @@ import {
   readAskLifecycleText,
 } from "../../../../../live/ask/store.js";
 import type { RespondDecision } from "../../../../../live/turn/tier.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 
 const ASK = { channel: "C1", messageTs: "1785000000.000100", threadTs: "1785000000.000100" };
 const NOW = "2026-10-02T03:00:00.000Z";
@@ -70,80 +74,91 @@ afterEach(() => {
   }
 });
 
-/** A home holding one captured ask — dispatched when asked, and with a first answer standing when asked. */
-function askIn({ dispatched, firstAnswered }: { dispatched: boolean; firstAnswered: boolean }): {
+/** One captured ask: its home, the ledger it lives in, and the folded entry the sweep would hold for it. */
+interface World {
+  readonly asks: AskLifecyclePort;
   readonly entry: AskLifecycle;
   readonly home: string;
-} {
-  const home = mkdtempSync(join(tmpdir(), "slopweaver-swept-records-"));
-  fixtureDirs.push(home);
-  ensureCapturedAskLifecycle({ askIdentity: ASK, home, surface: "channel", userId: "U0OWNER" });
-  if (dispatched) {
-    appendAskLifecycleEvent({ event: DISPATCHED, home });
-  }
-  if (firstAnswered) {
-    appendAskLifecycleEvent({
-      event: {
-        ...ASK,
-        answerDigest: `sha256:${"a".repeat(64)}`,
-        answerTs: "1785000100.000200",
-        kind: "first-answered",
-        leaseExpiresAt: "2026-10-02T04:30:00.000Z",
-        owes: "pull-requests",
-        tsIso: FIRST_ANSWER_ISO,
-        what: "open the PR",
-      },
-      home,
-    });
-  }
-  return { entry: capturedAskFor({ channel: ASK.channel, home, messageTs: ASK.messageTs })!, home };
 }
 
-/** The last event the log holds. */
-function lastEvent({ home }: { home: string }): ReturnType<typeof parseAskLifecycleLog>["events"][number] {
-  return parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events.at(-1)!;
+/** The folded ask the ledger holds now. */
+async function foldedAsk({ asks, home }: { asks: AskLifecyclePort; home: string }): Promise<AskLifecycle> {
+  return unwrap(await capturedAskFor({ asks, channel: ASK.channel, home, messageTs: ASK.messageTs }))!;
+}
+
+/** A home holding one captured ask — dispatched when asked, and with a first answer standing when asked. */
+async function askIn({ dispatched, firstAnswered }: { dispatched: boolean; firstAnswered: boolean }): Promise<World> {
+  const home = mkdtempSync(join(tmpdir(), "slopweaver-swept-records-"));
+  fixtureDirs.push(home);
+  const asks = inMemoryAskLedgers().ledgers.asks;
+  unwrap(await ensureCapturedAskLifecycle({ askIdentity: ASK, asks, home, surface: "channel", userId: "U0OWNER" }));
+  if (dispatched) {
+    unwrap(await appendAskLifecycleEvent({ asks, event: DISPATCHED, home }));
+  }
+  if (firstAnswered) {
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: {
+          ...ASK,
+          answerDigest: `sha256:${"a".repeat(64)}`,
+          answerTs: "1785000100.000200",
+          kind: "first-answered",
+          leaseExpiresAt: "2026-10-02T04:30:00.000Z",
+          owes: "pull-requests",
+          tsIso: FIRST_ANSWER_ISO,
+          what: "open the PR",
+        },
+        home,
+      }),
+    );
+  }
+  return { asks, entry: await foldedAsk({ asks, home }), home };
+}
+
+/** The last event the ledger holds. */
+async function lastEvent({ asks, home }: World): Promise<ReturnType<typeof parseAskLifecycleLog>["events"][number]> {
+  return parseAskLifecycleLog({ text: unwrap(await readAskLifecycleText({ asks, home })) }).events.at(-1)!;
 }
 
 describe("recordLeaseExpiry", () => {
   it("appends a lease-expired event stamped with the sweep's instant, even with no bot token to finalise the card", async () => {
-    const { entry, home } = askIn({ dispatched: true, firstAnswered: false });
+    const world = await askIn({ dispatched: true, firstAnswered: false });
 
-    await recordLeaseExpiry({ dispatched: DISPATCHED, entry, home, nowIso: NOW });
+    await recordLeaseExpiry({ ...world, dispatched: DISPATCHED, nowIso: NOW });
 
-    expect(lastEvent({ home })).toEqual({ ...ASK, kind: "lease-expired", tsIso: NOW });
+    expect(await lastEvent(world)).toEqual({ ...ASK, kind: "lease-expired", tsIso: NOW });
   });
 
   it("appends the same lease-expired event when a first answer stands — the plan does not change what the ledger holds", async () => {
-    const { entry, home } = askIn({ dispatched: true, firstAnswered: true });
+    const world = await askIn({ dispatched: true, firstAnswered: true });
 
-    await recordLeaseExpiry({ dispatched: DISPATCHED, entry, home, nowIso: NOW });
+    await recordLeaseExpiry({ ...world, dispatched: DISPATCHED, nowIso: NOW });
 
-    expect(lastEvent({ home })).toEqual({ ...ASK, kind: "lease-expired", tsIso: NOW });
+    expect(await lastEvent(world)).toEqual({ ...ASK, kind: "lease-expired", tsIso: NOW });
   });
 
   it("keeps the first answer on the folded ask — a lease expiry is not an ending", async () => {
-    const { entry, home } = askIn({ dispatched: true, firstAnswered: true });
+    const world = await askIn({ dispatched: true, firstAnswered: true });
 
-    await recordLeaseExpiry({ dispatched: DISPATCHED, entry, home, nowIso: NOW });
+    await recordLeaseExpiry({ ...world, dispatched: DISPATCHED, nowIso: NOW });
 
-    const after = capturedAskFor({ channel: ASK.channel, home, messageTs: ASK.messageTs })!;
-    expect(after.firstAnswer!.tsIso).toBe(FIRST_ANSWER_ISO);
+    expect((await foldedAsk(world)).firstAnswer!.tsIso).toBe(FIRST_ANSWER_ISO);
   });
 });
 
 describe("recordFollowThroughStopped", () => {
   it("appends a `failed` event, never `dispatch-failed`, naming the first answer's instant", async () => {
-    const { entry, home } = askIn({ dispatched: true, firstAnswered: true });
+    const world = await askIn({ dispatched: true, firstAnswered: true });
 
     await recordFollowThroughStopped({
+      ...world,
       dispatched: DISPATCHED,
-      entry,
       firstAnswerIso: FIRST_ANSWER_ISO,
-      home,
       nowIso: NOW,
     });
 
-    expect(lastEvent({ home })).toEqual({
+    expect(await lastEvent(world)).toEqual({
       ...ASK,
       kind: "failed",
       reason: `the worker's workspace is gone after it posted its first answer at ${FIRST_ANSWER_ISO}`,
@@ -154,17 +169,16 @@ describe("recordFollowThroughStopped", () => {
 
 describe("recordPhantomDispatch", () => {
   it("appends a dispatch-failed event carrying the liveness check's own finding verbatim", async () => {
-    const { entry, home } = askIn({ dispatched: true, firstAnswered: false });
+    const world = await askIn({ dispatched: true, firstAnswered: false });
 
     await recordPhantomDispatch({
+      ...world,
       dispatched: DISPATCHED,
-      entry,
-      home,
       nowIso: NOW,
       reason: "workspace:1 no longer exists",
     });
 
-    expect(lastEvent({ home })).toEqual({
+    expect(await lastEvent(world)).toEqual({
       ...ASK,
       kind: "dispatch-failed",
       reason: "workspace:1 no longer exists",
@@ -175,11 +189,11 @@ describe("recordPhantomDispatch", () => {
 
 describe("recordUndispatchedAsk", () => {
   it("appends a dispatch-failed event for an ask nothing ever routed", async () => {
-    const { entry, home } = askIn({ dispatched: false, firstAnswered: false });
+    const world = await askIn({ dispatched: false, firstAnswered: false });
 
-    await recordUndispatchedAsk({ entry, home, nowIso: NOW, reason: "no session ever picked this up" });
+    await recordUndispatchedAsk({ ...world, nowIso: NOW, reason: "no session ever picked this up" });
 
-    expect(lastEvent({ home })).toEqual({
+    expect(await lastEvent(world)).toEqual({
       ...ASK,
       kind: "dispatch-failed",
       reason: "no session ever picked this up",
@@ -190,17 +204,16 @@ describe("recordUndispatchedAsk", () => {
 
 describe("recordWorkerFailure", () => {
   it("appends a terminal failed event carrying the worker's own words, not the card's colleague-safe sentence", async () => {
-    const { entry, home } = askIn({ dispatched: true, firstAnswered: false });
+    const world = await askIn({ dispatched: true, firstAnswered: false });
 
     await recordWorkerFailure({
+      ...world,
       dispatched: DISPATCHED,
-      entry,
-      home,
       nowIso: NOW,
       reason: "the Datadog token is expired",
     });
 
-    expect(lastEvent({ home })).toEqual({
+    expect(await lastEvent(world)).toEqual({
       ...ASK,
       kind: "failed",
       reason: "the Datadog token is expired",

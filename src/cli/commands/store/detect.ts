@@ -22,12 +22,15 @@ import { join } from "node:path";
 import { renderBrief } from "../../../detective/brief.js";
 import { planWave, type Wave } from "../../../detective/fanout.js";
 import { judgeName, type NameFinding, planNameForms } from "../../../detective/nameProbe.js";
-import { WAVE_RECORD_FILE, type WaveRoots, waveOutFromFlags, waveRoots } from "../../../detective/waveHome.js";
+import { type WaveAsk, type WaveRoots, waveOutFromFlags, waveRoots } from "../../../detective/waveHome.js";
+import { writeWaveRecord } from "../../../detective/waveRecord.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { writeFileAtomic } from "../../../lib/writeAtomic.js";
+import type { DetectiveWavePort } from "../../../live/turn/detectiveWaveStore.js";
+import { turnRecordPorts } from "../../../live/turn/ports.js";
 import { readerExecute } from "../../../store/atlas/probeRun.js";
 import { connectStore, type StoreReader } from "../../../store/client.js";
 import type { ProbeReport } from "../../../store/probe/result.js";
@@ -65,6 +68,8 @@ export interface DetectArgs {
   readonly out: string;
   /** Why {@link DetectArgs.out} is somewhere `turn freeze` will not look, or nothing when it is not. */
   readonly outNote: string | null;
+  /** The bot turn whose record set the wave's record joins (`--ask`), or `null`. */
+  readonly ask: WaveAsk | null;
   readonly json: boolean;
 }
 
@@ -124,6 +129,7 @@ export function parseDetectArgs({
     return err(StoreCommandErrors.argumentsRefused({ reasons: refusals }));
   }
   return ok({
+    ask: landing.value.ask,
     json: values["json"] === true,
     name,
     out: landing.value.out,
@@ -189,7 +195,11 @@ export async function runStoreDetect(argv: readonly string[]): Promise<number> {
     logger.out({ line: DETECT_USAGE });
     return EXIT_OK;
   }
-  const args = parseDetectArgs({ nowMs: Date.now(), rest, roots: waveRoots() });
+  const roots = waveRoots({ home: slopweaverHome() });
+  if (roots.isErr()) {
+    return refuse({ lines: roots.error });
+  }
+  const args = parseDetectArgs({ nowMs: Date.now(), rest, roots: roots.value });
   if (args.isErr()) {
     return refuse({ lines: storeCommandErrorLines({ error: args.error }) });
   }
@@ -200,7 +210,7 @@ export async function runStoreDetect(argv: readonly string[]): Promise<number> {
   }
   const client = opened.value;
   try {
-    return await detectWithStore({ args: args.value, reader: client });
+    return await detectWithStore({ args: args.value, reader: client, waves: turnRecordPorts().detectiveWaves });
   } finally {
     await client.close();
   }
@@ -214,9 +224,18 @@ export async function runStoreDetect(argv: readonly string[]): Promise<number> {
  *
  * @param args what the invocation asked for
  * @param reader the open store connection, closed by the caller either way
+ * @param waves where a wave planned for a turn records itself
  * @returns the process exit code
  */
-async function detectWithStore({ args, reader }: { args: DetectArgs; reader: StoreReader }): Promise<number> {
+async function detectWithStore({
+  args,
+  reader,
+  waves,
+}: {
+  args: DetectArgs;
+  reader: StoreReader;
+  waves: DetectiveWavePort;
+}): Promise<number> {
   const nameStep = planNameForms({ name: args.name, variants: args.variants });
   // The name's forms join the question's own keywords in ONE probe rather than getting a second pass: the
   // wave is sized off this matrix, so a form probed separately would be a form the leads cannot see.
@@ -241,7 +260,18 @@ async function detectWithStore({ args, reader }: { args: DetectArgs; reader: Sto
       ? planWave({ extra: outside.leads, probe: probe.value })
       : planWave({ extra: outside.leads, probe: probe.value, slots: args.slots });
   const briefs = writeBriefs({ args, finding, wave });
-  writeWaveRecord({ args, briefs, wave });
+  const recorded = await writeWaveRecord({
+    ask: args.ask,
+    home: slopweaverHome(),
+    label: "store detect wave record",
+    out: args.out,
+    record: waveRecordOf({ args, briefs, wave }),
+    waves,
+  });
+  if (recorded.isErr()) {
+    logger.error({ msg: recorded.error.message });
+    return EXIT_ERROR;
+  }
   emitWave({ args, briefs, finding, nameSkipped: nameStep.skipped, outside, probe: probe.value, wave });
   return EXIT_OK;
 }
@@ -357,7 +387,8 @@ function writeBriefs({
 }
 
 /**
- * Write the wave's own record beside its briefs — the one file of a wave `turn freeze` carries.
+ * The wave's own record — the one part of a wave `turn freeze` carries, stored as the turn's
+ * `slack-detective-waves` row when the wave was planned with `--ask`.
  *
  * The briefs and reports are prose quoting what the detectives read, unredacted at source, and a fixture's
  * redactor is an allowlist over JSON keys that cannot make prose safe to commit. So the record is what a
@@ -367,8 +398,9 @@ function writeBriefs({
  * @param args what the invocation asked for
  * @param briefs where each detective's brief and report live
  * @param wave the leads, the deferrals and the cells too wide to be either
+ * @returns the record document
  */
-function writeWaveRecord({
+function waveRecordOf({
   args,
   briefs,
   wave,
@@ -376,29 +408,22 @@ function writeWaveRecord({
   args: DetectArgs;
   briefs: readonly DetectAssignment[];
   wave: Wave;
-}): void {
-  writeFileAtomic({
-    contents: `${safeJsonStringify({
-      label: "store detect wave record",
-      space: 2,
-      value: {
-        assignments: briefs.map((each) => ({
-          briefPath: each.brief,
-          keyword: each.lead.keyword,
-          reportPath: each.report,
-          source: each.lead.source,
-        })),
-        deferred: wave.deferred.length,
-        detectives: wave.detectives,
-        kind: "store-wave",
-        question: args.question,
-        recordedAtIso: new Date().toISOString(),
-        terms: args.terms,
-        tooWide: wave.tooWide.length,
-      },
-    })}\n`,
-    path: join(args.out, WAVE_RECORD_FILE),
-  });
+}): Readonly<Record<string, unknown>> {
+  return {
+    assignments: briefs.map((each) => ({
+      briefPath: each.brief,
+      keyword: each.lead.keyword,
+      reportPath: each.report,
+      source: each.lead.source,
+    })),
+    deferred: wave.deferred.length,
+    detectives: wave.detectives,
+    kind: "store-wave",
+    question: args.question,
+    recordedAtIso: new Date().toISOString(),
+    terms: args.terms,
+    tooWide: wave.tooWide.length,
+  };
 }
 
 export const storeDetectCommand = defineCommand({ run: runStoreDetect });

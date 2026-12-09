@@ -107,11 +107,44 @@ export interface WitnessStateWriteFailedError {
   readonly path: string;
 }
 
+/** The `slack-witness-state` register could not be selected, reached or queried. */
+export interface WitnessStateStoreUnavailableError {
+  readonly code: "WITNESS_STATE_STORE_UNAVAILABLE";
+  readonly message: string;
+}
+
+/** A second listener moved the snapshot first; this gate refuses to answer rather than overwrite it. */
+export interface WitnessStateRevisionConflictError {
+  readonly code: "WITNESS_STATE_REVISION_CONFLICT";
+  readonly message: string;
+  readonly expectedRevision: number;
+}
+
 /** Every failure the witnessed-thread snapshot's read and write can produce. */
-export type WitnessStateError = WitnessStateUnreadableError | WitnessStateMalformedError | WitnessStateWriteFailedError;
+export type WitnessStateError =
+  | WitnessStateUnreadableError
+  | WitnessStateMalformedError
+  | WitnessStateWriteFailedError
+  | WitnessStateStoreUnavailableError
+  | WitnessStateRevisionConflictError;
 
 /** Factories for every {@link WitnessStateError} variant. */
 export const WitnessStateErrors = {
+  /** @returns a {@link WitnessStateRevisionConflictError} for a save whose pinned revision was no longer current */
+  revisionConflict: ({ expectedRevision }: { expectedRevision: number }): WitnessStateRevisionConflictError => ({
+    code: "WITNESS_STATE_REVISION_CONFLICT",
+    expectedRevision,
+    message:
+      `the witness snapshot moved past revision ${String(expectedRevision)} — a second listener is writing it, ` +
+      "so this one refuses to answer rather than overwrite it",
+  }),
+
+  /** @returns a {@link WitnessStateStoreUnavailableError} for a store that could not be reached */
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): WitnessStateStoreUnavailableError => ({
+    code: "WITNESS_STATE_STORE_UNAVAILABLE",
+    message: `the witness snapshot's store could not ${doing}: ${reason}`,
+  }),
+
   /** @returns a {@link WitnessStateMalformedError} naming what was wrong with the snapshot */
   malformed: ({ path, why }: { path: string; why: string }): WitnessStateMalformedError => ({
     code: "WITNESS_STATE_MALFORMED",

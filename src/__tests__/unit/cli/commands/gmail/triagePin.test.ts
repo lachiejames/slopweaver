@@ -85,14 +85,14 @@ function depsFor({
       recorded.effects.push(`lock:${slug}`);
       return ok({ release: () => recorded.effects.push(`release:${slug}`) });
     },
-    pin: ({ card }) => {
+    pin: async () => {
       recorded.effects.push("pin");
       if (pinError !== undefined) {
         return err(pinError);
       }
-      return ok({ path: `/home/live/gmail/triage-cards/${card.slug}.json` });
+      return ok(undefined);
     },
-    readCard: () => {
+    readCard: async () => {
       if (afterPin !== undefined && recorded.effects.includes("pin")) {
         return "code" in afterPin ? err(afterPin) : ok(afterPin);
       }
@@ -147,7 +147,7 @@ describe("captureThenPin", () => {
     expect(recorded.effects).toEqual(held("capture", "pin"));
     expect(recorded.diagnostics).toEqual([
       `gmail triage: stored 2 message(s) for card ${SLUG} at /home/live/gmail/card-mail/${SLUG}.json`,
-      `gmail triage: pinned 2 id(s) as card ${SLUG} at /home/live/gmail/triage-cards/${SLUG}.json; ` +
+      `gmail triage: pinned 2 id(s) as card ${SLUG} in store:gmail-triage-cards; ` +
         "3 older one(s) stay in the inbox for the next reading",
     ]);
   });

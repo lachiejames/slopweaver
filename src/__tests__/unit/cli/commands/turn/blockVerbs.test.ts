@@ -3,7 +3,7 @@
  * card frame a block writes, and the two projections a row is read through.
  */
 import { describe, expect, it } from "vitest";
-import { turnBlockPlan } from "../../../../../cli/commands/turn/block.js";
+import { turnBlockPlan } from "../../../../../cli/commands/turn/blockCard.js";
 import { blockedRowJson, blockedRowLine } from "../../../../../cli/commands/turn/blockedList.js";
 import { blockedNeedFrom, turnBlockInputs } from "../../../../../cli/commands/turn/blockInputs.js";
 import { resumeCommandFor, turnUnblockInputs } from "../../../../../cli/commands/turn/unblock.js";

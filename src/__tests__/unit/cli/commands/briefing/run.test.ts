@@ -12,6 +12,7 @@ import type { BlockedAskPremise } from "../../../../../briefing/blockedAsks.js";
 import { runBriefingCheck } from "../../../../../cli/commands/briefing/run.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { err, ok } from "../../../../../lib/result.js";
+import { AskLedgerErrors } from "../../../../../live/ask/errors.js";
 import type { SilentRow } from "../../../../../live/automation/silentRows.js";
 import { GithubLiveErrors } from "../../../../../live/github/errors.js";
 import type { PrPremise } from "../../../../../live/github/prPremise.js";
@@ -59,6 +60,7 @@ async function run({
   applyBareRefs = true,
   applyFraming = true,
   applyPrPremise = true,
+  askLedgerDown = false,
   blocked = [],
   premises = [],
   premiseReadFails = false,
@@ -72,6 +74,7 @@ async function run({
   applyBareRefs?: boolean;
   applyFraming?: boolean;
   applyPrPremise?: boolean;
+  askLedgerDown?: boolean;
   blocked?: readonly BlockedAskPremise[];
   premises?: readonly PrPremise[];
   premiseReadFails?: boolean;
@@ -102,7 +105,12 @@ async function run({
     applyPrPremise: asked({ answer: applyPrPremise }),
     applyVoice: asked({ answer: applyVoice }),
     exists: (path) => path in files,
-    readBlockedAsks: () => blocked,
+    readBlockedAsks: () =>
+      Promise.resolve(
+        askLedgerDown
+          ? err(AskLedgerErrors.storeUnavailable({ doing: "be opened", ledger: "slack-asks", reason: "down" }))
+          : ok(blocked),
+      ),
     readFile: (path) => files[path]!,
     readPrPremises: () => {
       premiseReads += 1;
@@ -112,7 +120,7 @@ async function run({
           : ok(new Map(premises.map((premise) => [premise.identity, premise]))),
       );
     },
-    readSilentRows: () => silent,
+    readSilentRows: () => Promise.resolve(silent),
     rest,
     voiceRules: ({ home }) => {
       if (realProfile) {
@@ -131,6 +139,13 @@ async function run({
 }
 
 describe("runBriefingCheck", () => {
+  it("refuses the check, naming the ledger, when the ask ledger cannot be read — never an empty list of blocks", async () => {
+    const result = await run({ askLedgerDown: true, files: { "/a.html": VALID_ARTIFACT }, rest: ["/a.html"] });
+
+    expect(result.code).toBe(EXIT_ERROR);
+    expect(result.diagnostics).toEqual(["briefing check: the slack-asks ledger's store could not be opened: down"]);
+  });
+
   it("exits zero and reports a clean pass on a well-shaped artifact", async () => {
     const result = await run({ files: { "/a.html": VALID_ARTIFACT }, rest: ["/a.html"] });
 

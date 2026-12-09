@@ -10,14 +10,14 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { runTurnDispatch } from "../../../../../../cli/commands/turn/dispatch.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
+import { unwrap } from "../../../../../../lib/result.js";
 import { parseAskLifecycleLog } from "../../../../../../live/ask/lifecycle.js";
 import { readAskLifecycleText } from "../../../../../../live/ask/store.js";
 import { buildTurnRoutingBrief } from "../../../../../../live/turn/brief.js";
 import type { RoutingJudgementInput } from "../../../../../../live/turn/judgement.js";
 import { CAPTURE_CARD, RESPOND_INLINE, RESPOND_SUBAGENT, ROUTING_INPUT } from "./fixtures.js";
-import { fixture, lastLifecycleEvent, removeFixtureDirs } from "./harness.js";
+import { fixture, lastLifecycleEvent, removeFixtureDirs, runTurnDispatch, storesFor } from "./harness.js";
 
 afterEach(removeFixtureDirs);
 
@@ -38,7 +38,7 @@ describe("turn dispatch — inline tier", () => {
       home,
     ]);
     expect(code).toBe(EXIT_OK);
-    const logged = lastLifecycleEvent<{ kind: string; tier: string }>({ home })!;
+    const logged = (await lastLifecycleEvent<{ kind: string; tier: string }>({ home }))!;
     expect(logged.kind).toBe("dispatched");
     expect(logged.tier).toBe("inline");
   });
@@ -77,7 +77,9 @@ describe("turn dispatch — continuous-drain refuses read-only-subagent, then re
     ]);
 
     expect(code).toBe(EXIT_ERROR);
-    const { events } = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
+    const { events } = parseAskLifecycleLog({
+      text: unwrap(await readAskLifecycleText({ asks: storesFor({ home }).askLedgers.asks, home })),
+    });
     expect(events.some((event) => event.kind === "dispatched")).toBe(false);
   });
 
@@ -124,7 +126,9 @@ describe("turn dispatch — continuous-drain refuses read-only-subagent, then re
     ]);
 
     expect(code).toBe(EXIT_OK);
-    const logged = lastLifecycleEvent<{ kind: string; tier: string; channel: string; messageTs: string }>({ home })!;
+    const logged = (await lastLifecycleEvent<{ kind: string; tier: string; channel: string; messageTs: string }>({
+      home,
+    }))!;
     expect(logged.kind).toBe("dispatched");
     expect(logged.tier).toBe("inline");
     expect(logged.channel).toBe("C1");
@@ -163,7 +167,7 @@ describe("turn dispatch — single-turn on the codex host admits a non-inline ti
     ]);
 
     expect(code).toBe(EXIT_OK);
-    const logged = lastLifecycleEvent<{ kind: string; tier: string }>({ home })!;
+    const logged = (await lastLifecycleEvent<{ kind: string; tier: string }>({ home }))!;
     expect(logged.kind).toBe("dispatched");
     expect(logged.tier).toBe("read-only-subagent");
   });
@@ -186,7 +190,7 @@ describe("turn dispatch — read-only-subagent, both calls", () => {
       home,
     ]);
     expect(code).toBe(EXIT_OK);
-    const logged = lastLifecycleEvent<{ kind: string; tier: string }>({ home })!;
+    const logged = (await lastLifecycleEvent<{ kind: string; tier: string }>({ home }))!;
     expect(logged.kind).toBe("dispatched");
     expect(logged.tier).toBe("read-only-subagent");
   });

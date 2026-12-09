@@ -60,7 +60,7 @@ export function identitySeams({
     taggedAccount: async () => ({ deleted: false, kind: "read", name: undefined }),
     ownerUserId: () => "U0OWNER",
     // An as-me drip carries no recipe slot key either, so the 291-8x gate never fires on this lane.
-    approvedScheduledChannels: () => [],
+    approvedScheduledChannels: () => Promise.resolve(ok([])),
     userToken: ({ home }) => {
       record.userHomes.push(home);
       if (userToken === null) {

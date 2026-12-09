@@ -8,8 +8,8 @@
  * appends, and is later folded into `compact.jsonl`. So a run that should say "found 120 new messages in
  * #incidents" has to write that down at the moment its commit returns — which is what `committed` is.
  *
- * One file per run (`./store.ts`), so a reader lists a directory and reads only the newest few runs rather than
- * scanning a register that grows for as long as the install runs.
+ * One ledger stream per run (`./store.ts`), so a reader lists a source's stream names and reads only the newest few
+ * runs rather than every line of a register that grows for as long as the install runs.
  */
 import { isRecord } from "../lib/parsers.js";
 import { safeJsonParse, safeJsonStringify } from "../lib/safeJson.js";

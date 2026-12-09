@@ -40,11 +40,17 @@
  * ask — no event, no indicator, no reviewer reaped.
  */
 
+import type { Result } from "#lib/result.js";
+
+import { logger } from "../../../lib/logger.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
 import type { AskLifecycle, DispatchedEvent } from "../../../live/ask/lifecycle.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import type { TerminalSweepAction } from "../../../live/turn/dispatch.js";
 import { inlineReviewHold } from "../../../live/turn/inlineReviewHold.js";
 import type { ReviewPosture } from "../../../live/turn/leaseJudgement.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import { undispatchedSweepAction, unroutedSweepNotice } from "../../../live/turn/undispatchedSweep.js";
 import {
   inReviewLine,
@@ -104,7 +110,8 @@ function unroutedSubjectOf({ entry }: { entry: AskLifecycle }): UnroutedSubject 
  * @param onInReview counts the held finding for the sweep's summary line
  * @param onUndispatched counts the finalised finding for the sweep's summary line
  * @param onUnrouted counts the still-routable finding for the sweep's summary line
- * @param review what this ask's review looks like on disk right now
+ * @param review what this ask's review looks like in the store right now
+ * @param stores the turn records and the ask ledgers the finding is recorded in
  * @param writeLine the sweep's own output channel
  */
 export async function settleUndispatched({
@@ -115,8 +122,10 @@ export async function settleUndispatched({
   onUndispatched,
   onUnrouted,
   review,
+  stores,
   writeLine,
 }: {
+  stores: TurnStores;
   entry: AskLifecycle;
   home: string;
   nowIso: string;
@@ -132,24 +141,14 @@ export async function settleUndispatched({
   // what gives the held line the same elapsed count the other two print, whichever side of the bound the
   // ask is on. They partition on one predicate, so at most one is ever defined; neither being defined means
   // this ask is routed or already settled and no arm of this function has anything to say about it.
-  let elapsed: number;
-  if (notice !== undefined) {
-    elapsed = notice.minutes;
-  } else if (action !== undefined) {
-    elapsed = action.minutes;
-  } else {
+  const elapsed = notice === undefined ? action?.minutes : notice.minutes;
+  if (elapsed === undefined) {
     return;
   }
   const hold = inlineReviewHold({ nowIso, review });
   if (hold !== undefined) {
-    writeLine({
-      line: inReviewLine({
-        because: hold.because,
-        minutes: elapsed,
-        spawnedAt: hold.spawnedAt,
-        subject: unroutedSubjectOf({ entry }),
-      }),
-    });
+    const subject = unroutedSubjectOf({ entry });
+    writeLine({ line: inReviewLine({ because: hold.because, minutes: elapsed, spawnedAt: hold.spawnedAt, subject }) });
     onInReview();
     return;
   }
@@ -161,7 +160,17 @@ export async function settleUndispatched({
   if (action === undefined) {
     return;
   }
-  await recordUndispatchedAsk({ entry, home, nowIso, reason: action.reason });
+  const recorded = await recordUndispatchedAsk({
+    asks: stores.askLedgers.asks,
+    entry,
+    home,
+    nowIso,
+    reason: action.reason,
+  });
+  if (recorded.isErr()) {
+    refusedRecord({ entry, error: recorded.error });
+    return;
+  }
   writeLine({ line: neverDispatchedLine({ reason: action.reason, subject: unroutedSubjectOf({ entry }) }) });
   onUndispatched();
 }
@@ -181,6 +190,7 @@ export async function settleUndispatched({
  * @param entry the ask being swept
  * @param home the resolved state home
  * @param nowIso the instant this finding was reached
+ * @param stores the turn records and the ask ledgers the finding is recorded in
  * @param writeLine the sweep's own output channel
  */
 export async function settleSweptTerminal({
@@ -190,6 +200,7 @@ export async function settleSweptTerminal({
   entry,
   home,
   nowIso,
+  stores,
   writeLine,
 }: {
   action: TerminalSweepAction;
@@ -198,36 +209,86 @@ export async function settleSweptTerminal({
   entry: AskLifecycle;
   home: string;
   nowIso: string;
+  stores: TurnStores;
   writeLine: (input: { line: string }) => void;
 }): Promise<void> {
   const ask = `${entry.channel}/${entry.messageTs}`;
+  const asks = stores.askLedgers.asks;
   // Every arm below is TERMINAL for the ask, so every one of them owes its reviewer a release: nothing can
   // consume a verdict for an ask the sweep has just finalised, and the worker that was supposed to run
   // `turn review --close` is by definition not coming back. `./reviewReap.ts` never throws.
-  await reapAskReviewer({ askIdentity: entry, home, terminal: action.kind });
+  await reapAskReviewer({ askIdentity: entry, home, terminal: action.kind, turnRecords: stores.turnRecords });
+  const firstAnswerIso = entry.firstAnswer?.tsIso;
+  const settled = await recordTerminal({ action, asks, dispatched, entry, firstAnswerIso, home, nowIso });
+  if (settled.isErr()) {
+    refusedRecord({ entry, error: settled.error });
+    return;
+  }
   if (action.kind === "worker-failed") {
-    await recordWorkerFailure({ dispatched, entry, home, nowIso, reason: action.reason });
     writeLine({ line: `worker-failed (finalised, stranded — one re-dispatch pending): ${ask} — ${action.reason}` });
     counters.onFailed();
     return;
   }
-  const firstAnswerIso = entry.firstAnswer?.tsIso;
   if (action.kind === "lease-expired") {
-    await recordLeaseExpiry({ dispatched, entry, home, nowIso });
     const posted = firstAnswerIso === undefined ? "" : `, first answer posted ${firstAnswerIso}`;
     writeLine({ line: `lease-expired (re-judgement candidate${posted}): ${ask}` });
     counters.onExpired();
     return;
   }
-  if (firstAnswerIso !== undefined) {
-    await recordFollowThroughStopped({ dispatched, entry, firstAnswerIso, home, nowIso });
-    writeLine({
-      line: `phantom (nothing running, re-dispatch candidate): ${ask} — ${action.reason} after its first answer ${firstAnswerIso}`,
-    });
-    counters.onPhantom();
-    return;
-  }
-  await recordPhantomDispatch({ dispatched, entry, home, nowIso, reason: action.reason });
-  writeLine({ line: `phantom (nothing running, re-dispatch candidate): ${ask} — ${action.reason}` });
+  const after = firstAnswerIso === undefined ? "" : ` after its first answer ${firstAnswerIso}`;
+  writeLine({ line: `phantom (nothing running, re-dispatch candidate): ${ask} — ${action.reason}${after}` });
   counters.onPhantom();
+}
+
+/**
+ * Record the terminal finding's durable event and finalise the ask's indicators — the arm per finding.
+ *
+ * @param action the terminal finding
+ * @param asks the ask lifecycle the event is appended to
+ * @param dispatched the ask's own last `dispatched` event
+ * @param entry the ask being swept
+ * @param firstAnswerIso when the dispatch's first answer was posted, if it was
+ * @param home the resolved state home
+ * @param nowIso the instant this finding was reached
+ * @returns nothing, or the ask ledger's refusal (and then nothing was finalised)
+ */
+async function recordTerminal({
+  action,
+  asks,
+  dispatched,
+  entry,
+  firstAnswerIso,
+  home,
+  nowIso,
+}: {
+  action: TerminalSweepAction;
+  asks: AskLifecyclePort;
+  dispatched: DispatchedEvent;
+  entry: AskLifecycle;
+  firstAnswerIso: string | undefined;
+  home: string;
+  nowIso: string;
+}): Promise<Result<void, AskLedgerError>> {
+  if (action.kind === "worker-failed") {
+    return recordWorkerFailure({ asks, dispatched, entry, home, nowIso, reason: action.reason });
+  }
+  if (action.kind === "lease-expired") {
+    return recordLeaseExpiry({ asks, dispatched, entry, home, nowIso });
+  }
+  if (firstAnswerIso !== undefined) {
+    return recordFollowThroughStopped({ asks, dispatched, entry, firstAnswerIso, home, nowIso });
+  }
+  return recordPhantomDispatch({ asks, dispatched, entry, home, nowIso, reason: action.reason });
+}
+
+/**
+ * Say that the ask ledger refused a finding's event, so nothing was finalised and the next sweep tries again.
+ *
+ * @param entry the ask being swept
+ * @param error the ledger's refusal
+ */
+function refusedRecord({ entry, error }: { entry: AskLifecycle; error: AskLedgerError }): void {
+  logger.error({
+    msg: `turn dispatch --sweep: ${entry.channel}/${entry.messageTs} — not finalised, the ask ledger refused its event: ${error.message}`,
+  });
 }

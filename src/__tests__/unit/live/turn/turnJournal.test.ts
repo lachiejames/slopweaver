@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import type { AskIdentity } from "../../../../live/ask/identity.js";
 import {
   type AnswerEditedRow,
@@ -11,7 +12,11 @@ import {
   reviewedBytesStillInHand,
   turnJournalLine,
 } from "../../../../live/turn/turnJournal.js";
-import { appendTurnJournalRow, readTurnJournal, turnJournalPath } from "../../../../live/turn/turnJournalStore.js";
+import { appendTurnJournalRow, readTurnJournal } from "../../../../live/turn/turnJournalStore.js";
+import { TurnRecordErrors } from "../../../../live/turn/turnRecordErrors.js";
+import { stateHomePaths } from "../../../../stateHome.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../ledgerFake.js";
+import { inMemoryTurnStores } from "../../../turnStoresFake.js";
 
 const ASK: AskIdentity = {
   channel: "CFIXTUREAA",
@@ -81,31 +86,74 @@ describe("parseTurnJournal", () => {
 });
 
 describe("the store", () => {
-  it("reads an EMPTY journal for a turn that has written nothing", () => {
-    expect(readTurnJournal({ askIdentity: ASK, home: tempHome() })).toEqual([]);
+  const ASK_KEY = "CFIXTUREAA-1788416854.480579";
+
+  /** Fresh in-memory turn stores. */
+  function stores(): ReturnType<typeof inMemoryTurnStores> {
+    return inMemoryTurnStores({ now: () => new Date("2026-12-01T00:00:00.000Z") });
+  }
+
+  it("reads an EMPTY journal for a turn that has written nothing", async () => {
+    const { stores: turn } = stores();
+    expect(
+      unwrap(await readTurnJournal({ askIdentity: ASK, home: tempHome(), turnRecords: turn.turnRecords })),
+    ).toEqual([]);
   });
 
-  it("appends rows and reads them back in order", () => {
+  it("appends rows and reads them back in order, one stream per ask keyed like the dispatch record", async () => {
+    const { stores: turn, fakes } = stores();
     const home = tempHome();
     const first = edit({ atIso: "2026-09-03T07:56:59.568Z", reason: "first" });
-    appendTurnJournalRow({ askIdentity: ASK, home, row: first });
+    unwrap(await appendTurnJournalRow({ askIdentity: ASK, home, row: first, turnRecords: turn.turnRecords }));
     const second = edit({ atIso: "2026-09-03T08:13:02.101Z", reason: "second" });
-    appendTurnJournalRow({ askIdentity: ASK, home, row: second });
-    expect(readTurnJournal({ askIdentity: ASK, home })).toEqual([first, second]);
+    unwrap(await appendTurnJournalRow({ askIdentity: ASK, home, row: second, turnRecords: turn.turnRecords }));
+    expect(unwrap(await readTurnJournal({ askIdentity: ASK, home, turnRecords: turn.turnRecords }))).toEqual([
+      first,
+      second,
+    ]);
+    expect(fakes.journal.store.lines.map((line) => line.stream)).toStrictEqual([ASK_KEY, ASK_KEY]);
   });
 
-  it("keys the file by channel and addressing timestamp, exactly as the dispatch record is keyed", () => {
+  it("steps over a line that will not parse, keeping the rows around it", async () => {
+    const { stores: turn, fakes } = stores();
     const home = tempHome();
-    expect(turnJournalPath({ askIdentity: ASK, home })).toBe(
-      join(home, "live", "slack", "turn-journal", "CFIXTUREAA-1788416854.480579.jsonl"),
+    const row = edit({ atIso: "2026-09-03T07:56:59.568Z", reason: "why" });
+    await fakes.journal.append({ home, line: "not json at all", stream: ASK_KEY, uniqueKey: undefined });
+    unwrap(await appendTurnJournalRow({ askIdentity: ASK, home, row, turnRecords: turn.turnRecords }));
+    expect(unwrap(await readTurnJournal({ askIdentity: ASK, home, turnRecords: turn.turnRecords }))).toEqual([row]);
+  });
+
+  it("imports the retired journal file once, and never reads an edit to it afterwards", async () => {
+    const { stores: turn } = stores();
+    const home = tempHome();
+    const row = edit({ atIso: "2026-09-03T07:56:59.568Z", reason: "retired" });
+    const dir = stateHomePaths({ home }).live.slack.turnJournal;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${ASK_KEY}.jsonl`), turnJournalLine({ row }), "utf8");
+
+    expect(unwrap(await readTurnJournal({ askIdentity: ASK, home, turnRecords: turn.turnRecords }))).toEqual([row]);
+    writeFileSync(join(dir, `${ASK_KEY}.jsonl`), "", "utf8");
+    expect(unwrap(await readTurnJournal({ askIdentity: ASK, home, turnRecords: turn.turnRecords }))).toEqual([row]);
+  });
+
+  it("refuses on an outage rather than reading as empty — or reading the retired file left in place", async () => {
+    const { stores: turn, fakes } = stores();
+    const home = tempHome();
+    const row = edit({ atIso: "2026-09-03T07:56:59.568Z", reason: "stored" });
+    unwrap(await appendTurnJournalRow({ askIdentity: ASK, home, row, turnRecords: turn.turnRecords }));
+    const dir = stateHomePaths({ home }).live.slack.turnJournal;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${ASK_KEY}.jsonl`), turnJournalLine({ row: { ...row, reason: "retired" } }), "utf8");
+
+    fakes.journal.failNext({ code: "storeUnavailable" });
+    expect(unwrapErr(await readTurnJournal({ askIdentity: ASK, home, turnRecords: turn.turnRecords }))).toStrictEqual(
+      TurnRecordErrors.storeUnavailable({
+        doing: "be opened",
+        reason: LEDGER_FAKE_OUTAGE_REASON,
+        register: "slack-turn-journal",
+      }),
     );
-  });
-
-  it("reads an unreadable journal as empty rather than throwing", () => {
-    const home = tempHome();
-    appendTurnJournalRow({ askIdentity: ASK, home, row: edit({ atIso: "2026-09-03T07:56:59.568Z", reason: "why" }) });
-    writeFileSync(turnJournalPath({ askIdentity: ASK, home }), "not json at all\n", "utf8");
-    expect(readTurnJournal({ askIdentity: ASK, home })).toEqual([]);
+    expect(unwrap(await readTurnJournal({ askIdentity: ASK, home, turnRecords: turn.turnRecords }))).toEqual([row]);
   });
 });
 

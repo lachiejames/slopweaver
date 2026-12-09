@@ -19,13 +19,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { unwrap } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
 import { asksHoldingWorkers } from "../../../live/standing/respawn.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayAskLogText, replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -82,28 +83,30 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   }
 }
 
-/** Materialise the fixture and hand back the ask every verb below is addressed by. */
-function materialise(): AskIdentity {
-  const manifest = materialiseFixture({ into: home, slug: SLUG });
-  return { channel: manifest.ask.channel, messageTs: manifest.ask.messageTs, threadTs: manifest.ask.threadTs };
-}
-
 /** Sweep the materialised home at one instant. */
 function sweepAt({ nowIso }: { nowIso: string }): { status: number; output: string } {
   return runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", nowIso, "--home", home] });
 }
 
 /** How many asks `session respawn loop` would count as in flight in this home — its quiet-moment gate. */
-function asksInFlight(): number {
-  const lifecycles = [
-    ...foldAskLifecycle({ events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events }).values(),
-  ];
+async function asksInFlight(): Promise<number> {
+  const text = await replayAskLogText({ home });
+  const lifecycles = [...foldAskLifecycle({ events: parseAskLifecycleLog({ text }).events }).values()];
   return asksHoldingWorkers({ isIgnored: () => false, lifecycles });
 }
 
 describe("replay: ready-marker-past-its-lease-15sep", () => {
-  it("froze a ready marker inside the lease, a released broken review, and no ending", () => {
-    const askIdentity = materialise();
+  const lane = replayStoreLane({ prefix: "ready_marker_past_its_lease" });
+
+  /** Materialise the fixture, select a fresh store for it, and hand back the ask every verb below is addressed by. */
+  const materialise = async (): Promise<AskIdentity> => {
+    const manifest = materialiseFixture({ into: home, slug: SLUG });
+    await lane.select({ home });
+    return { channel: manifest.ask.channel, messageTs: manifest.ask.messageTs, threadTs: manifest.ask.threadTs };
+  };
+
+  it("froze a ready marker inside the lease, a released broken review, and no ending", async () => {
+    const askIdentity = await materialise();
     const manifest = materialiseFixture({ into: join(workspace, "manifest-read"), slug: SLUG });
     expect(manifest.through).toBe("dispatched");
     expect(manifest.replayNowIso).toBe(AT_THE_INCIDENT);
@@ -117,29 +120,29 @@ describe("replay: ready-marker-past-its-lease-15sep", () => {
     expect(marker.recordedAtIso).toBe("2026-09-15T00:38:47.467Z");
     expect(marker.leaseExpiresAt).toBe("2026-09-15T01:57:14.109Z");
     // Nothing holds the clock: the review record is released and its last round is not a usable verdict.
-    expect(reviewPostureOf({ askIdentity, home })).toEqual({
+    expect(unwrap(await reviewPostureOf({ askIdentity, home, turnRecords: replayStores().turnRecords }))).toEqual({
       hasUsableVerdict: false,
       inFlight: false,
       recordOpen: false,
       spawnedAt: "2026-09-15T00:39:52.771Z",
     });
-    expect(asksInFlight()).toBe(1);
+    expect(await asksInFlight()).toBe(1);
   });
 
-  it("still reports the ready marker as ready inside its lease", () => {
-    materialise();
+  it("still reports the ready marker as ready inside its lease", async () => {
+    await materialise();
     expect(sweepAt({ nowIso: INSIDE_THE_LEASE }).output).toContain(SWEEP_READY);
-    expect(asksInFlight()).toBe(1);
+    expect(await asksInFlight()).toBe(1);
   });
 
-  it("abandons the turn on its lease at the incident instant, releasing the respawn gate", () => {
+  it("abandons the turn on its lease at the incident instant, releasing the respawn gate", async () => {
     // This used to print `1 ready … 0 lease-expired` and the ask held its dispatch forever.
-    const askIdentity = materialise();
+    const askIdentity = await materialise();
     const swept = sweepAt({ nowIso: AT_THE_INCIDENT });
     expect(swept.output).toContain(
       `lease-expired (re-judgement candidate): ${askIdentity.channel}/${askIdentity.messageTs}`,
     );
     expect(swept.output).toContain(SWEEP_EXPIRED);
-    expect(asksInFlight()).toBe(0);
+    expect(await asksInFlight()).toBe(0);
   });
 });

@@ -30,13 +30,14 @@ import type { AskLifecycle, UnblockedEvent } from "../../../live/ask/lifecycle.j
 import { appendAskLifecycleEvent, capturedAskFor } from "../../../live/ask/store.js";
 import { resumedCardDetail } from "../../../live/turn/blockedOnHuman.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { liveChecklistAdvancer } from "../../../live/turn/poster.js";
 import { nowLine, progressChecklistSteps, stillWorkingLead } from "../../../live/turn/progressCard.js";
 import { appendProgressLogEvent, type ProgressStageEvent, readProgressLog } from "../../../live/turn/progressLog.js";
 import { turnTaskLabel } from "../../../live/turn/taskLabel.js";
 import type { SupervisorSession } from "../../../supervisor/session.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { productionMonitorDeps } from "../monitor/deps.js";
 import { chromeFromProfile, turnChromeFrom } from "../slack/wiring.js";
@@ -127,8 +128,37 @@ export async function runTurnUnblock(argv: readonly string[]): Promise<number> {
       usage: TURN_UNBLOCK_USAGE,
     });
   }
-  const home = cardEditHome({ values });
-  const ask = capturedAskFor({ channel: read.channel, home, messageTs: read.messageTs });
+  // The composition root: built once, here, and handed down.
+  return unblock({ home: cardEditHome({ values }), read, stores: turnStores(), values });
+}
+
+/**
+ * Lift one block, once every argument is known good: record the `unblocked` event, clear a sign-in card, and move the
+ * card the hourglass stood on. A ledger that cannot be read or written refuses before anything moves.
+ *
+ * @param home the resolved state home
+ * @param read the channel, message ts and note the caller named
+ * @param stores the turn records and the ask ledgers
+ * @param values the parsed flag values
+ * @returns the process exit code
+ */
+async function unblock({
+  home,
+  read,
+  stores,
+  values,
+}: {
+  home: string;
+  read: { readonly channel: string; readonly messageTs: string; readonly note: string };
+  stores: TurnStores;
+  values: Readonly<Record<string, string | boolean>>;
+}): Promise<number> {
+  const asks = stores.askLedgers.asks;
+  const captured = await capturedAskFor({ asks, channel: read.channel, home, messageTs: read.messageTs });
+  if (captured.isErr()) {
+    return refuseWith({ code: EXIT_ERROR, errors: [`turn unblock: ${captured.error.message}`] });
+  }
+  const ask = captured.value;
   const blocked = ask?.blockedOnHuman;
   if (ask === undefined || blocked === undefined) {
     logger.error({
@@ -150,49 +180,50 @@ export async function runTurnUnblock(argv: readonly string[]): Promise<number> {
     logger.out({ line: "dry run — nothing was recorded and the card was not touched." });
     return EXIT_OK;
   }
-  appendAskLifecycleEvent({ event, home });
+  const recorded = await appendAskLifecycleEvent({ asks, event, home });
+  if (recorded.isErr()) {
+    return refuseWith({ code: EXIT_ERROR, errors: [`turn unblock: nothing was lifted — ${recorded.error.message}`] });
+  }
   if (blocked.signInOrigin !== undefined) {
     // The sign-in card leaves with the block, not a supervisor tick later.
     await fireTurnSignedOut({ bySession: "turn unblock", deps: productionMonitorDeps(), home, verb: "turn unblock" });
   }
-  const card = await resumeCard({ ask, home, note: read.note, values });
-  logger.out({ line: `turn unblock: ${ask.channel}/${ask.messageTs} is moving again — ${read.note} [card=${card}]` });
+  const card = await resumeCard({ ask, home, note: read.note, stores, values });
+  logger.out({
+    line: `turn unblock: ${ask.channel}/${ask.messageTs} is moving again — ${read.note} [card=${card.phrase}]`,
+  });
   logger.out({ line: `resume it in this session with: ${resumeCommandFor({ ask })}` });
-  return EXIT_OK;
+  // The block is lifted either way; a card write the store would not record exits non-zero, as the append did.
+  return card.recorded ? EXIT_OK : EXIT_ERROR;
 }
 
 /**
- * Put the card's last step back to running, with what the owner did under it.
- *
- * Best-effort and REPORTED: the block is already lifted in the log by the time this runs, and a card edit
- * that fails must not undo that — the durable state is what every other reader depends on, and a stale card
- * is visibly stale where a lost `unblocked` event is invisible.
+ * The live checklist advancer a resumed card is edited through, its provenance naming the session that unblocked
+ * it (or `--model` when given).
  *
  * @param ask the folded ask being resumed
  * @param home the resolved state home
- * @param note what the owner did, in the unblocking session's own words
- * @param values the parsed flag values, for `--brief`, `--model` and `--session-url`
- * @returns a short phrase naming what happened to the card, for the verb's own output line
+ * @param ready the card edit's inputs: the started card, the supervisor and the bot token
+ * @param stores the turn stores the ask ledger sits in
+ * @param values the parsed flag values, for `--model`
+ * @returns the advancer
  */
-async function resumeCard({
+function resumeAdvancer({
   ask,
   home,
-  note,
+  ready,
+  stores,
   values,
 }: {
   ask: AskLifecycle;
   home: string;
-  note: string;
+  ready: Exclude<ReturnType<typeof resumeCardInputs>, string>;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
-}): Promise<string> {
-  const ready = resumeCardInputs({ ask, home, values });
-  if (typeof ready === "string") {
-    return ready;
-  }
-  const { stages, timeline } = readProgressLog({ askIdentity: ask, home });
-  const detail = resumedCardDetail({ note });
-  const advancer = liveChecklistAdvancer({
+}): ReturnType<typeof liveChecklistAdvancer> {
+  return liveChecklistAdvancer({
     askIdentity: ask,
+    asks: stores.askLedgers.asks,
     doorLedger: doorLedgerPort(),
     home,
     provenance: {
@@ -207,6 +238,51 @@ async function resumeCard({
     turnChrome: turnChromeFrom({ chrome: chromeFromProfile({ home }) }),
     turnId: ready.started.turnId,
   });
+}
+
+/**
+ * Put the card's last step back to running, with what the owner did under it.
+ *
+ * Best-effort and REPORTED: the block is already lifted in the log by the time this runs, and a card edit
+ * that fails must not undo that — the durable state is what every other reader depends on, and a stale card
+ * is visibly stale where a lost `unblocked` event is invisible.
+ *
+ * @param ask the folded ask being resumed
+ * @param home the resolved state home
+ * @param note what the owner did, in the unblocking session's own words
+ * @param stores the turn records and the ask ledgers
+ * @param values the parsed flag values, for `--brief`, `--model` and `--session-url`
+ * @returns a short phrase naming what happened to the card, for the verb's own output line, and `recorded: false`
+ *   only when the card moved and the store refused to record that write — the one arm the caller exits non-zero on
+ */
+async function resumeCard({
+  ask,
+  home,
+  note,
+  stores,
+  values,
+}: {
+  ask: AskLifecycle;
+  home: string;
+  note: string;
+  stores: TurnStores;
+  values: Readonly<Record<string, string | boolean>>;
+}): Promise<{ phrase: string; recorded: boolean }> {
+  const ready = resumeCardInputs({ ask, home, values });
+  if (typeof ready === "string") {
+    return { phrase: ready, recorded: true };
+  }
+  const log = await readProgressLog({ askIdentity: ask, home, turnRecords: stores.turnRecords });
+  if (log.isErr()) {
+    return { phrase: `not touched — ${log.error.message}`, recorded: true };
+  }
+  const warned = await budgetWarned({ askIdentity: ask, home, nowIso: new Date().toISOString(), stores });
+  if (warned.isErr()) {
+    return { phrase: `not touched — ${warned.error.message}`, recorded: true };
+  }
+  const { stages, timeline } = log.value;
+  const detail = resumedCardDetail({ note });
+  const advancer = resumeAdvancer({ ask, home, ready, stores, values });
   const outcome = await attemptChecklistAdvance({
     advanceWorking: (plan) => advancer.advanceWorking(plan),
     plan: {
@@ -216,20 +292,24 @@ async function resumeCard({
         nowDetail: resumeNowDetail({ askTs: ask.messageTs, detail, stages }),
         question: ready.question,
         timeline,
-        warned: budgetWarned({ askIdentity: ask, home, nowIso: new Date().toISOString() }),
+        warned: warned.value,
       }),
       task: turnTaskLabel({ question: ready.question }),
     },
   });
   if (outcome.kind === "failed") {
-    return `NOT advanced — ${outcome.reason}`;
+    return { phrase: `NOT advanced — ${outcome.reason}`, recorded: true };
   }
-  appendProgressLogEvent({
+  const written = await appendProgressLogEvent({
     askIdentity: ask,
     event: { detail, kind: "card-write", stageCount: stages.length, tsIso: new Date().toISOString() },
     home,
+    turnRecords: stores.turnRecords,
   });
-  return "resumed";
+  if (written.isErr()) {
+    return { phrase: `resumed, but its progress row was not recorded — ${written.error.message}`, recorded: false };
+  }
+  return { phrase: "resumed", recorded: true };
 }
 
 /**

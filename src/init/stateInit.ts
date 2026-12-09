@@ -98,16 +98,11 @@ export function runInit({ home }: { home?: string } = {}): InitReport {
     ensureDir({ path: paths.knowledge }),
     ensureDir({ path: paths.ledgers }),
     ensurePrivateDir({ path: paths.secrets }),
-    // PRIVATE: `live/` holds the bot's per-turn records, which name people and threads, so it is owner-only for
-    // the same reason `secrets/` is. Unredacted downloads live in the home's cache directory (`src/homeCache.ts`).
-    ensurePrivateDir({ path: paths.live.root }),
-    ensurePrivateDir({ path: paths.live.slack.root }),
-    ensurePrivateDir({ path: paths.live.slack.dispatches }),
-    // PRIVATE: `live/recipe/` is the scheduled-recipe scheduler's own state, same owner-only treatment as
-    // the rest of `live/` for the same reason — a job request/result carries real recipe evidence.
-    ensurePrivateDir({ path: paths.live.recipe.root }),
+    // No `live/`: every record that lived there is a store row now, and its retired file is only ever READ, once, by
+    // that register's import. Process-lifetime state lives in the runtime directory (`src/stateRuntime.ts`) and
+    // rebuildable downloads in the cache directory (`src/homeCache.ts`).
     // PRIVATE: `judgement/` holds the profile mined from first-person material (voice dictation, a prior
-    // bot's decision history) — owner-only for the same reason `live/` is: nothing else may read it.
+    // bot's decision history) — owner-only for the same reason `secrets/` is: nothing else may read it.
     ensurePrivateDir({ path: paths.judgement.root }),
     seedFile({ content: `${JSON.stringify({ version: STATE_HOME_VERSION }, null, 2)}\n`, path: paths.homeVersion }),
     seedFile({ content: readTemplate({ name: "profile.template.json" }), path: paths.profileJson }),

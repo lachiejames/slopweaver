@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,9 +18,13 @@ import {
 } from "../../../../../cli/commands/automation/propagateSeatOpen.js";
 import { EXIT_DEFERRED, EXIT_ERROR } from "../../../../../cli/exitCodes.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
-import type { PassSession } from "../../../../../live/resync/propagationBatch.js";
-import { readActiveBatch, readPropagationRecord } from "../../../../../live/resync/propagationStore.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import type { PassSession, PropagationBatch } from "../../../../../live/resync/propagationBatch.js";
+import type { PropagationPort } from "../../../../../live/resync/propagationStore.js";
+import {
+  type MemoryPropagationRegisters,
+  memoryPropagationPort,
+  memoryPropagationRegisters,
+} from "../../../../recipeStore/propagationFake.js";
 
 const NOW = "2026-09-27T14:30:00.000Z";
 
@@ -35,14 +39,25 @@ interface Seen {
 }
 
 let home = "";
+// One store per test: every verb and every sync a test runs sees the same registers.
+let registers: MemoryPropagationRegisters;
+let propagation: PropagationPort;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "propagate-home-"));
+  registers = memoryPropagationRegisters();
+  propagation = memoryPropagationPort({ registers });
 });
 
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
+
+/** The open pass as the store holds it now, or null when none is open. */
+async function openBatch(): Promise<PropagationBatch | null> {
+  const read = unwrap(await propagation.readActiveBatch({ home }));
+  return read === undefined ? null : read.batch;
+}
 
 /** Plain fake edges — no mocks — recording every landing read, register and spawn. */
 function fakeDeps({
@@ -65,6 +80,7 @@ function fakeDeps({
       return `${String(minted).padStart(8, "0")}-batch`;
     },
     now: () => NOW,
+    propagation,
     repositories: () => ({ slugs: ["lachiejames/slopweaver"], unresolved: [] }),
     seatAdmitted: () => admitted,
     seatEdges: {
@@ -126,8 +142,7 @@ describe("propagateCorpusSync", () => {
       status: "re-derived",
       surface: "pull-requests-review-state",
     });
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
-    expect(unwrap(readPropagationRecord({ dir, propagationId: record.propagationId }))).toEqual(record);
+    expect(unwrap(await propagation.readRecord({ home, propagationId: record.propagationId }))).toEqual(record);
   });
 
   it("takes no landing reading after a source the review state does not read", async () => {
@@ -146,7 +161,7 @@ describe("propagateCorpusSync", () => {
     for (const source of SOURCES) {
       await propagateCorpusSync({ deps, sync: sync({ recipeId: `resync-corpus-${source}`, source }) });
     }
-    const batch = unwrap(readActiveBatch({ dir: stateHomePaths({ home }).live.recipe.propagationDir }))!;
+    const batch = (await openBatch())!;
 
     expect(seen.registered.length).toBe(1);
     expect(seen.spawned).toEqual([[batch.seat.slug, "--model", PASS_MODEL, "--home", home, "--harness", "cmux"]]);
@@ -159,17 +174,16 @@ describe("propagateCorpusSync", () => {
     expect(batch.seat.slug).toBe("corpus-propagation-pass-2026-09-27-00000001");
   });
 
-  it("saves the seat's harness before the spawn, so a process dying mid-spawn leaves it on disk", async () => {
+  it("saves the seat's harness before the spawn, so a process dying mid-spawn leaves it in the store", async () => {
     const seen = seenSink();
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
     const base = fakeDeps({ seen });
     const atSpawn: (string | null)[] = [];
     const deps: CorpusPropagationDeps = {
       ...base,
       seatEdges: {
         ...base.seatEdges,
-        openSession: ({ argv }) => {
-          atSpawn.push(unwrap(readActiveBatch({ dir }))!.seat.harness);
+        openSession: async ({ argv }) => {
+          atSpawn.push((await openBatch())!.seat.harness);
           return base.seatEdges.openSession({ argv });
         },
       },
@@ -201,7 +215,7 @@ describe("propagateCorpusSync", () => {
       deps: fakeDeps({ seen, session: "gone" }),
       sync: sync({ recipeId: "resync-corpus-slack", source: "slack" }),
     });
-    const batch = unwrap(readActiveBatch({ dir: stateHomePaths({ home }).live.recipe.propagationDir }))!;
+    const batch = (await openBatch())!;
     expect(seen.spawned.map((argv) => argv[0])).toEqual([
       "corpus-propagation-pass-2026-09-27-00000001",
       batch.seat.slug,
@@ -210,9 +224,8 @@ describe("propagateCorpusSync", () => {
     expect(batch.revision).toBe(2);
   });
 
-  it("writes a lapsed pass's fresh slug to disk BEFORE spawning it, so a failed save cannot lose it", async () => {
+  it("writes a lapsed pass's fresh slug to the store BEFORE spawning it, so a failed save cannot lose it", async () => {
     const seen = seenSink();
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
     await propagateCorpusSync({ deps: fakeDeps({ seen }), sync: sync() });
     const onDiskAtSpawn: string[] = [];
     const gone = fakeDeps({ seen, session: "gone" });
@@ -220,8 +233,8 @@ describe("propagateCorpusSync", () => {
       ...gone,
       seatEdges: {
         ...gone.seatEdges,
-        openSession: ({ argv }) => {
-          onDiskAtSpawn.push(unwrap(readActiveBatch({ dir }))!.seat.slug);
+        openSession: async ({ argv }) => {
+          onDiskAtSpawn.push((await openBatch())!.seat.slug);
           return gone.seatEdges.openSession({ argv });
         },
       },
@@ -255,8 +268,7 @@ describe("propagateCorpusSync", () => {
   it("stamps a failed spawn on the seat, and a retry spawns again without registering twice", async () => {
     const seen = seenSink();
     await propagateCorpusSync({ deps: fakeDeps({ seen, spawnExit: 1 }), sync: sync() });
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
-    const failed = unwrap(readActiveBatch({ dir }))!;
+    const failed = (await openBatch())!;
     expect([failed.seat.registeredAtIso, failed.seat.seatedAtIso, failed.seat.lastProblem]).toEqual([
       NOW,
       null,
@@ -269,18 +281,17 @@ describe("propagateCorpusSync", () => {
     });
     expect(code).toBe(0);
     expect([seen.registered.length, seen.spawned.length]).toEqual([1, 2]);
-    expect(unwrap(readActiveBatch({ dir }))!.seat.seatedAtIso).toBe(NOW);
+    expect((await openBatch())!.seat.seatedAtIso).toBe(NOW);
   });
 
   it("opens a --seat --harness app pass as an app card, records it, and asks the app — not cmux — whether it stands", async () => {
     const seen = seenSink();
     await propagateCorpusSync({ deps: fakeDeps({ admitted: false, seen }), sync: sync() });
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
     const code = await runRecipePropagate({
       argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--harness", "app", "--home", home],
       deps: { propagation: fakeDeps({ seen }), writeDiagnostic: () => undefined },
     });
-    const batch = unwrap(readActiveBatch({ dir }))!;
+    const batch = (await openBatch())!;
     expect([code, batch.seat.harness, seen.spawned.at(-1)!.slice(-2)]).toEqual([0, "app", ["--harness", "app"]]);
 
     // A later sync finds the app pass gone and reseats it where it was, on the app, naming no harness itself.
@@ -288,7 +299,7 @@ describe("propagateCorpusSync", () => {
       deps: fakeDeps({ seen, session: "gone" }),
       sync: sync({ recipeId: "resync-corpus-slack", source: "slack" }),
     });
-    const reseated = unwrap(readActiveBatch({ dir }))!;
+    const reseated = (await openBatch())!;
     expect(seen.asked).toEqual([`app:${batch.seat.slug}`]);
     expect([reseated.seat.harness, seen.spawned.at(-1)!.slice(-2)]).toEqual(["app", ["--harness", "app"]]);
     expect(reseated.seat.slug).not.toBe(batch.seat.slug);
@@ -297,17 +308,16 @@ describe("propagateCorpusSync", () => {
   it("reseats a pass seated on cmux on cmux", async () => {
     const seen = seenSink();
     await propagateCorpusSync({ deps: fakeDeps({ admitted: false, seen }), sync: sync() });
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
     await runRecipePropagate({
       argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--harness", "cmux", "--home", home],
       deps: { propagation: fakeDeps({ seen }), writeDiagnostic: () => undefined },
     });
-    const batch = unwrap(readActiveBatch({ dir }))!;
+    const batch = (await openBatch())!;
     await propagateCorpusSync({
       deps: fakeDeps({ seen, session: "gone" }),
       sync: sync({ recipeId: "resync-corpus-slack", source: "slack" }),
     });
-    const reseated = unwrap(readActiveBatch({ dir }))!;
+    const reseated = (await openBatch())!;
     expect(seen.asked).toEqual([`cmux:${batch.seat.slug}`]);
     expect([reseated.seat.harness, seen.spawned.at(-1)!.slice(-2)]).toEqual(["cmux", ["--harness", "cmux"]]);
   });
@@ -315,20 +325,18 @@ describe("propagateCorpusSync", () => {
   it("asks the harness an earlier failed attempt spawned on before spawning again, whatever this attempt names", async () => {
     const seen = seenSink();
     await propagateCorpusSync({ deps: fakeDeps({ seen, spawnExit: 1 }), sync: sync() });
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
-    expect(unwrap(readActiveBatch({ dir }))!.seat.harness).toBe("cmux");
+    expect((await openBatch())!.seat.harness).toBe("cmux");
     await runRecipePropagate({
       argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--harness", "app", "--home", home],
       deps: { propagation: fakeDeps({ seen, session: "open" }), writeDiagnostic: () => undefined },
     });
-    const batch = unwrap(readActiveBatch({ dir }))!;
+    const batch = (await openBatch())!;
     expect([seen.asked, seen.spawned.length, batch.seat.harness]).toEqual([[`cmux:${batch.seat.slug}`], 1, "cmux"]);
   });
 
   it("exits 4 on --seat when the spawn backoff defers the spawn, and keeps the batch unseated for the next attempt", async () => {
     const seen = seenSink();
     await propagateCorpusSync({ deps: fakeDeps({ seen, spawnExit: EXIT_DEFERRED }), sync: sync() });
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
 
     const code = await runRecipePropagate({
       argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--home", home],
@@ -337,7 +345,7 @@ describe("propagateCorpusSync", () => {
         writeDiagnostic: () => undefined,
       },
     });
-    const batch = unwrap(readActiveBatch({ dir }))!;
+    const batch = (await openBatch())!;
     expect([code, batch.seat.seatedAtIso, batch.seat.lastProblem, seen.spawned.length]).toEqual([
       EXIT_DEFERRED,
       null,
@@ -348,47 +356,45 @@ describe("propagateCorpusSync", () => {
 
   it("still exits 4 on --seat when the deferral's marker cannot be saved, leaving the batch unseated", async () => {
     const seen = seenSink();
-    // The first attempt fails outright, so the batch on disk carries a plain failure, never the deferral marker.
+    // The first attempt fails outright, so the stored batch carries a plain failure, never the deferral marker.
     await propagateCorpusSync({ deps: fakeDeps({ seen, spawnExit: EXIT_ERROR }), sync: sync() });
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
-    const before = unwrap(readActiveBatch({ dir }))!;
+    const before = (await openBatch())!;
     expect(before.seat.lastProblem).toBe("cmux spawn exited 1");
-    // Readable, not writable: the batch reads back, but the attempt's save is refused.
-    chmodSync(dir, 0o500);
-    try {
-      const code = await runRecipePropagate({
-        argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--home", home],
-        deps: {
-          propagation: fakeDeps({ seen, session: "gone", spawnExit: EXIT_DEFERRED }),
-          writeDiagnostic: () => undefined,
-        },
-      });
-      const batch = unwrap(readActiveBatch({ dir }))!;
-      expect([code, batch.seat.seatedAtIso, batch.seat.lastProblem, seen.spawned.length]).toEqual([
-        EXIT_DEFERRED,
-        null,
-        before.seat.lastProblem,
-        2,
-      ]);
-    } finally {
-      chmodSync(dir, 0o700);
-    }
+    // Readable, but the attempt's one save loses its compare-and-set — and is not retried.
+    registers.batches.failNext({ code: "revisionConflict" });
+    const writesBefore = registers.batches.store.writes;
+    const code = await runRecipePropagate({
+      argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--home", home],
+      deps: {
+        propagation: fakeDeps({ seen, session: "gone", spawnExit: EXIT_DEFERRED }),
+        writeDiagnostic: () => undefined,
+      },
+    });
+    const batch = (await openBatch())!;
+    expect([code, batch.seat.seatedAtIso, batch.seat.lastProblem, seen.spawned.length]).toEqual([
+      EXIT_DEFERRED,
+      null,
+      before.seat.lastProblem,
+      2,
+    ]);
+    expect(registers.batches.store.writes).toBe(writesBefore + 1);
   });
 
   it("stamps a seat edge that THROWS on the seat rather than losing it — checkout, register or spawn", async () => {
     const throwing = (): never => {
       throw new Error("boom");
     };
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
     const problems: (string | null)[] = [];
     for (const edge of ["checkoutFor", "register", "openSession"] as const) {
-      rmSync(dir, { force: true, recursive: true });
+      // A fresh store for each edge, so each sync opens its own pass.
+      registers = memoryPropagationRegisters();
+      propagation = memoryPropagationPort({ registers });
       const base = fakeDeps({ seen: seenSink() });
       await propagateCorpusSync({
         deps: { ...base, seatEdges: { ...base.seatEdges, [edge]: throwing } },
         sync: sync(),
       });
-      const batch = unwrap(readActiveBatch({ dir }))!;
+      const batch = (await openBatch())!;
       problems.push(batch.seat.seatedAtIso, batch.seat.lastProblem);
     }
     expect(problems).toEqual([
@@ -404,7 +410,6 @@ describe("propagateCorpusSync", () => {
   it("adopts a failed spawn's workspace that opened anyway, and spawns nothing while cmux cannot say", async () => {
     const seen = seenSink();
     await propagateCorpusSync({ deps: fakeDeps({ seen, spawnExit: 1 }), sync: sync() });
-    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
     const seat = ({ session }: { session: PassSession }): Promise<number> =>
       runRecipePropagate({
         argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--home", home],
@@ -412,10 +417,10 @@ describe("propagateCorpusSync", () => {
       });
 
     await seat({ session: "unknown" });
-    expect([seen.spawned.length, unwrap(readActiveBatch({ dir }))!.seat.seatedAtIso]).toEqual([1, null]);
+    expect([seen.spawned.length, (await openBatch())!.seat.seatedAtIso]).toEqual([1, null]);
     await seat({ session: "open" });
     expect([seen.registered.length, seen.spawned.length]).toEqual([1, 1]);
-    expect(unwrap(readActiveBatch({ dir }))!.seat.seatedAtIso).toBe(NOW);
+    expect((await openBatch())!.seat.seatedAtIso).toBe(NOW);
   });
 });
 
@@ -496,7 +501,10 @@ describe("runRecipePropagate", () => {
     ]);
 
     expect(await run({ rest: ["--done", "--batch", "00000001-batch", "--through-revision", "1"], seen })).toBe(0);
-    expect(unwrap(readActiveBatch({ dir: stateHomePaths({ home }).live.recipe.propagationDir }))).toBe(null);
+    expect(await openBatch()).toBe(null);
+    expect(seen.out.at(-1)).toBe(
+      `automation propagate · corpus-propagation-pass-2026-09-27-00000001 confirmed through revision 1, nothing pending — retired at ${NOW}`,
+    );
   });
 
   it("refuses a stale confirmation naming a batch retired since, leaving the newer one open", async () => {
@@ -505,11 +513,11 @@ describe("runRecipePropagate", () => {
     await propagateCorpusSync({ deps, sync: sync() });
     expect(await run({ rest: ["--done", "--batch", "00000001-batch", "--through-revision", "1"], seen })).toBe(0);
     await propagateCorpusSync({ deps, sync: sync({ recipeId: "resync-corpus-slack", source: "slack" }) });
-    const opened = unwrap(readActiveBatch({ dir: stateHomePaths({ home }).live.recipe.propagationDir }))!;
+    const opened = (await openBatch())!;
     seen.out.length = 0;
 
     expect(await run({ rest: ["--done", "--batch", "00000001-batch", "--through-revision", "1"], seen })).toBe(1);
-    expect(unwrap(readActiveBatch({ dir: stateHomePaths({ home }).live.recipe.propagationDir }))).toEqual(opened);
+    expect(await openBatch()).toEqual(opened);
   });
 
   it("keeps the pass open when a sync joined after the revision it read", async () => {
@@ -521,6 +529,16 @@ describe("runRecipePropagate", () => {
 
     expect(await run({ rest: ["--done", "--batch", "00000001-batch", "--through-revision", "1"], seen })).toBe(0);
     expect(seen.out[1]).toBe("  r2 resync-corpus-slack synced 2026-09-27T14:20:00.000Z");
-    expect(unwrap(readActiveBatch({ dir: stateHomePaths({ home }).live.recipe.propagationDir }))!.doneThrough).toBe(1);
+    expect((await openBatch())!.doneThrough).toBe(1);
+  });
+
+  it("refuses a confirmation when the store cannot read the open pass, writing nothing", async () => {
+    const seen = seenSink();
+    await propagateCorpusSync({ deps: fakeDeps({ seen }), sync: sync() });
+    registers.batches.failNext({ code: "storeUnavailable" });
+    const writesBefore = registers.batches.store.writes;
+    expect(await run({ rest: ["--done", "--batch", "00000001-batch", "--through-revision", "1"], seen })).toBe(1);
+    expect(seen.out.at(-1)).toContain("the store could not be opened for corpus propagation");
+    expect(registers.batches.store.writes).toBe(writesBefore);
   });
 });

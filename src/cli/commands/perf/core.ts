@@ -4,7 +4,9 @@
  * Effectful shell only. The whole decision — what is stalled, what to react to, how it prints — is
  * `src/live/perf/`, which is pure and unit-tested.
  */
+import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
+import { diskLimitPort, diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
 import type { HookStreamReading } from "../../../live/perf/hookStream.js";
 import { DEFAULT_WINDOW_MINUTES, type PerfDeps, productionPerfDeps, readPerf } from "../../../live/perf/read.js";
 import type { PerfReport } from "../../../live/perf/report.js";
@@ -74,18 +76,25 @@ export function windowMinutesOf({ values }: { values: ParsedFlags["values"] }): 
 }
 
 /**
- * Take the reading every `perf` verb prints from.
+ * Take the reading every `perf` verb prints from. With no seams passed it reads the real machine and the real cmux
+ * log, the owner's disk-limit setting read from the store first — an outage there leaves the disk unjudged, never
+ * the reading refused, exactly as `machine capacity` reads it.
  *
  * @param windowMinutes how far back the stream half folds
- * @param deps the injected seams, defaulting to the real machine and the real cmux log
+ * @param deps the injected seams; absent, the production ones
  * @returns the report and the stream fold
  */
-export function perfReading({
+export async function perfReading({
   windowMinutes,
-  deps = productionPerfDeps(),
+  deps,
 }: {
   windowMinutes: number;
   deps?: PerfDeps;
-}): { readonly report: PerfReport; readonly stream: HookStreamReading } {
-  return readPerf({ deps, windowMinutes });
+}): Promise<{ readonly report: PerfReport; readonly stream: HookStreamReading }> {
+  if (deps !== undefined) {
+    return readPerf({ deps, windowMinutes });
+  }
+  const home = slopweaverHome();
+  const setting = await diskLimitSettingRead({ home, limits: diskLimitPort() });
+  return readPerf({ deps: productionPerfDeps({ home, setting }), windowMinutes });
 }

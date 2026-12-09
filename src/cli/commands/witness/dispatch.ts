@@ -7,6 +7,7 @@
  * refusal sits where it does, is `../../../live/witness/session.ts`'s header.
  */
 import { logger } from "#lib/logger.js";
+import { type WitnessJournalPort, witnessJournalPort } from "../../../live/witness/journalStore.js";
 import { dispatchWitness } from "../../../live/witness/session.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -15,12 +16,29 @@ import { productionWitnessDispatchDeps } from "./deps.js";
 import { WITNESS_DISPATCH_USAGE } from "./usage.js";
 
 /**
- * Run `witness dispatch`.
+ * Run `witness dispatch` over the store's witness journal.
  *
  * @param argv the full process argv
  * @returns the process exit code
  */
 export async function runWitnessDispatch(argv: readonly string[]): Promise<number> {
+  return runWitnessDispatchOver({ argv, journal: witnessJournalPort() });
+}
+
+/**
+ * Run `witness dispatch` over a given witness journal — the store's in production, an in-memory ledger's in a test.
+ *
+ * @param argv the full process argv
+ * @param journal the witness journal the cap is read from and the `dispatched` row appended to
+ * @returns the process exit code
+ */
+export async function runWitnessDispatchOver({
+  argv,
+  journal,
+}: {
+  argv: readonly string[];
+  journal: WitnessJournalPort;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: WITNESS_DISPATCH_USAGE });
@@ -36,7 +54,7 @@ export async function runWitnessDispatch(argv: readonly string[]): Promise<numbe
   }
   const { home, json, key, model, text } = parsed.value;
   const outcome = await dispatchWitness({
-    deps: productionWitnessDispatchDeps({ home }),
+    deps: productionWitnessDispatchDeps({ home, journal }),
     env: process.env,
     request: { key, model, text },
   });

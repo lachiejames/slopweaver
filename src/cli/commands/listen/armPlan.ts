@@ -20,7 +20,7 @@ export interface ArmPlan {
   readonly mentionsPath: string;
   /** Where the arm's STDERR goes when backgrounded: its narration, kept as evidence when it dies. */
   readonly logPath: string;
-  readonly queuePath: string;
+  readonly queue: boolean;
   readonly command: string;
   /** Whether `command` backgrounds and redirects, or is a plain foreground invocation. */
   readonly background: boolean;
@@ -34,7 +34,7 @@ export interface ArmPlan {
  * @param background whether to emit the backgrounded, log-redirected form instead of a foreground call
  * @param home the Slopweaver home the listener reads and writes under
  * @param logsDir the directory the arms' logs are written in (`<runtime>/listener/logs`)
- * @param queuePath where captured tags are durably appended
+ * @param queue whether the listener records captured tags in the store (always on for an arm)
  * @param scope the conversations the armed listener acts on
  * @param threadReplyChannels the conversations a reply under one of the bot's own posts is an address in
  * @returns the plan the session acts on
@@ -44,7 +44,7 @@ export function armPlan({
   background = false,
   home,
   logsDir,
-  queuePath,
+  queue,
   scope,
   threadReplyChannels = [],
 }: {
@@ -52,7 +52,7 @@ export function armPlan({
   background?: boolean;
   home: string;
   logsDir: string;
-  queuePath: string;
+  queue: boolean;
   scope: ListenScope;
   threadReplyChannels?: readonly string[];
 }): ArmPlan {
@@ -62,7 +62,7 @@ export function armPlan({
     armId,
     background,
     command: armCommandLine({
-      args: listenerArgs({ armId, home, queuePath, scope, threadReplyChannels }),
+      args: listenerArgs({ armId, home, queue, scope, threadReplyChannels }),
       background,
       command: bundledLauncherPath({ importMetaUrl: import.meta.url }),
       logPath,
@@ -70,7 +70,7 @@ export function armPlan({
     }),
     logPath,
     mentionsPath,
-    queuePath,
+    queue,
   };
 }
 
@@ -83,7 +83,7 @@ export function armPlan({
  * @param existingAlive whether that arm's pid is still in the process table
  * @param home the Slopweaver home
  * @param logsDir the directory the arms' logs are written in (`<runtime>/listener/logs`)
- * @param queuePath where captured tags are durably appended
+ * @param queue whether the listener records captured tags in the store (always on for an arm)
  * @param scope the conversations the armed listener acts on
  * @returns the plan, or the refusal naming the live arm
  */
@@ -94,7 +94,7 @@ export function planArm({
   existingAlive,
   home,
   logsDir,
-  queuePath,
+  queue,
   scope,
   threadReplyChannels = [],
 }: {
@@ -104,12 +104,12 @@ export function planArm({
   existingAlive: boolean;
   home: string;
   logsDir: string;
-  queuePath: string;
+  queue: boolean;
   scope: ListenScope;
   threadReplyChannels?: readonly string[];
 }): Result<ArmPlan, ListenerArmError> {
   if (existing !== undefined && existingAlive) {
     return err(ListenerArmErrors.alreadyArmed({ armId: existing.armId, pid: existing.pid }));
   }
-  return ok(armPlan({ armId, background, home, logsDir, queuePath, scope, threadReplyChannels }));
+  return ok(armPlan({ armId, background, home, logsDir, queue, scope, threadReplyChannels }));
 }

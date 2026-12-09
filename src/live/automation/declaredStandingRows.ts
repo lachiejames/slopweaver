@@ -12,6 +12,7 @@ import { err, ok, type Result } from "../../lib/result.js";
 import { originSlugOf } from "../checkout/checkoutForRepo.js";
 import { type OwnRepositoryDeclaration, ownRepositoryDeclaration } from "./ownRepository.js";
 import type { OwnRepositoryStoreError } from "./ownRepositoryStore.js";
+import type { RecipeStorePorts } from "./ports.js";
 import { type AutomationRetirementStoreError, readAutomationRetirements } from "./retirementStore.js";
 import {
   BUMP_DRIVE_OWN_RECIPE_ID,
@@ -112,25 +113,28 @@ export function standingRowsFor({
  *
  * @param home the state home whose registries declare the team rows and the retirements
  * @param originOf one checkout's own `origin` slug, injectable so a unit test needs no git
+ * @param recipe the three registries' ports — retirements, own-repository history, team repositories
  * @returns the declared rows, or why a registry could not be read
  */
-export function declaredStandingRows({
+export async function declaredStandingRows({
   home,
   originOf = originSlugOf,
+  recipe,
 }: {
   readonly home: string;
   readonly originOf?: (args: { cwd: string }) => string | undefined;
-}): Result<DeclaredStandingRows, DeclaredStandingRowsError> {
-  const retirements = readAutomationRetirements({ home });
+  readonly recipe: Pick<RecipeStorePorts, "ownRepositories" | "retirements" | "teamRepositories">;
+}): Promise<Result<DeclaredStandingRows, DeclaredStandingRowsError>> {
+  const retirements = await readAutomationRetirements({ home, retirements: recipe.retirements });
   if (retirements.isErr()) {
     return err(retirements.error);
   }
-  const ownRepository = ownRepositoryDeclaration({ home, originOf });
+  const ownRepository = await ownRepositoryDeclaration({ home, originOf, ownRepositories: recipe.ownRepositories });
   if (ownRepository.isErr()) {
     return err(ownRepository.error);
   }
   const retiredIds = new Set(retirements.value.retirements.map((retirement) => retirement.recipeId));
-  return readTeamRepositories({ home }).andThen((read) =>
+  return (await readTeamRepositories({ home, teamRepositories: recipe.teamRepositories })).andThen((read) =>
     standingRowsFor({ ownRepository: ownRepository.value, retiredIds, teamRepositories: read.repositories }),
   );
 }

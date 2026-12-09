@@ -43,41 +43,25 @@
  * not done yet.
  */
 
-import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { slackBotToken } from "../../../config.js";
-import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
-import type { AskIdentity } from "../../../live/ask/identity.js";
-import type { BlockedNeed, BlockedOnHumanEvent } from "../../../live/ask/lifecycle.js";
+import type { BlockedOnHumanEvent } from "../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
-import { askerDisplayNames } from "../../../live/turn/askerNames.js";
-import { turnBlockedForm } from "../../../live/turn/blockedForm.js";
-import { blockedCardDetail, blockedStepText } from "../../../live/turn/blockedOnHuman.js";
-import { liveChecklistAdvancer, liveNoticePoster, ownerTag } from "../../../live/turn/poster.js";
-import { progressChecklistSteps } from "../../../live/turn/progressCard.js";
-import {
-  appendProgressLogEvent,
-  type ProgressStageEvent,
-  type ProgressTimelineEvent,
-  readProgressLog,
-} from "../../../live/turn/progressLog.js";
-import { slackUserIdsIn } from "../../../live/turn/quotedQuestion.js";
-import { turnTaskLabel } from "../../../live/turn/taskLabel.js";
-import { type IdentityRosterPort, identityRosterPort } from "../../../silver/identityRoster.js";
-import type { SupervisorSession } from "../../../supervisor/session.js";
+import { blockedStepText } from "../../../live/turn/blockedOnHuman.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
+import { type ProgressStageEvent, readProgressLog } from "../../../live/turn/progressLog.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { productionMonitorDeps } from "../monitor/deps.js";
-import { chromeFromProfile, turnChromeFrom } from "../slack/wiring.js";
+import { type ReadyBlock, showBlockedCard, tagOwner, turnBlockPlan } from "./blockCard.js";
 import { type BlockInputs, turnBlockInputs } from "./blockInputs.js";
 import { TURN_BLOCK_USAGE } from "./blockUsage.js";
-import { cardAuthorLabel, cardEditContext, cardEditSupervisor, recordCardWrite, refuseWith } from "./cardGates.js";
+import { cardAuthorLabel, cardEditContext, cardEditSupervisor, refuseWith } from "./cardGates.js";
 import { str, TURN_BLOCK_FLAG_SPEC } from "./core.js";
 import { turnCommandErrorLines } from "./errors.js";
 import { fireTurnSignedOut } from "./signInCard.js";
-import { attemptChecklistAdvance, type LiveChecklistUpdatePlan } from "./sweepCard.js";
 
 /** Where this verb's own arguments start in `process.argv`: `[node, cli, turn, block, …]`, so FOUR. */
 const VERB_ARG_OFFSET = 4;
@@ -96,74 +80,25 @@ export function parseTurnBlockArgs({ rest }: { rest: readonly string[] }): Resul
 }
 
 /**
- * The exact checklist frame a block writes: the whole trail, with the last step wearing the hourglass. Pure.
- *
- * @param askIdentity the exact ask whose checklist this advances
- * @param need which of the two shapes this block is
- * @param question the ask's own question, from its brief
- * @param started the capture-time checklist's own `turnId`/`workingTs`
- * @param timeline every stage, plan and review round so far, INCLUDING the blocked stage this call just appended
- * @returns the exact `advanceWorking` call to make
- */
-export function turnBlockPlan({
-  askIdentity,
-  need,
-  question,
-  started,
-  timeline,
-}: {
-  askIdentity: { readonly channel: string };
-  need: BlockedNeed;
-  question: string;
-  started: { readonly workingTs: string };
-  timeline: readonly ProgressTimelineEvent[];
-}): LiveChecklistUpdatePlan {
-  return {
-    posted: { channel: askIdentity.channel, ts: started.workingTs },
-    steps: progressChecklistSteps({
-      blocked: { detail: blockedCardDetail({ need }) },
-      finished: false,
-      nowDetail: undefined,
-      question,
-      timeline,
-    }),
-    task: turnTaskLabel({ question }),
-  };
-}
-
-/** Everything one block needs once every gate has passed. */
-interface ReadyBlock {
-  readonly askIdentity: AskIdentity;
-  readonly home: string;
-  readonly inputs: BlockInputs;
-  readonly modelId: string;
-  readonly plan: LiveChecklistUpdatePlan;
-  readonly question: string;
-  readonly stage: ProgressStageEvent;
-  /** How many stages stand behind the card this block writes, the blocked one included. */
-  readonly stageCount: number;
-  readonly supervisor: SupervisorSession;
-  readonly started: { readonly turnId: string; readonly workingTs: string };
-  /** The bot token, when one is configured. Absent means the two Slack halves are reported, never attempted. */
-  readonly token: string | undefined;
-}
-
-/**
  * Every gate this verb must pass before it may touch Slack, folded into one flat step — the same five
- * `./status.ts` passes, from the same `./cardGates.ts`.
+ * `./status.ts` passes, from the same `./cardGates.ts`. A store that cannot read the progress log or the dispatch
+ * record refuses here, before anything is recorded.
  *
  * @param inputs the need and the sentence, already validated
+ * @param stores the turn records and the ask ledgers
  * @param values the parsed flag values
  * @returns everything needed to actually block, or the exact exit code a refusal already reported
  */
-function readyBlock({
+async function readyBlock({
   inputs,
+  stores,
   values,
 }: {
   inputs: BlockInputs;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
-}): ReadyBlock | { readonly code: number } {
-  const gated = cardEditContext({ usage: TURN_BLOCK_USAGE, values, verb: "turn block" });
+}): Promise<ReadyBlock | { readonly code: number }> {
+  const gated = await cardEditContext({ stores, usage: TURN_BLOCK_USAGE, values, verb: "turn block" });
   if ("code" in gated) {
     return gated;
   }
@@ -181,22 +116,32 @@ function readyBlock({
     tsIso: new Date().toISOString(),
     worker: supervisor.id,
   };
-  const timeline = [...readProgressLog({ askIdentity, home }).timeline, stage];
+  const log = await readProgressLog({ askIdentity, home, turnRecords: stores.turnRecords });
+  if (log.isErr()) {
+    return { code: refuseWith({ code: EXIT_ERROR, errors: [log.error.message] }) };
+  }
+  const modelId = await cardAuthorLabel({
+    askIdentity,
+    home,
+    modelOverride: str({ key: "model", values }),
+    stores,
+    supervisor,
+  });
+  if (modelId.isErr()) {
+    return { code: refuseWith({ code: EXIT_ERROR, errors: [modelId.error.message] }) };
+  }
+  const timeline = [...log.value.timeline, stage];
   return {
     askIdentity,
     home,
     inputs,
-    modelId: cardAuthorLabel({
-      askIdentity,
-      home,
-      modelOverride: str({ key: "model", values }),
-      supervisor,
-    }),
+    modelId: modelId.value,
     plan: turnBlockPlan({ askIdentity, need: inputs.need, question: brief.question, started, timeline }),
     question: brief.question,
     stage,
     stageCount: timeline.filter((event) => event.kind === "stage").length,
     started,
+    stores,
     supervisor,
     token,
   };
@@ -223,7 +168,8 @@ export async function runTurnBlock(argv: readonly string[]): Promise<number> {
   if (read.kind === "invalid") {
     return refuseWith({ code: EXIT_USAGE, errors: read.problems, usage: TURN_BLOCK_USAGE });
   }
-  return blockTurn({ inputs: read.inputs, values });
+  // The composition root: built once, here, and handed down.
+  return blockTurn({ inputs: read.inputs, stores: turnStores(), values });
 }
 
 /**
@@ -231,17 +177,20 @@ export async function runTurnBlock(argv: readonly string[]): Promise<number> {
  * so a block entered because a reachability check found a page signed out is the same four steps in the same order.
  *
  * @param inputs the need, the sentence and, on a browser sign-in, its origin
+ * @param stores the turn records and the ask ledgers, built once by the caller's composition root
  * @param values the caller's parsed flags — `--brief`, `--home`, `--model`, `--session-url`, `--dry-run`
  * @returns the process exit code
  */
 export async function blockTurn({
   inputs,
+  stores,
   values,
 }: {
   inputs: BlockInputs;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
 }): Promise<number> {
-  const ready = readyBlock({ inputs, values });
+  const ready = await readyBlock({ inputs, stores, values });
   if ("code" in ready) {
     return ready.code;
   }
@@ -285,11 +234,23 @@ async function block({ ready }: { ready: ReadyBlock }): Promise<number> {
     what: inputs.what,
     ...(inputs.signInOrigin === undefined ? {} : { signInOrigin: inputs.signInOrigin }),
   };
-  appendAskLifecycleEvent({ event, home });
+  const asks = ready.stores.askLedgers.asks;
+  // The durable event first, and nothing after it without it: a block not on the ledger is one a sweep re-runs.
+  const recorded = await appendAskLifecycleEvent({ asks, event, home });
+  if (recorded.isErr()) {
+    return refuseWith({ code: EXIT_ERROR, errors: [`turn block: nothing was shown — ${recorded.error.message}`] });
+  }
   const advanced = await showBlockedCard({ ready });
   const tagTs = await tagOwner({ ready });
   if (tagTs !== undefined) {
-    appendAskLifecycleEvent({ event: { ...event, tagTs, tsIso: new Date().toISOString() }, home });
+    const confirmed = await appendAskLifecycleEvent({
+      asks,
+      event: { ...event, tagTs, tsIso: new Date().toISOString() },
+      home,
+    });
+    if (confirmed.isErr()) {
+      logger.error({ msg: `turn block: the tag posted but its ts was not recorded — ${confirmed.error.message}` });
+    }
   }
   if (inputs.signInOrigin !== undefined) {
     // Last, and never able to undo what is above: the block is recorded and shown whether or not the card posts.
@@ -313,131 +274,6 @@ async function block({ ready }: { ready: ReadyBlock }): Promise<number> {
   });
   logger.out({ line: `the card this resumes is ${askIdentity.channel} ts ${started.workingTs} — it stays standing` });
   return EXIT_OK;
-}
-
-/**
- * Put the hourglass on the card, and record the stage only once the edit has actually landed.
- *
- * A stage written ahead of a failed `chat.update` would put a line on the trail the reader never saw — the
- * same ordering `./status.ts` keeps, and for the same reason.
- *
- * @param ready everything the gates resolved
- * @returns whether the card now shows the block
- */
-async function showBlockedCard({ ready }: { ready: ReadyBlock }): Promise<boolean> {
-  const token = ready.token;
-  if (token === undefined) {
-    logger.error({ msg: "turn block: the card was not advanced — no Slack bot token is configured" });
-    return false;
-  }
-  const advancer = liveChecklistAdvancer({
-    askIdentity: ready.askIdentity,
-    doorLedger: doorLedgerPort(),
-    home: ready.home,
-    provenance: { modelId: ready.modelId, supervisor: ready.supervisor },
-    transport: makeSlackWriteTransport({ home: ready.home, token }),
-    turnChrome: turnChromeFrom({ chrome: chromeFromProfile({ home: ready.home }) }),
-    turnId: ready.started.turnId,
-  });
-  const outcome = await attemptChecklistAdvance({
-    advanceWorking: (plan) => advancer.advanceWorking(plan),
-    plan: ready.plan,
-  });
-  if (outcome.kind === "failed") {
-    logger.error({ msg: `turn block: the card could not be advanced — ${outcome.reason}` });
-    return false;
-  }
-  appendProgressLogEvent({ askIdentity: ready.askIdentity, event: ready.stage, home: ready.home });
-  recordCardWrite({
-    askIdentity: ready.askIdentity,
-    detail: blockedCardDetail({ need: ready.inputs.need }),
-    home: ready.home,
-    stageCount: ready.stageCount,
-  });
-  return true;
-}
-
-/**
- * The names the blocked card's quoted question reads its asker ids as, over one read of the store's roster.
- *
- * A store that cannot be read is REPORTED and the card names nobody, so each id renders as itself — the
- * honest answer `questionForPlainField` already gives an id the door cannot place. That is this path's
- * standing contract rather than a fallback: the tag is the courtesy on top of a block that still stands.
- *
- * @param identityRoster the door the store's roster is read through, built by {@link tagOwner} beside its other ports
- * @param ready everything the gates resolved; its question carries the ids
- * @returns the display name per id that resolved
- */
-async function blockedCardNames({
-  identityRoster,
-  ready,
-}: {
-  identityRoster: IdentityRosterPort;
-  ready: ReadyBlock;
-}): Promise<Readonly<Record<string, string>>> {
-  const slackIds = slackUserIdsIn({ question: ready.question });
-  if (slackIds.length === 0) {
-    return {};
-  }
-  const roster = await identityRoster.read({ home: ready.home });
-  if (roster.isErr()) {
-    logger.error({ msg: `turn block: the card names no asker — ${roster.error.message}` });
-    return {};
-  }
-  return askerDisplayNames({
-    askedAtIso: new Date().toISOString(),
-    home: ready.home,
-    identityRoster: roster.value,
-    slackIds,
-  });
-}
-
-/**
- * Post the in-thread tag, and never throw over it.
- *
- * A failed tag is REPORTED and the block still stands, because the durable event and the card are the two
- * things the ask's honesty depends on and the tag is the courtesy on top. The inverse — abandoning a
- * recorded block because Slack refused one message — would leave the turn recorded as waiting with nothing
- * on the surface saying so, which is the silent stall rule 6 names as the most expensive failure here.
- *
- * @param ready everything the gates resolved
- * @returns the tag message's own `ts`, or `undefined` when nothing was posted
- */
-async function tagOwner({ ready }: { ready: ReadyBlock }): Promise<string | undefined> {
-  const token = ready.token;
-  if (token === undefined) {
-    logger.error({ msg: "turn block: the in-thread tag was not posted — no Slack bot token is configured" });
-    return undefined;
-  }
-  const { key, mentions } = ownerTag({ home: ready.home });
-  const poster = liveNoticePoster({
-    askIdentity: ready.askIdentity,
-    chrome: chromeFromProfile({ home: ready.home }),
-    doorLedger: doorLedgerPort(),
-    home: ready.home,
-    mentions,
-    transport: makeSlackWriteTransport({ home: ready.home, token }),
-    turnId: ready.started.turnId,
-  });
-  const card = turnBlockedForm({
-    modelId: ready.modelId,
-    // Straight to the door rather than through a poster seam: this verb already holds the state home, and
-    // the card's `tldr` quotes the question, which the gate refuses raw — `live/turn/quotedQuestion.ts`.
-    names: await blockedCardNames({ identityRoster: identityRosterPort(), ready }),
-    need: ready.inputs.need,
-    question: ready.question,
-    what: ready.inputs.what,
-    ...(key === undefined ? {} : { ownerMention: key }),
-  });
-  try {
-    const posted = await poster.postNotice({ card });
-    return posted.ts;
-  } catch (error) {
-    logger.error({
-      msg: `turn block: the in-thread tag was not posted — ${error instanceof Error ? error.message : String(error)}`,
-    });
-    return undefined;
-  }
 }
 
 export const turnBlockCommand = defineCommand({ run: runTurnBlock });

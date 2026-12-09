@@ -18,9 +18,8 @@ trouble is still a report, not a failure.
 
 ## What "verified" means, and its one limit
 
-A source's age is its **last verified sync**: `lastSuccessAtIso` in
-`$SLOPWEAVER_HOME/live/recipe/resync-state/<recipeId>.json`, the last scheduled resync whose rows reached the
-store. A hand-run `slopweaver refresh` does NOT move this clock. Its sync-run ledger closes before the store leg,
+A source's age is its **last verified sync**: `lastSuccessAtIso` in the target's resync record (the store's
+`recipe-resync-state` row for `<recipeId>`), the last scheduled resync whose rows reached the store. A hand-run `slopweaver refresh` does NOT move this clock. Its sync-run ledger closes before the store leg,
 so it cannot prove the rows landed. Run `automation resync --source <source>` to move it. That is why a source can
 read late straight after someone refreshed it by hand.
 

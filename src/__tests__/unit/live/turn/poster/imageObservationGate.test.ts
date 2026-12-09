@@ -10,6 +10,7 @@ import type { AnswerFormAnswer } from "../../../../../outbound/assistant/answerF
 import { imageDigestOf } from "../../../../../visualEvidence/imageIo.js";
 import { appendImageRecord, readImageRecords } from "../../../../../visualEvidence/store.js";
 import { IMAGE_POLICY_VERSION, type ImageRecord } from "../../../../../visualEvidence/types.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import {
   CARD_CHROME,
@@ -65,6 +66,7 @@ describe("the image-observation gate, wired", () => {
 
   const posterFor = ({ log, verdict }: { log: Recorded[]; verdict: ReviewVerdict }) =>
     liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

@@ -35,8 +35,8 @@ const STANDING_EXCLUSIONS: readonly string[] = [
   "profile.json — the owner's own persona and chrome; a replay needs neither, and an asker-tag duty is " +
     "decided from the ask's own userId",
   "thread-files/* — attachments, deliberately unredacted where they live and never committable",
-  "live/slack/detectives/*/*/*.md — detective briefs and reports, prose quoting what each detective read; " +
-    "the wave's wave.json is carried instead",
+  "detective briefs and reports — prose quoting what each detective read, kept in the runtime directory's wave " +
+    "folders; the wave's record is carried instead",
 ];
 
 /**

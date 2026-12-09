@@ -25,8 +25,8 @@ export const AUTHORED_SHOW_USAGE =
 /** `store slack-asks`'s usage. */
 export const SLACK_ASKS_USAGE =
   "usage: slopweaver store slack-asks [--stranded] [--home <dir>] [--json]\n" +
-  "  Every Slack ask the bot was tagged on, from the newest STORED ask-lifecycle ledger (live/slack/asks.jsonl)\n" +
-  "  and never the disk copy: key, state, whether it was stranded, when it was captured and last moved.\n" +
+  "  Every Slack ask the bot was tagged on, from the store's slack-asks ledger and never a file: key, state,\n" +
+  "  whether it was stranded, when it was captured and last moved. An unreachable store refuses.\n" +
   "  --stranded prints only the asks worked and left with no answer; the counts always cover every ask.";
 
 /** `store authored-restore`'s usage. */

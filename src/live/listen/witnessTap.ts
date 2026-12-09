@@ -42,7 +42,10 @@ export interface WitnessTapPolicy {
    * line the gate already admitted, so an unwatched message never costs a journal read. A read error is the
    * text of why.
    */
-  readonly stoodDown: (args: { channel: string; threadTs: string }) => Result<boolean, string>;
+  readonly stoodDown: (args: {
+    channel: string;
+    threadTs: string;
+  }) => Promise<Result<boolean, string>> | Result<boolean, string>;
   readonly selfBotId: string | undefined;
   readonly selfUserId: string | undefined;
   readonly witnessUserIds: readonly string[];
@@ -87,7 +90,7 @@ async function judge({
   handOffWanted: boolean;
   policy: WitnessTapPolicy;
 }): Promise<boolean> {
-  const observed = policy.gate.observe({ handOff: handOffWanted, observation: candidate });
+  const observed = await policy.gate.observe({ handOff: handOffWanted, observation: candidate });
   if (observed.isErr()) {
     policy.log({
       line: `witness: not handed off ${candidate.channel}/${candidate.messageTs} — ${observed.error.message}; a redelivery is judged afresh`,
@@ -107,7 +110,7 @@ async function judge({
   const where = `${candidate.channel} (thread ${candidate.threadTs})`;
   // A stood-down thread is witnessed no further, and a journal that cannot say is read as one: the quiet
   // failure is a missed line, the loud one a bot back in a thread that told it to go.
-  const stoodDown = policy.stoodDown({ channel: candidate.channel, threadTs: candidate.threadTs });
+  const stoodDown = await policy.stoodDown({ channel: candidate.channel, threadTs: candidate.threadTs });
   if (stoodDown.isErr() || stoodDown.value) {
     const why = stoodDown.isErr()
       ? `the witness journal could not be read (${stoodDown.error})`

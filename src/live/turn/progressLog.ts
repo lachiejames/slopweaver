@@ -1,9 +1,9 @@
 /**
- * The turn's own progress record — the append-only file behind a live card that actually shows work.
+ * The turn's own progress record — the append-only `slack-progress` ledger stream behind a live card that actually shows work.
  *
- * ## Why this file exists at all
+ * ## Why this record exists at all
  *
- * Two independent needs, measured on real turns, and one file answers both.
+ * Two independent needs, measured on real turns, and one stream answers both.
  *
  * **A finished step must keep what it learned.** `../../cli/commands/turn/status.ts` used to render
  * `completed: 1` with the worker's line riding as the ONE in-flight detail, replaced on every call. So a
@@ -18,30 +18,27 @@
  * is what lets {@link progressGapsExceeding} judge staleness at all — a probe cannot measure gaps in a
  * history nothing kept.
  *
- * ## One file, every event kind, and why they are not several files
+ * ## One stream, every event kind, and why they are not several streams
  *
  * A stage and a write are interleaved facts about the same card, and the question both exist to answer is
  * "what did the reader see, and when". Splitting them would make that question a join, and a join between
- * two append-only files written by two different processes (the worker's `turn status`, the ticker's own
- * tick) is exactly where an ordering bug hides. One file, appended by both, folded in file order.
+ * two append-only streams written by two different processes (the worker's `turn status`, the ticker's own
+ * tick) is exactly where an ordering bug hides. One stream per ask, appended by both, folded in stream (seq) order.
  *
  * The planning loop the card draws (the owner asked for a better illustration of the dynamic planning loop)
- * joins the same file for the same reason: a declared PLAN, a review ROUND opening and the
+ * joins the same stream for the same reason: a declared PLAN, a review ROUND opening and the
  * writing session on each stage are what `./progressLoop.ts` derives the meter, outline and loop phases from,
- * and six writers render the card — each already reads this file and nothing else.
+ * and six writers render the card — each already reads this stream and nothing else.
  */
 
-import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { appendLines } from "#lib/appendSeparator.js";
-import { err, ok, type Result } from "#lib/result.js";
+import type { Result } from "#lib/result.js";
 import { isRecord } from "../../lib/parsers.js";
-import { stateHomePaths } from "../../stateHome.js";
 import { type AskIdentity, sameAskIdentity } from "../ask/identity.js";
 import { decodeLoopRecord, decodeStageRecord } from "./progressLogLoopDecode.js";
 import { decodeReachRecord, type ProgressReachEvent } from "./progressReach.js";
 import { withoutTurnClock } from "./turnClock.js";
-import { type TurnError, TurnErrors } from "./turnErrors.js";
+import type { TurnRecordError } from "./turnRecordErrors.js";
+import { appendTurnLine, askKeyOf, ledgerStreamText, type StreamText, type TurnLedgerOps } from "./turnRecordStore.js";
 
 /**
  * The current progress-log schema version — bumped if these event shapes ever change incompatibly.
@@ -142,7 +139,7 @@ export type ProgressLogEvent = ProgressTimelineEvent | ProgressWriteEvent | Prog
 
 /**
  * A turn's progress log, folded: its stages in order, every write that reached Slack, every warn raised, and
- * the TIMELINE — stages, plans and review rounds interleaved in FILE order, which is the order the card's loop
+ * the TIMELINE — stages, plans and review rounds interleaved in STREAM order, which is the order the card's loop
  * is drawn in. File order rather than timestamp order because two processes append here and their clocks
  * disagree (see `gapBetween`).
  */
@@ -160,18 +157,38 @@ export interface ProgressLog {
  */
 export const EMPTY_PROGRESS_LOG: ProgressLog = { stages: [], timeline: [], warns: [], writes: [] };
 
+/** The progress logs, one ledger stream per ask, appended by several processes; stream order is the contract. */
+export interface ProgressLogPort {
+  /** Append one event to the ask's stream. */
+  readonly append: (request: {
+    readonly home: string;
+    readonly identity: AskIdentity;
+    readonly event: ProgressLogEvent;
+  }) => Promise<Result<void, TurnRecordError>>;
+  /** The ask's stream read back as the text its file held. */
+  readonly readText: (request: {
+    readonly home: string;
+    readonly identity: AskIdentity;
+  }) => Promise<Result<StreamText, TurnRecordError>>;
+}
+
 /**
- * The file one turn's progress log lives in.
+ * The progress-log port over one ledger.
  *
- * Keyed `(channel, messageTs)` like `dispatches/` and `reviews/`, never the thread root, so two asks in one
- * thread never share a log.
- *
- * @param askIdentity the ask whose log this is
- * @param home the resolved state home
- * @returns the absolute path
+ * @param ledger the `slack-progress` ledger's operations
+ * @returns the port
  */
-export function progressLogPath({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): string {
-  return join(stateHomePaths({ home }).live.slack.progress, `${askIdentity.channel}-${askIdentity.messageTs}.jsonl`);
+export function progressLogPortOver({ ledger }: { ledger: TurnLedgerOps }): ProgressLogPort {
+  return {
+    append: ({ home, identity, event }) =>
+      appendTurnLine({
+        home,
+        ledger,
+        line: JSON.stringify({ ...event, schemaVersion: PROGRESS_LOG_SCHEMA_VERSION }),
+        stream: askKeyOf({ identity }),
+      }),
+    readText: ({ home, identity }) => ledgerStreamText({ home, ledger, stream: askKeyOf({ identity }) }),
+  };
 }
 
 /**
@@ -222,32 +239,34 @@ export function decodeProgressLogLine({ line }: { line: string }): ProgressLogEv
 }
 
 /**
- * Every reach receipt one turn's log carries FOR THAT ASK — none when the turn has no log yet, or when it will not
- * read, since a missing receipt only ever REFUSES an answer and never lets one through. A receipt naming another ask
- * is dropped: two identities can share one file name (`C-A` + `B` and `C` + `A-B`, or one ts in two threads).
+ * Every reach receipt one turn's log carries FOR THAT ASK — none when the turn has no log yet. A receipt naming
+ * another ask is dropped: two identities can share one stream (`C-A` + `B` and `C` + `A-B`, or one ts in two threads).
+ * A store that cannot be reached refuses rather than reading as no receipts.
  *
  * @param askIdentity the ask whose log to read
  * @param home the resolved state home
- * @returns the receipts, in file order
+ * @param turnRecords the turn records the progress port sits in
+ * @returns the receipts, in stream order, or the outage
  */
-export function readReachReceipts({
+export async function readReachReceipts({
   askIdentity,
   home,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   home: string;
-}): readonly ProgressReachEvent[] {
-  try {
-    return readFileSync(progressLogPath({ askIdentity, home }), "utf8")
+  turnRecords: { readonly progress: ProgressLogPort };
+}): Promise<Result<readonly ProgressReachEvent[], TurnRecordError>> {
+  const read = await turnRecords.progress.readText({ home, identity: askIdentity });
+  return read.map((stream) =>
+    stream.text
       .split("\n")
       .map((line) => decodeProgressLogLine({ line }))
       .filter(
         (event): event is ProgressReachEvent =>
           event?.kind === "reach" && sameAskIdentity({ left: event.askIdentity, right: askIdentity }),
-      );
-  } catch {
-    return [];
-  }
+      ),
+  );
 }
 
 /**
@@ -312,74 +331,51 @@ export function foldProgressLog({ text }: { text: string }): ProgressLog {
 }
 
 /**
- * Read and fold one turn's progress log. A missing file is an EMPTY log, never an error: every turn has no
- * log until its first stage, and a reader that treats that as a failure cannot render the first frame.
+ * Read and fold one turn's progress log. An ask with no stream yet is an EMPTY log, never an error: every turn has no
+ * log until its first stage, and a reader that treats that as a failure cannot render the first frame. A store that
+ * cannot be reached is `TURN_STORE_UNAVAILABLE` — never an empty log, because the sweep deciding whether a warn already
+ * stands would read "no warns" as permission to append another one.
  *
  * @param askIdentity the ask whose log to read
  * @param home the resolved state home
- * @returns the folded log
+ * @param turnRecords the turn records the progress port sits in
+ * @returns the folded log, or the outage
  */
-export function readProgressLog({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): ProgressLog {
-  try {
-    return foldProgressLog({ text: readFileSync(progressLogPath({ askIdentity, home }), "utf8") });
-  } catch {
-    return EMPTY_PROGRESS_LOG;
-  }
-}
-
-/**
- * Read and fold one turn's progress log for a caller about to DECIDE something from it — a missing file is
- * still an empty log, but any other read failure is an error rather than an empty log.
- *
- * {@link readProgressLog} is right for a renderer, and wrong for the sweep deciding whether a warn already
- * stands: an unreadable file folded to "no warns" would be read as permission to append another one.
- *
- * @param askIdentity the ask whose log to read
- * @param home the resolved state home
- * @returns the folded log, or the reason it could not be read
- */
-export function readProgressLogStrict({
+export async function readProgressLog({
   askIdentity,
   home,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   home: string;
-}): Result<ProgressLog, TurnError> {
-  const path = progressLogPath({ askIdentity, home });
-  try {
-    return ok(foldProgressLog({ text: readFileSync(path, "utf8") }));
-  } catch (error) {
-    if (isRecord(error) && error["code"] === "ENOENT") {
-      return ok(EMPTY_PROGRESS_LOG);
-    }
-    return err(
-      TurnErrors.progressLogUnreadable({ cause: error instanceof Error ? error.message : String(error), path }),
-    );
-  }
+  turnRecords: { readonly progress: ProgressLogPort };
+}): Promise<Result<ProgressLog, TurnRecordError>> {
+  const read = await turnRecords.progress.readText({ home, identity: askIdentity });
+  return read.map((stream) => foldProgressLog({ text: stream.text }));
 }
 
 /**
- * Append one event to a turn's progress log.
- *
- * An append (`appendLines`) rather than a read-modify-write: two processes write this file (the worker's `turn
- * status` and the ticker's own tick), and an append is the one operation that cannot lose the other's line.
+ * Append one event to a turn's progress log — one ledger line, so a second writer (the worker's `turn status`, the
+ * ticker's own tick) can never lose the other's line.
  *
  * @param askIdentity the ask whose log this is
  * @param event the event to append
  * @param home the resolved state home
+ * @param turnRecords the turn records the progress port sits in
+ * @returns nothing, or the store's refusal
  */
-export function appendProgressLogEvent({
+export async function appendProgressLogEvent({
   askIdentity,
   event,
   home,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   event: ProgressLogEvent;
   home: string;
-}): void {
-  const path = progressLogPath({ askIdentity, home });
-  mkdirSync(dirname(path), { recursive: true });
-  appendLines({ path, text: `${JSON.stringify({ ...event, schemaVersion: PROGRESS_LOG_SCHEMA_VERSION })}\n` });
+  turnRecords: { readonly progress: ProgressLogPort };
+}): Promise<Result<void, TurnRecordError>> {
+  return turnRecords.progress.append({ event, home, identity: askIdentity });
 }
 
 /**
@@ -428,7 +424,7 @@ function gapBetween({ fromIso, toIso }: { fromIso: string; toIso: string }): Pro
  * `now: still working — 0 tool calls so far` every ninety seconds, forever. Count the first class:
  *
  * ```bash
- * cut -d, -f1 "$SLOPWEAVER_HOME/live/slack/progress/C0SYN000009-1789344513.735589.jsonl" | uniq -c | sort -rn | head
+ * psql "$SLOPWEAVER_STORE_URL" -Atc "select convert_from(line, 'UTF8') from ledger_line where ledger = 'slack-progress' and stream = 'C0SYN000009-1789344513.735589' order by seq" | cut -d, -f1 | uniq -c | sort -rn | head
  * ```
  *
  * The comparison is against the last KEPT write rather than the immediately preceding one, so a run of
@@ -488,7 +484,7 @@ function progressMarks({
  * **This is history, not health.** A gap that closed forty minutes ago is still in this array, and that is
  * the point: it is what an after-the-fact audit of a turn reads. A LIVE alarm must not read it — see
  * {@link openProgressGap} for the one gap that describes the card right now, and the header of
- * `../../cli/commands/turn/dispatchSweep.ts`'s `cardStaleSweepLine` for what reading the wrong one cost.
+ * `../../cli/commands/turn/sweepCardStale.ts`'s `cardStaleSweepLine` for what reading the wrong one cost.
  *
  * `nowIso` closes the last gap, so a live turn whose card has gone quiet is caught while it is still quiet
  * rather than only in hindsight. Pass the turn's end for a finished one.
@@ -526,7 +522,7 @@ export function progressGapsExceeding({
  *
  * This is the only gap that can honestly be described in the present tense, and the distinction is not
  * academic. MEASURED over two live tags
- * (reproduce by folding their files under `$SLOPWEAVER_HOME/live/slack/progress/`): the first card had taken
+ * (reproduce by folding their `slack-progress` streams in the store): the first card had taken
  * 64 writes, the last of them 0.4m before the sweep ran, and the sweep still announced it had "not changed
  * for 5.1m" — off a gap that had closed 48 minutes earlier. The second, with identical present-tense
  * freshness and no such historical gap, drew no alarm at all. One brief stall in a turn's first five minutes made the alarm fire

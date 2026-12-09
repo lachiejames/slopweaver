@@ -26,7 +26,7 @@ boundary is stated separately.
   `slackBot.witnessBotHandles` set and only under `--follow`, a channel message tagging that bot activates its
   thread, and each later message there — the peer bot's own included — is written to the queue and stdout as
   a `{"kind":"witness"}` line (`src/live/listen/witnessTap.ts`). It posts nothing, reacts to nothing and
-  starts no turn; per-thread state lives in `$SLOPWEAVER_HOME/live/slack/witness-state.json`, lapsing 14
+  starts no turn; per-thread state lives in the store's `slack-witness-state` row, lapsing 14
   days after a thread's last message, at most 40 lines per thread per day. Scope still bounds it. What
   happens to a line, and the one reply it may end in: [the witness skill](../../skills/witness/SKILL.md).
 - **It witnesses its OWN threads the same way, with no profile entry,** and a later message there may become

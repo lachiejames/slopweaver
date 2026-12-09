@@ -5,12 +5,63 @@ import {
   carriedHistory,
   parseBlockerSteps,
   parseRecipeBlockerArgs,
+  type RecipeBlockerDeps,
+  runRecipeBlocker,
 } from "../../../../../cli/commands/automation/blocker.js";
 import { RecipeCommandErrors } from "../../../../../cli/commands/automation/errors.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import type { ResyncAttempt, ResyncState } from "../../../../../live/resync/outcome.js";
+import { memoryResyncStatePort, memoryResyncStateRegister } from "../../../../recipeStore/resyncStateFake.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 const HOME = "/tmp/home";
+
+describe("runRecipeBlocker over the store", () => {
+  const ARGV = ["node", "slopweaver", "automation", "blocker", "--atlas", "trelica", "--home", HOME];
+
+  /** The verb's edges over one in-memory bundle, with both sinks collected. */
+  const edges = ({ recipe }: { recipe: RecipeStorePorts }): { deps: RecipeBlockerDeps; diagnostics: string[] } => {
+    const diagnostics: string[] = [];
+    return {
+      deps: { recipe, writeDiagnostic: (line) => diagnostics.push(line), writeOut: () => undefined },
+      diagnostics,
+    };
+  };
+
+  it("records a blocker, then clears it, carrying the target's history across both writes", async () => {
+    const recipe = memoryRecipeStorePorts();
+    const history: ResyncState = {
+      blocker: null,
+      lastAttempt: null,
+      lastSuccessAtIso: "2026-09-01T00:00:00.000Z",
+      recipeId: "resync-atlas-trelica",
+    };
+    unwrap(await recipe.resyncState.write({ expectedRevision: undefined, home: HOME, state: history }));
+    const recorded = await runRecipeBlocker({
+      argv: [...ARGV, "--reason", "signed out", "--steps", "sign in"],
+      deps: edges({ recipe }).deps,
+    });
+    expect(recorded).toBe(0);
+    const held = unwrap(await recipe.resyncState.read({ home: HOME, recipeId: "resync-atlas-trelica" }))!;
+    expect(held.document.blocker!.steps).toEqual(["sign in"]);
+    expect(held.document.lastSuccessAtIso).toBe("2026-09-01T00:00:00.000Z");
+    expect(await runRecipeBlocker({ argv: [...ARGV, "--clear"], deps: edges({ recipe }).deps })).toBe(0);
+    const cleared = unwrap(await recipe.resyncState.read({ home: HOME, recipeId: "resync-atlas-trelica" }))!;
+    expect(cleared.document.blocker).toBe(null);
+    expect(cleared.revision).toBe(3);
+  });
+
+  it("refuses, writing nothing, when the store cannot read the target's record", async () => {
+    const register = memoryResyncStateRegister();
+    register.failNext({ code: "storeUnavailable" });
+    const recipe = memoryRecipeStorePorts({ overrides: { resyncState: memoryResyncStatePort({ register }) } });
+    const { deps, diagnostics } = edges({ recipe });
+    expect(await runRecipeBlocker({ argv: [...ARGV, "--clear"], deps })).toBe(1);
+    expect(diagnostics[0]).toContain("automation blocker: the store could not be opened for the resync-state");
+    expect(register.store.rows.size).toBe(0);
+  });
+});
 
 describe("parseBlockerSteps", () => {
   it("reads a JSON array as the ordered steps", () => {

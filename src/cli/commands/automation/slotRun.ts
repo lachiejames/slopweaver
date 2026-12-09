@@ -110,7 +110,7 @@ export async function takeSlot(request: {
   // snapshot of the six, never `request` itself.
   const { definition, deps, holder, holderPid, home, slotIso } = request;
   const taker = { definition, deps, holder, holderPid, home, slotIso };
-  const held = heldSinceRead({ definition, home, slotIso });
+  const held = await heldSinceRead({ definition, home, recipe: deps.recipe, slotIso });
   if (held !== null) {
     return held;
   }
@@ -124,8 +124,9 @@ export async function takeSlot(request: {
     return strandedTake;
   }
   const holderToken = deps.mintId();
-  const taken = guardedTake({
+  const taken = await guardedTake({
     definition,
+    deps,
     home,
     nowIso,
     slotIso,
@@ -139,6 +140,7 @@ export async function takeSlot(request: {
         nowIso,
         processAlive: deps.processAlive,
         recipeId: definition.recipeId,
+        slotAttempts: deps.recipe.slotAttempts,
         slotIso,
       }),
   });
@@ -153,20 +155,22 @@ export async function takeSlot(request: {
  * verdict the ledger refused it with, which only the caller knows how to act on. Shared by a first take and a
  * retake, so the two cannot drift on what a refused or failed write reports.
  */
-function guardedTake({
+async function guardedTake({
   definition,
+  deps,
   home,
   nowIso,
   slotIso,
   write,
 }: {
   readonly definition: RecipeDefinition;
+  readonly deps: SlotRunDeps;
   readonly home: string;
   readonly nowIso: string;
   readonly slotIso: string;
-  readonly write: () => Result<SlotAttemptTake, RecipeSlotAttemptError>;
-}): SlotTake | { readonly kind: "verdict"; readonly verdict: RecipeSlotVerdict } {
-  const guarded = writeUnlessHeld({ definition, home, nowIso, slotIso, write });
+  readonly write: () => Promise<Result<SlotAttemptTake, RecipeSlotAttemptError>>;
+}): Promise<SlotTake | { readonly kind: "verdict"; readonly verdict: RecipeSlotVerdict }> {
+  const guarded = await writeUnlessHeld({ definition, home, nowIso, recipe: deps.recipe, slotIso, write });
   if (guarded.kind === "refused") {
     return guarded.take;
   }
@@ -313,8 +317,9 @@ async function resolveAbandoned(request: {
     });
     return deadTake({ letter });
   }
-  const retaken = guardedTake({
+  const retaken = await guardedTake({
     definition,
+    deps,
     home,
     nowIso,
     slotIso,
@@ -328,6 +333,7 @@ async function resolveAbandoned(request: {
         nowIso,
         processAlive: deps.processAlive,
         recipeId: definition.recipeId,
+        slotAttempts: deps.recipe.slotAttempts,
         slotIso,
       }),
   });

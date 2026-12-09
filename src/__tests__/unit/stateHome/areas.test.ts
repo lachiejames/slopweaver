@@ -245,7 +245,6 @@ describe("liveStateHomePaths", () => {
       "listener",
       "machine",
       "recipe",
-      "root",
       "slack",
       "syncRunsDir",
       "vuln",
@@ -255,11 +254,15 @@ describe("liveStateHomePaths", () => {
     expect(area.live.consoleSyncFailuresJsonl).toBe("/tmp/sw-home/live/console-sync-failures.jsonl");
   });
 
-  it("keeps only the durable records: process-lifetime and rebuildable leaves have left the home", () => {
-    expect(Object.keys(area.live.machine).toSorted()).toEqual(["diskLimitsJson", "dispatchesJsonl", "root"]);
-    expect(Object.keys(area.live.github).toSorted()).toEqual(["holdLedgerJsonl", "mergeHoldJson", "root"]);
-    expect(Object.keys(area.live.gmail).toSorted()).toEqual(["boardDrafts", "root", "triageCards"]);
-    expect(Object.keys(area.live.listener).toSorted()).toEqual(["armsJsonl", "connectionsJson", "queueJsonl", "root"]);
+  it("keeps only the retired import sources — no directory root, since nothing creates or writes under live/", () => {
+    expect(Object.keys(area.live.events).toSorted()).toEqual(["cursorsDir", "streamJsonl"]);
+    expect(Object.keys(area.live.machine).toSorted()).toEqual(["diskLimitsJson", "dispatchesJsonl"]);
+    expect(Object.keys(area.live.github).toSorted()).toEqual(["holdLedgerJsonl", "mergeHoldJson"]);
+    expect(Object.keys(area.live.gmail).toSorted()).toEqual(["boardDrafts", "triageCards"]);
+    expect(Object.keys(area.live.listener).toSorted()).toEqual(["armsJsonl", "connectionsJson", "queueJsonl"]);
+    expect(Object.keys(area.live.vuln).toSorted()).toEqual(["notABumpJson", "reviewersJson"]);
+    expect(Object.keys(area.live.recipe)).toContain("findingDebtDir");
+    expect(Object.keys(area.live.recipe)).not.toContain("root");
     expect(Object.keys(area.live.slack).toSorted()).toEqual([
       "asksJsonl",
       "checkpoints",
@@ -271,7 +274,6 @@ describe("liveStateHomePaths", () => {
       "progress",
       "recoverySweepJson",
       "reviews",
-      "root",
       "supersessionsJsonl",
       "turnJournal",
       "turnMarkers",

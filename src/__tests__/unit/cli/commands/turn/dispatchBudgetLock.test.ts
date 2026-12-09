@@ -9,7 +9,7 @@
  * record NOTHING and say why. Released, the same pass records its one warn — so the absence is a refusal,
  * not a pass that had nothing to do. Every instant is pinned; no test here reads the real clock.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,8 +19,10 @@ import { unwrap } from "#lib/result.js";
 
 import { acquireOperationLock } from "../../../../../admit/operationLock.js";
 import { sweepBudgetLines } from "../../../../../cli/commands/turn/dispatchBudget.js";
-import { progressLogPath } from "../../../../../live/turn/progressLog.js";
+import type { AskIdentity } from "../../../../../live/ask/identity.js";
+import type { TurnStores } from "../../../../../live/turn/ports.js";
 import { materialiseFixture } from "../../../../replayFixture.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 /** The judged instant, just past the fixture's warn mark. */
 const PAST_MARK = "2026-09-12T05:50:00.000Z";
@@ -39,16 +41,40 @@ afterEach(() => {
 });
 
 /**
- * A throwaway home holding the frozen dispatch.
+ * A throwaway home holding the frozen dispatch, and in-memory stores that import its retired files on first read —
+ * exactly what an install with an empty store does.
  *
- * @returns the home and the fixture ask
+ * @returns the home, the fixture ask and the stores
  */
-function fixtureHome(): { home: string; askIdentity: { channel: string; messageTs: string; threadTs: string } } {
+function fixtureHome(): {
+  home: string;
+  askIdentity: { channel: string; messageTs: string; threadTs: string };
+  stores: TurnStores;
+} {
   const workspace = mkdtempSync(join(tmpdir(), "slop-budget-lock-"));
   workspaces.push(workspace);
   const home = join(workspace, "home");
   const manifest = materialiseFixture({ into: home, slug: "long-dispatch-no-warn-12sep" });
-  return { askIdentity: manifest.ask, home };
+  const stores = inMemoryTurnStores({ now: () => new Date(PAST_MARK) }).stores;
+  return { askIdentity: manifest.ask, home, stores };
+}
+
+/**
+ * The lines the ask's progress stream holds.
+ *
+ * @returns the stream's non-empty lines
+ */
+async function progressLines({
+  askIdentity,
+  home,
+  stores,
+}: {
+  askIdentity: AskIdentity;
+  home: string;
+  stores: TurnStores;
+}): Promise<readonly string[]> {
+  const stream = unwrap(await stores.turnRecords.progress.readText({ home, identity: askIdentity }));
+  return stream.text.split("\n").filter((line) => line.length > 0);
 }
 
 /**
@@ -71,38 +97,38 @@ function holdWarnLock({ askIdentity, home }: { askIdentity: { channel: string; m
 }
 
 describe("sweepBudgetLines under the warn lock", () => {
-  it("records nothing, and says so, while another writer holds the lock", () => {
-    const { askIdentity, home } = fixtureHome();
+  it("records nothing, and says so, while another writer holds the lock", async () => {
+    const { askIdentity, home, stores } = fixtureHome();
     const held = holdWarnLock({ askIdentity, home });
-    const lines = sweepBudgetLines({ askIdentity, home, lockNowIso: A_MINUTE_LATER, nowIso: PAST_MARK });
+    const lines = await sweepBudgetLines({ askIdentity, home, lockNowIso: A_MINUTE_LATER, nowIso: PAST_MARK, stores });
     held.release();
     expect(lines.length).toBe(1);
     expect(lines[0]).toContain("no warn recorded this pass: another budget warn write holds the lock");
-    expect(existsSync(progressLogPath({ askIdentity, home }))).toBe(false);
+    expect(await progressLines({ askIdentity, home, stores })).toEqual([]);
   });
 
-  it("does not steal a live writer's lock when only the judged instant is later", () => {
-    const { askIdentity, home } = fixtureHome();
+  it("does not steal a live writer's lock when only the judged instant is later", async () => {
+    const { askIdentity, home, stores } = fixtureHome();
     const held = holdWarnLock({ askIdentity, home });
     // The round-two counterexample: judged twenty minutes past the first writer, one wall-clock minute later.
-    const lines = sweepBudgetLines({
+    const lines = await sweepBudgetLines({
       askIdentity,
       home,
       lockNowIso: A_MINUTE_LATER,
       nowIso: "2026-09-12T06:10:00.000Z",
+      stores,
     });
     held.release();
     expect(lines[0]).toContain("another budget warn write holds the lock");
-    expect(existsSync(progressLogPath({ askIdentity, home }))).toBe(false);
+    expect(await progressLines({ askIdentity, home, stores })).toEqual([]);
   });
 
-  it("records its one clock warn once the lock is free", () => {
-    const { askIdentity, home } = fixtureHome();
-    const lines = sweepBudgetLines({ askIdentity, home, lockNowIso: A_MINUTE_LATER, nowIso: PAST_MARK });
+  it("records its one clock warn once the lock is free", async () => {
+    const { askIdentity, home, stores } = fixtureHome();
+    const lines = await sweepBudgetLines({ askIdentity, home, lockNowIso: A_MINUTE_LATER, nowIso: PAST_MARK, stores });
     expect(lines[0]).toBe(
       `budget warn raised (clock): ${askIdentity.channel}/${askIdentity.messageTs} — the warn mark was crossed`,
     );
-    const rows = readFileSync(progressLogPath({ askIdentity, home }), "utf8").trim().split("\n");
-    expect(rows.length).toBe(1);
+    expect((await progressLines({ askIdentity, home, stores })).length).toBe(1);
   });
 });

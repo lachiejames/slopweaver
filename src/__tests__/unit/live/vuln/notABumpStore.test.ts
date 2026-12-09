@@ -1,25 +1,25 @@
 /**
- * The not-a-bump store: what reads as no rulings, what is refused rather than read as empty, how a ruling
- * matches a package, and what recording one twice leaves behind.
+ * The not-a-bump domain: what decodes as a ruling document and what is refused, how a ruling matches a package,
+ * and what an upsert leaves behind. The store port over it is `./notABumpPort.test.ts`.
+ *
+ * deleted-with-code: readNotABumpRulings, recordNotABumpRuling
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import { unwrap } from "../../../../lib/result.js";
+import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import {
+  checkNotABumpRuling,
+  decodeNotABumpDocument,
   isNotABumpPackageSpelling,
   NotABumpErrors,
   type NotABumpRuling,
   packageIsNotABump,
-  readNotABumpRulings,
-  recordNotABumpRuling,
+  upsertNotABumpRuling,
 } from "../../../../live/vuln/notABumpStore.js";
-import { stateHomePaths } from "../../../../stateHome.js";
 
 const REPO = "acme/acme-admin";
+
+const SOURCE = "/home/not-a-bump.json";
 
 /** One valid ruling, overridable field by field. */
 function ruling(over: Partial<NotABumpRuling> = {}): NotABumpRuling {
@@ -33,46 +33,11 @@ function ruling(over: Partial<NotABumpRuling> = {}): NotABumpRuling {
   };
 }
 
-let home: string;
-
-beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "not-a-bump-"));
-});
-
-afterEach(() => {
-  rmSync(home, { force: true, recursive: true });
-});
-
-/** The store's own path under the test home. */
-function storePath(): string {
-  return stateHomePaths({ home }).live.vuln.notABumpJson;
-}
-
-/** Write raw text where the store reads. */
-function writeStore({ text }: { text: string }): void {
-  mkdirSync(dirname(storePath()), { recursive: true });
-  writeFileSync(storePath(), text);
-}
-
-describe("readNotABumpRulings", () => {
-  it("reads an absent file as no rulings", () => {
-    expect(unwrap(readNotABumpRulings({ home }))).toEqual([]);
-  });
-
+describe("decodeNotABumpDocument", () => {
   it("reads every ruling a valid document holds, in order", () => {
     const entries = [ruling(), ruling({ package: "@fastify/*" })];
-    writeStore({ text: JSON.stringify({ entries }) });
 
-    expect(unwrap(readNotABumpRulings({ home }))).toEqual(entries);
-  });
-
-  it("refuses a file that is not JSON rather than reading it as empty", () => {
-    writeStore({ text: "{not json" });
-
-    const error = readNotABumpRulings({ home })._unsafeUnwrapErr();
-
-    expect(error.code).toBe("NOT_A_BUMP_UNREADABLE");
-    expect(error.path).toBe(storePath());
+    expect(unwrap(decodeNotABumpDocument({ source: SOURCE, value: { entries } }))).toEqual({ entries });
   });
 
   it.each([
@@ -83,26 +48,53 @@ describe("readNotABumpRulings", () => {
     ["a blank why", { entries: [ruling({ why: "  " })] }, "why"],
     ["a date that is not an instant", { entries: [ruling({ recordedIso: "27 Oct" })] }, "recordedIso"],
     ["the same package ruled twice", { entries: [ruling(), ruling({ why: "again" })] }, "ruled twice"],
-  ])("refuses %s, naming it", (_name, document, fragment) => {
-    writeStore({ text: JSON.stringify(document) });
+  ])("refuses %s, naming it and the source", (_name, document, fragment) => {
+    const error = unwrapErr(decodeNotABumpDocument({ source: SOURCE, value: document }));
 
-    const error = readNotABumpRulings({ home })._unsafeUnwrapErr();
-
-    expect(error.code).toBe("NOT_A_BUMP_UNREADABLE");
+    expect([error.code, error.source]).toEqual(["NOT_A_BUMP_UNREADABLE", SOURCE]);
     expect(error.message).toContain(fragment);
   });
+});
 
-  it("refuses a read that fails for any reason but absence", () => {
-    const read = readNotABumpRulings({
-      home,
-      readFile: () => {
-        throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
-      },
-    });
+describe("checkNotABumpRuling", () => {
+  it("passes a valid ruling through unchanged", () => {
+    expect(unwrap(checkNotABumpRuling({ ruling: ruling() }))).toEqual(ruling());
+  });
 
-    expect(read._unsafeUnwrapErr()).toEqual(
-      NotABumpErrors.unreadable({ path: storePath(), why: "EACCES: permission denied" }),
-    );
+  it("refuses a ruling with a wildcard other than a whole scope as a failed write", () => {
+    const error = unwrapErr(checkNotABumpRuling({ ruling: ruling({ package: "fastify*" }) }));
+
+    expect(error.code).toBe(NotABumpErrors.writeFailed({ why: "x" }).code);
+    expect(error.message).toContain("@scope/*");
+  });
+});
+
+describe("upsertNotABumpRuling", () => {
+  it("appends a ruling for a new (repo, package) pair", () => {
+    expect(upsertNotABumpRuling({ entries: [ruling()], ruling: ruling({ package: "@fastify/*" }) })).toEqual([
+      ruling(),
+      ruling({ package: "@fastify/*" }),
+    ]);
+  });
+
+  it("replaces the older word about the same pair, moving the newer to the end", () => {
+    const newer = ruling({ recordedIso: "2026-10-28T00:00:00.000Z", why: "still on fastify 4" });
+
+    expect(upsertNotABumpRuling({ entries: [ruling(), ruling({ package: "@fastify/*" })], ruling: newer })).toEqual([
+      ruling({ package: "@fastify/*" }),
+      newer,
+    ]);
+  });
+
+  it("keeps the same package in another repository as its own ruling", () => {
+    expect(upsertNotABumpRuling({ entries: [ruling()], ruling: ruling({ repo: "acme/other" }) })).toEqual([
+      ruling(),
+      ruling({ repo: "acme/other" }),
+    ]);
+  });
+
+  it("records the first ruling into no rulings", () => {
+    expect(upsertNotABumpRuling({ entries: [], ruling: ruling() })).toEqual([ruling()]);
   });
 });
 
@@ -136,46 +128,5 @@ describe("isNotABumpPackageSpelling", () => {
     ["two words", false],
   ])("%s → %s", (spelling, expected) => {
     expect(isNotABumpPackageSpelling({ spelling })).toBe(expected);
-  });
-});
-
-describe("recordNotABumpRuling", () => {
-  it("writes the first ruling to an owner-only file and reads it back", () => {
-    expect(unwrap(recordNotABumpRuling({ home, ruling: ruling() }))).toEqual([ruling()]);
-    expect(unwrap(readNotABumpRulings({ home }))).toEqual([ruling()]);
-    expect(statSync(storePath()).mode & 0o777).toBe(0o600);
-  });
-
-  it("upserts by repository and package, the newer word replacing the older", () => {
-    recordNotABumpRuling({ home, ruling: ruling() });
-    recordNotABumpRuling({ home, ruling: ruling({ package: "@fastify/*" }) });
-    const newer = ruling({ recordedIso: "2026-10-28T00:00:00.000Z", why: "still on fastify 4" });
-
-    expect(unwrap(recordNotABumpRuling({ home, ruling: newer }))).toEqual([ruling({ package: "@fastify/*" }), newer]);
-  });
-
-  it("keeps the same package in another repository as its own ruling", () => {
-    recordNotABumpRuling({ home, ruling: ruling() });
-
-    expect(unwrap(recordNotABumpRuling({ home, ruling: ruling({ repo: "acme/other" }) }))).toEqual([
-      ruling(),
-      ruling({ repo: "acme/other" }),
-    ]);
-  });
-
-  it("refuses an invalid ruling and leaves the file unwritten", () => {
-    const error = recordNotABumpRuling({ home, ruling: ruling({ package: "fastify*" }) })._unsafeUnwrapErr();
-
-    expect(error.code).toBe("NOT_A_BUMP_WRITE_FAILED");
-    expect(unwrap(readNotABumpRulings({ home }))).toEqual([]);
-  });
-
-  it("refuses to write over a file it cannot read, leaving that file as it was", () => {
-    writeStore({ text: "{not json" });
-
-    const error = recordNotABumpRuling({ home, ruling: ruling() })._unsafeUnwrapErr();
-
-    expect(error.code).toBe("NOT_A_BUMP_UNREADABLE");
-    expect(readFileSync(storePath(), "utf8")).toBe("{not json");
   });
 });

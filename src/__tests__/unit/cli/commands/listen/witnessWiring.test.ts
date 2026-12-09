@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ok, unwrap, unwrapErr } from "#lib/result.js";
+import { err, ok, unwrap, unwrapErr } from "#lib/result.js";
 import type { ListenDeps } from "../../../../../cli/commands/listen/loop.js";
 import {
   journalStoodDown,
@@ -18,12 +18,28 @@ import {
 } from "../../../../../cli/commands/listen/witnessWiring.js";
 import { UNSCOPED } from "../../../../../live/listen/scope.js";
 import type { SocketConnection } from "../../../../../live/listen/socket.js";
+import { ListenerStateErrors } from "../../../../../live/listen/supervise/errors.js";
 import { emptyWitnessState } from "../../../../../live/listen/witnessState.js";
-import { witnessGateOver } from "../../../../../live/listen/witnessStateStore.js";
-import { appendWitnessEvent } from "../../../../../live/witness/journalStore.js";
+import {
+  type WitnessStatePort,
+  witnessGateOver,
+  witnessStateDomainSeams,
+  witnessStatePortOver,
+} from "../../../../../live/listen/witnessStateStore.js";
+import { WitnessJournalErrors } from "../../../../../live/witness/errors.js";
+import { type WitnessJournalPort, witnessJournalPortOver } from "../../../../../live/witness/journalStore.js";
 import { witnessIdOf } from "../../../../../live/witness/types.js";
+import { witnessJournalImportFiles } from "../../../../../live/witness/witnessJournalHomeImport.js";
 import { type Profile, parseProfile } from "../../../../../profile.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { singletonRegister } from "../../../../../store/singletonRegister.js";
+import { inMemoryLedger } from "../../../../ledgerFake.js";
+import {
+  type MemorySingletonStore,
+  memorySingletonRegisterSeams,
+  memorySingletonStore,
+  unavailableSingletonRegisterSeams,
+} from "../../../../singletonRegisterFixture.js";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -85,44 +101,89 @@ const DEPS: ListenDeps = {
 
 const SETUP = {
   bots: [{ handle: "peerbot", userId: "U0PEER" }],
-  gate: witnessGateOver({ initial: emptyWitnessState(), now: () => 0, save: () => ok(undefined) }),
+  gate: witnessGateOver({
+    initial: emptyWitnessState(),
+    now: () => 0,
+    revision: undefined,
+    save: () => Promise.resolve(ok({ revision: 1 })),
+  }),
   stoodDown: () => ok(false),
 };
 
+/** The witness journal's real port over a fresh in-memory ledger, so the stand-down read is the shipped one. */
+function memoryWitnessJournal(): WitnessJournalPort {
+  return witnessJournalPortOver({
+    ledger: inMemoryLedger({
+      errors: {
+        alreadyAppended: ({ uniqueKey }) => WitnessJournalErrors.writeFailed({ cause: uniqueKey, path: "store" }),
+        importUnreadable: WitnessJournalErrors.importUnreadable,
+        lineInvalid: ({ detail }) => WitnessJournalErrors.writeFailed({ cause: detail, path: "store" }),
+        storeUnavailable: WitnessJournalErrors.storeUnavailable,
+      },
+      importFiles: witnessJournalImportFiles,
+      now: () => new Date("2026-12-01T00:00:00.000Z"),
+      seed: [],
+    }),
+  });
+}
+
+/** The witnessed-thread snapshot's real port over a fresh in-memory store. */
+function memoryWitnessState({
+  store = memorySingletonStore(),
+}: { store?: MemorySingletonStore } = {}): WitnessStatePort {
+  return witnessStatePortOver({
+    register: singletonRegister({ seams: memorySingletonRegisterSeams({ ...witnessStateDomainSeams(), store }) }),
+  });
+}
+
 /** Load the setup, collecting every warning. */
-function load({ home, profile }: { home: string; profile: Profile | null }): {
-  setup: ReturnType<typeof loadWitnessSetup>;
+async function load({
+  home,
+  profile,
+  witnessState = memoryWitnessState(),
+}: {
+  home: string;
+  profile: Profile | null;
+  witnessState?: WitnessStatePort;
+}): Promise<{
+  setup: Awaited<ReturnType<typeof loadWitnessSetup>>;
   warnings: string[];
-} {
+}> {
   const warnings: string[] = [];
-  const setup = loadWitnessSetup({ home, profile, warn: ({ line }) => warnings.push(line) });
+  const setup = await loadWitnessSetup({
+    home,
+    profile,
+    warn: ({ line }) => warnings.push(line),
+    witnessJournal: memoryWitnessJournal(),
+    witnessState,
+  });
   return { setup, warnings };
 }
 
 describe("loadWitnessSetup", () => {
-  it("opens the snapshot with no peer bot when there is no profile at all — the own watch needs none", () => {
-    const { setup, warnings } = load({ home: freshHome(), profile: null });
+  it("opens the snapshot with no peer bot when there is no profile at all — the own watch needs none", async () => {
+    const { setup, warnings } = await load({ home: freshHome(), profile: null });
 
     expect(unwrap(setup)!.bots).toEqual([]);
     expect(warnings).toEqual([]);
   });
 
-  it("opens the snapshot with no peer bot for an empty handle list", () => {
+  it("opens the snapshot with no peer bot for an empty handle list", async () => {
     const profile = unwrap(
       parseProfile({
         value: { displayName: "Ada", gitNamespace: "ada", id: "o", schemaVersion: 1, slackBot: {}, sources: [] },
       }),
     );
 
-    expect(unwrap(load({ home: freshHome(), profile }).setup)!.bots).toEqual([]);
+    expect(unwrap((await load({ home: freshHome(), profile })).setup)!.bots).toEqual([]);
   });
 
-  it("starts with the own watch OFF, said loudly, on a corrupt snapshot when no peer bot is configured", () => {
+  it("starts with the own watch OFF, said loudly, on a corrupt retired snapshot when no peer bot is configured", async () => {
     const home = freshHome();
     const path = stateHomePaths({ home }).live.slack.witnessStateJson;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{not json");
-    const { setup, warnings } = load({ home, profile: null });
+    const { setup, warnings } = await load({ home, profile: null });
 
     expect(unwrap(setup)).toBe(undefined);
     expect(warnings).toHaveLength(1);
@@ -130,22 +191,33 @@ describe("loadWitnessSetup", () => {
     expect(warnings[0]).toContain("tags are still answered");
   });
 
-  it("refuses a configured handle the member directory does not hold", () => {
-    const error = unwrapErr(load({ home: freshHome(), profile: profileWith({ handles: ["peerbot"] }) }).setup);
+  it("starts with the own watch OFF, said loudly, when the store cannot be reached and no peer bot is configured", async () => {
+    const unreachable = witnessStatePortOver({
+      register: singletonRegister({ seams: unavailableSingletonRegisterSeams(witnessStateDomainSeams()) }),
+    });
+    const { setup, warnings } = await load({ home: freshHome(), profile: null, witnessState: unreachable });
+
+    expect(unwrap(setup)).toBe(undefined);
+    expect(warnings[0]).toContain("the witness snapshot's store could not be opened");
+  });
+
+  it("refuses a configured handle the member directory does not hold", async () => {
+    const error = unwrapErr((await load({ home: freshHome(), profile: profileWith({ handles: ["peerbot"] }) })).setup);
 
     expect(error.code).toBe("WITNESS_BOT_NOT_FOUND");
   });
 });
 
 describe("journalStoodDown", () => {
-  it("reads a thread as stood down only once the journal holds a stood-down row in it", () => {
+  it("reads a thread as stood down only once the journal holds a stood-down row in it", async () => {
     const home = freshHome();
-    const stoodDown = journalStoodDown({ home });
+    const journal = memoryWitnessJournal();
+    const stoodDown = journalStoodDown({ home, journal });
     const key = { channel: "C0OPS", messageTs: "1790000060.000100", threadTs: "1790000000.000100" };
 
-    expect(unwrap(stoodDown({ channel: "C0OPS", threadTs: key.threadTs }))).toBe(false);
+    expect(unwrap(await stoodDown({ channel: "C0OPS", threadTs: key.threadTs }))).toBe(false);
     unwrap(
-      appendWitnessEvent({
+      await journal.append({
         event: {
           ...key,
           kind: "settled",
@@ -158,26 +230,36 @@ describe("journalStoodDown", () => {
         home,
       }),
     );
-    expect(unwrap(stoodDown({ channel: "C0OPS", threadTs: key.threadTs }))).toBe(true);
-    expect(unwrap(stoodDown({ channel: "C0OPS", threadTs: "1790009999.000100" }))).toBe(false);
+    expect(unwrap(await stoodDown({ channel: "C0OPS", threadTs: key.threadTs }))).toBe(true);
+    expect(unwrap(await stoodDown({ channel: "C0OPS", threadTs: "1790009999.000100" }))).toBe(false);
   });
 
-  it("answers an unreadable journal as the text of why", () => {
+  it("answers an unreadable journal as the text of why", async () => {
     const home = freshHome();
     const path = stateHomePaths({ home }).live.slack.witnessOutcomesJsonl;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{torn\n");
 
-    expect(unwrapErr(journalStoodDown({ home })({ channel: "C0OPS", threadTs: "1.0" }))).toContain("line 1");
+    expect(
+      unwrapErr(
+        await journalStoodDown({ home, journal: memoryWitnessJournal() })({ channel: "C0OPS", threadTs: "1.0" }),
+      ),
+    ).toContain("line 1");
   });
 });
 
 describe("witnessEmitter", () => {
-  it("appends the queue line before printing the same JSON", async () => {
+  it("appends the capture line before printing the same JSON", async () => {
     const order: string[] = [];
     const emit = witnessEmitter({
-      appendLine: ({ line, path }) => order.push(`queue ${path} ${line}`),
-      queuePath: "/q.jsonl",
+      captures: {
+        append: ({ home, line }) => {
+          order.push(`capture ${home} ${line}`);
+          return Promise.resolve(ok(undefined));
+        },
+      },
+      home: "/h",
+      log: () => undefined,
       sink: ({ line }) => order.push(`stdout ${line}`),
     });
     const line = {
@@ -193,7 +275,37 @@ describe("witnessEmitter", () => {
     } as const;
     await emit(line);
 
-    expect(order).toEqual([`queue /q.jsonl ${JSON.stringify(line)}`, `stdout ${JSON.stringify(line)}`]);
+    expect(order).toEqual([`capture /h ${JSON.stringify(line)}`, `stdout ${JSON.stringify(line)}`]);
+  });
+
+  it("says a refused capture and still prints the line — the capture is a record, never the delivery", async () => {
+    const said: string[] = [];
+    const printed: string[] = [];
+    const emit = witnessEmitter({
+      captures: {
+        append: () =>
+          Promise.resolve(err(ListenerStateErrors.captureStoreUnavailable({ reason: "the store is down" }))),
+      },
+      home: "/h",
+      log: ({ line }) => said.push(line),
+      sink: ({ line }) => printed.push(line),
+    });
+    await emit({
+      activation: false,
+      channel: "C0OPS",
+      kind: "witness",
+      messageTs: "2.0",
+      ownThread: false,
+      text: "resolved",
+      threadTs: "1.0",
+      userId: "U0PEER",
+      witnessUserId: "U0PEER",
+    });
+
+    expect(said).toEqual([
+      "witness: the capture ledger refused a line — the listener's captured-tag ledger could not take the line: the store is down",
+    ]);
+    expect(printed).toHaveLength(1);
   });
 });
 
@@ -204,7 +316,8 @@ describe("withWitnessTap", () => {
         deps: DEPS,
         follow: true,
         progressLog: () => undefined,
-        queuePath: undefined,
+        captures: undefined,
+        home: "/h",
         witness: undefined,
       }),
     ).toBe(DEPS);
@@ -216,7 +329,8 @@ describe("withWitnessTap", () => {
         deps: DEPS,
         follow: true,
         progressLog: () => undefined,
-        queuePath: undefined,
+        captures: undefined,
+        home: "/h",
         witness: { ...SETUP, bots: [] },
       }),
     ).toBe(DEPS);
@@ -228,7 +342,8 @@ describe("withWitnessTap", () => {
       deps: { ...DEPS, selfUserId: "U0SELF" },
       follow: true,
       progressLog: ({ line }) => lines.push(line),
-      queuePath: undefined,
+      captures: undefined,
+      home: "/h",
       witness: { ...SETUP, bots: [] },
     });
 
@@ -244,7 +359,8 @@ describe("withWitnessTap", () => {
       deps: DEPS,
       follow: false,
       progressLog: ({ line }) => lines.push(line),
-      queuePath: undefined,
+      captures: undefined,
+      home: "/h",
       witness: SETUP,
     });
 
@@ -259,7 +375,8 @@ describe("withWitnessTap", () => {
       deps: DEPS,
       follow: true,
       progressLog: () => undefined,
-      queuePath: undefined,
+      captures: undefined,
+      home: "/h",
       witness: SETUP,
     });
     const opened = await deps.openConnection({ signal: new AbortController().signal, url: "wss://x" });

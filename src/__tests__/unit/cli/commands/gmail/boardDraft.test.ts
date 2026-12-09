@@ -12,8 +12,7 @@ import {
   boardDraftSource,
   boardMailAction,
   boardSenderMismatch,
-  draftedBefore,
-  recordDrafted,
+  GmailBoardDraftErrors,
 } from "../../../../../cli/commands/gmail/boardDraft.js";
 import { parseGmailDraftArgs } from "../../../../../cli/commands/gmail/composeCore.js";
 import { readComposeForm } from "../../../../../cli/commands/gmail/composeDeps.js";
@@ -21,6 +20,10 @@ import type { MailAskAction } from "../../../../../handover/askAction.js";
 import { ledgerLine, type RunEvent } from "../../../../../handover/ledger.js";
 import { mailActionDigest } from "../../../../../handover/mailActionPreview.js";
 import { unwrap } from "../../../../../lib/result.js";
+import { memoryBoardDraftPort } from "../../../../boardDraftFixture.js";
+import { KEYED_FAKE_OUTAGE_REASON } from "../../../../keyedRegisterFake.js";
+
+const now = (): Date => new Date("2026-12-09T01:00:00.000Z");
 
 const SLUG = "iso-compliance-mail";
 
@@ -84,19 +87,76 @@ describe("boardMailAction", () => {
 });
 
 describe("the draft receipt", () => {
-  it("is absent until a draft is recorded, then names it", () => {
-    expect(draftedBefore({ digest: "3f9a2c7e1b4d5006", home, slug: SLUG })).toBe(undefined);
+  it("is absent until a draft is recorded, then names it", async () => {
+    const { port } = memoryBoardDraftPort({ now });
+    expect(unwrap(await port.receipt({ digest: "3f9a2c7e1b4d5006", home, slug: SLUG }))).toBe(undefined);
     unwrap(
-      recordDrafted({
-        atIso: "2026-09-23T03:30:00.000Z",
-        digest: "3f9a2c7e1b4d5006",
-        draftId: "r-1",
+      await port.recordReceipt({
         home,
-        slug: SLUG,
+        receipt: { atIso: "2026-09-23T03:30:00.000Z", digest: "3f9a2c7e1b4d5006", draftId: "r-1", slug: SLUG },
       }),
     );
-    expect(draftedBefore({ digest: "3f9a2c7e1b4d5006", home, slug: SLUG })).toBe("r-1");
-    expect(draftedBefore({ digest: "1111111111111111", home, slug: SLUG })).toBe(undefined);
+    expect(unwrap(await port.receipt({ digest: "3f9a2c7e1b4d5006", home, slug: SLUG }))?.draftId).toBe("r-1");
+    expect(unwrap(await port.receipt({ digest: "1111111111111111", home, slug: SLUG }))).toBe(undefined);
+  });
+
+  it("refuses a second receipt for the same mail as ALREADY_DRAFTED, naming the first draft and keeping it", async () => {
+    const { port } = memoryBoardDraftPort({ now });
+    const receipt = { atIso: "2026-09-23T03:30:00.000Z", digest: "3f9a2c7e1b4d5006", draftId: "r-1", slug: SLUG };
+    unwrap(await port.recordReceipt({ home, receipt }));
+
+    const second = await port.recordReceipt({ home, receipt: { ...receipt, draftId: "r-2" } });
+
+    expect(second._unsafeUnwrapErr()).toEqual(
+      GmailBoardDraftErrors.alreadyDrafted({ digest: "3f9a2c7e1b4d5006", draftId: "r-1", slug: SLUG }),
+    );
+    expect(unwrap(await port.receipt({ digest: "3f9a2c7e1b4d5006", home, slug: SLUG }))?.draftId).toBe("r-1");
+  });
+
+  it("imports a retired receipt file once and ignores a later change to it", async () => {
+    const dir = join(home, "live", "gmail", "board-drafts");
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, `${SLUG}.3f9a2c7e1b4d5006.json`);
+    writeFileSync(
+      path,
+      JSON.stringify({ atIso: "2026-09-23T03:30:00.000Z", digest: "3f9a2c7e1b4d5006", draftId: "old-1", slug: SLUG }),
+    );
+    const { port } = memoryBoardDraftPort({ now });
+
+    const first = unwrap(await port.receipt({ digest: "3f9a2c7e1b4d5006", home, slug: SLUG }));
+    writeFileSync(
+      path,
+      JSON.stringify({ atIso: "2026-09-23T03:30:00.000Z", digest: "3f9a2c7e1b4d5006", draftId: "changed", slug: SLUG }),
+    );
+    const second = unwrap(await port.receipt({ digest: "3f9a2c7e1b4d5006", home, slug: SLUG }));
+
+    expect([first?.draftId, second?.draftId]).toEqual(["old-1", "old-1"]);
+  });
+
+  it("answers an outage with the typed refusal and never reads the retired receipt", async () => {
+    const dir = join(home, "live", "gmail", "board-drafts");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${SLUG}.3f9a2c7e1b4d5006.json`), JSON.stringify({ draftId: "old-1" }));
+    const { port, receipts } = memoryBoardDraftPort({ now });
+    receipts.failNext({ code: "storeUnavailable" });
+
+    const refused = await port.receipt({ digest: "3f9a2c7e1b4d5006", home, slug: SLUG });
+
+    expect(refused._unsafeUnwrapErr()).toEqual(
+      GmailBoardDraftErrors.storeUnavailable({ doing: "be opened", reason: KEYED_FAKE_OUTAGE_REASON }),
+    );
+    expect(receipts.store.marker).toBe(undefined);
+  });
+
+  it("surfaces a receipt that is not a receipt as that key's BOARD_DRAFT_INVALID", async () => {
+    const { port } = memoryBoardDraftPort({
+      now,
+      receiptSeed: [{ document: { draftId: 7 }, key: `${SLUG}.3f9a2c7e1b4d5006` }],
+    });
+
+    const read = await port.receipt({ digest: "3f9a2c7e1b4d5006", home, slug: SLUG });
+
+    expect(read._unsafeUnwrapErr().code).toBe("BOARD_DRAFT_INVALID");
   });
 });
 
@@ -132,19 +192,28 @@ describe("parseGmailDraftArgs --board", () => {
 });
 
 describe("boardDraftSource", () => {
-  it("hands the row's form over as the JSON the plan reads", () => {
+  it("hands the row's form over as the JSON the plan reads", async () => {
     journal({ events: [STARTED, ASKED] });
     const previewed = mailActionDigest({ action: MAIL, slug: SLUG });
-    const source = unwrap(boardDraftSource({ expect: previewed, home, slug: SLUG }));
+    const { port } = memoryBoardDraftPort({ now });
+    const source = unwrap(await boardDraftSource({ boardDrafts: port, expect: previewed, home, slug: SLUG }));
     expect(JSON.parse(source.formJson)).toEqual(MAIL.form);
     expect(source.digest).toBe(previewed);
   });
 
-  it("refuses a mail an earlier press already drafted, naming that draft", () => {
+  it("refuses a mail an earlier press already drafted, naming that draft", async () => {
     journal({ events: [STARTED, ASKED] });
     const previewed = mailActionDigest({ action: MAIL, slug: SLUG });
-    unwrap(recordDrafted({ atIso: "2026-09-23T03:30:00.000Z", digest: previewed, draftId: "r-7", home, slug: SLUG }));
-    const refused = boardDraftSource({ expect: previewed, home, slug: SLUG })._unsafeUnwrapErr();
+    const { port } = memoryBoardDraftPort({ now });
+    unwrap(
+      await port.recordReceipt({
+        home,
+        receipt: { atIso: "2026-09-23T03:30:00.000Z", digest: previewed, draftId: "r-7", slug: SLUG },
+      }),
+    );
+    const refused = (
+      await boardDraftSource({ boardDrafts: port, expect: previewed, home, slug: SLUG })
+    )._unsafeUnwrapErr();
     expect(refused.code).toBe("ALREADY_DRAFTED");
     expect(refused.message).toContain("already drafted as r-7");
   });

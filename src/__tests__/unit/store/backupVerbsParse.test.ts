@@ -3,13 +3,17 @@
  * refusal that carries a hatch, and the recipe row. The rendered lines and the sweep outcome are in
  * `backupVerbsLines.test.ts`.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { runStoreBackup, runStoreBackupRegister } from "../../../cli/commands/store/backup.js";
+import {
+  runStoreBackup,
+  runStoreBackupRegister,
+  runStoreBackupRegisterOver,
+} from "../../../cli/commands/store/backup.js";
 import {
   BACKUP_RECIPE_ID,
   BACKUP_SWEEP_RECIPE_ID,
@@ -22,9 +26,12 @@ import {
 } from "../../../cli/commands/store/backupCore.js";
 import { runStoreRestore } from "../../../cli/commands/store/restoreRun.js";
 import { EXIT_OK, EXIT_USAGE } from "../../../cli/exitCodes.js";
+import { isRecord } from "../../../lib/parsers.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { parseRecipeDefinition } from "../../../live/automation/definition.js";
+import type { RecipeDefinitionPort } from "../../../live/automation/definitionPort.js";
 import { planVerbRun } from "../../../live/automation/verbRun.js";
+import { memoryRecipeDefinitionPort } from "../../recipeStore/definitionFake.js";
 
 const homes: string[] = [];
 
@@ -38,7 +45,7 @@ describe("--help touches nothing", () => {
   it("prints usage for all three verbs", async () => {
     expect(await runStoreBackup(["node", "cli", "store", "backup", "--help"])).toBe(EXIT_OK);
     expect(await runStoreRestore(["node", "cli", "store", "restore", "--help"])).toBe(EXIT_OK);
-    expect(runStoreBackupRegister(["node", "cli", "store", "backup-register", "--help"])).toBe(EXIT_OK);
+    expect(await runStoreBackupRegister(["node", "cli", "store", "backup-register", "--help"])).toBe(EXIT_OK);
   });
 });
 
@@ -189,32 +196,32 @@ describe("the daily recipe row", () => {
     expect(plan.verbEffect).toBe("external-write");
   });
 
-  it("writes the row under the home's definitions directory", () => {
+  it("writes the row into the definitions register", async () => {
     const home = mkdtempSync(join(tmpdir(), "store-backup-register-"));
     homes.push(home);
+    const definitions = memoryRecipeDefinitionPort();
     expect(
-      runStoreBackupRegister(["node", "cli", "store", "backup-register", "--home", home, "--cadence", "30 2 * * *"]),
+      await runStoreBackupRegisterOver({
+        argv: ["node", "cli", "store", "backup-register", "--home", home, "--cadence", "30 2 * * *"],
+        definitions,
+      }),
     ).toBe(EXIT_OK);
-    const written = JSON.parse(
-      readFileSync(join(home, "live", "recipe", "definitions", `${BACKUP_RECIPE_ID}.json`), "utf8"),
-    ) as { cadence: string };
-    expect(written.cadence).toBe("30 2 * * *");
+    expect((await storedDocument({ definitions, home, recipeId: BACKUP_RECIPE_ID }))["cadence"]).toBe("30 2 * * *");
   });
 
-  it("keeps a hold standing on the row when it re-registers, rather than writing a fresh row over it", () => {
+  it("keeps a hold standing on the row when it re-registers, rather than writing a fresh row over it", async () => {
     const home = mkdtempSync(join(tmpdir(), "store-backup-register-"));
     homes.push(home);
     const argv = ["node", "cli", "store", "backup-register", "--home", home];
-    const path = join(home, "live", "recipe", "definitions", `${BACKUP_RECIPE_ID}.json`);
-    expect(runStoreBackupRegister(argv)).toBe(EXIT_OK);
+    const definitions = memoryRecipeDefinitionPort();
+    expect(await runStoreBackupRegisterOver({ argv, definitions })).toBe(EXIT_OK);
     const hold = { askedIso: "2026-09-29T15:37:06.542Z", clearedBy: null, finding: "a-finding", reason: "failed" };
-    const first = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-    writeFileSync(path, JSON.stringify({ ...first, hold }));
+    await placeHold({ definitions, hold, home, recipeId: BACKUP_RECIPE_ID });
 
-    expect(runStoreBackupRegister([...argv, "--cadence", "30 2 * * *"])).toBe(EXIT_OK);
-    const written = JSON.parse(readFileSync(path, "utf8")) as { cadence: string; hold: unknown };
-    expect(written.cadence).toBe("30 2 * * *");
-    expect(written.hold).toEqual(hold);
+    expect(await runStoreBackupRegisterOver({ argv: [...argv, "--cadence", "30 2 * * *"], definitions })).toBe(EXIT_OK);
+    const written = await storedDocument({ definitions, home, recipeId: BACKUP_RECIPE_ID });
+    expect(written["cadence"]).toBe("30 2 * * *");
+    expect(written["hold"]).toEqual(hold);
   });
 });
 
@@ -232,37 +239,73 @@ describe("the hourly sweep row", () => {
     expect(plan.argv).toEqual(["store", "backup", "--sweep-only"]);
   });
 
-  it("is written beside the daily row by backup-register, its cadence untouched by --cadence", () => {
+  it("is written beside the daily row by backup-register, its cadence untouched by --cadence", async () => {
     const home = mkdtempSync(join(tmpdir(), "store-backup-register-"));
     homes.push(home);
+    const definitions = memoryRecipeDefinitionPort();
     expect(
-      runStoreBackupRegister(["node", "cli", "store", "backup-register", "--home", home, "--cadence", "30 2 * * *"]),
+      await runStoreBackupRegisterOver({
+        argv: ["node", "cli", "store", "backup-register", "--home", home, "--cadence", "30 2 * * *"],
+        definitions,
+      }),
     ).toBe(EXIT_OK);
-    const directory = join(home, "live", "recipe", "definitions");
-    const daily = JSON.parse(readFileSync(join(directory, `${BACKUP_RECIPE_ID}.json`), "utf8")) as {
-      cadence: string;
-    };
-    const sweep = JSON.parse(readFileSync(join(directory, `${BACKUP_SWEEP_RECIPE_ID}.json`), "utf8")) as {
-      cadence: string;
-      params: { argv: readonly string[] };
-    };
-    expect(daily.cadence).toBe("30 2 * * *");
-    expect(sweep.cadence).toBe("30 * * * *");
-    expect(sweep.params.argv).toEqual(["store", "backup", "--sweep-only"]);
+    const daily = await storedDocument({ definitions, home, recipeId: BACKUP_RECIPE_ID });
+    const sweep = await storedDocument({ definitions, home, recipeId: BACKUP_SWEEP_RECIPE_ID });
+    expect(daily["cadence"]).toBe("30 2 * * *");
+    expect(sweep["cadence"]).toBe("30 * * * *");
+    expect(sweep["params"]).toEqual({ argv: ["store", "backup", "--sweep-only"] });
   });
 
-  it("keeps a hold standing on the sweep row when it re-registers", () => {
+  it("keeps a hold standing on the sweep row when it re-registers", async () => {
     const home = mkdtempSync(join(tmpdir(), "store-backup-register-"));
     homes.push(home);
     const argv = ["node", "cli", "store", "backup-register", "--home", home];
-    const path = join(home, "live", "recipe", "definitions", `${BACKUP_SWEEP_RECIPE_ID}.json`);
-    expect(runStoreBackupRegister(argv)).toBe(EXIT_OK);
+    const definitions = memoryRecipeDefinitionPort();
+    expect(await runStoreBackupRegisterOver({ argv, definitions })).toBe(EXIT_OK);
     const hold = { askedIso: "2026-11-07T15:37:06.542Z", clearedBy: null, finding: "a-finding", reason: "failed" };
-    const first = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-    writeFileSync(path, JSON.stringify({ ...first, hold }));
+    await placeHold({ definitions, hold, home, recipeId: BACKUP_SWEEP_RECIPE_ID });
 
-    expect(runStoreBackupRegister(argv)).toBe(EXIT_OK);
-    const written = JSON.parse(readFileSync(path, "utf8")) as { hold: unknown };
-    expect(written.hold).toEqual(hold);
+    expect(await runStoreBackupRegisterOver({ argv, definitions })).toBe(EXIT_OK);
+    expect((await storedDocument({ definitions, home, recipeId: BACKUP_SWEEP_RECIPE_ID }))["hold"]).toEqual(hold);
   });
 });
+
+/** One row's stored document, read back through the port. */
+async function storedDocument({
+  definitions,
+  home,
+  recipeId,
+}: {
+  definitions: RecipeDefinitionPort;
+  home: string;
+  recipeId: string;
+}): Promise<Readonly<Record<string, unknown>>> {
+  const document = unwrap(await definitions.get({ home, recipeId }))!.document;
+  if (!isRecord(document)) {
+    throw new Error(`the stored ${recipeId} row is not an object`);
+  }
+  return document;
+}
+
+/** Write a hold onto a stored row, as a failed firing does. */
+async function placeHold({
+  definitions,
+  hold,
+  home,
+  recipeId,
+}: {
+  definitions: RecipeDefinitionPort;
+  hold: Record<string, unknown>;
+  home: string;
+  recipeId: string;
+}): Promise<void> {
+  const row = unwrap(await definitions.get({ home, recipeId }))!;
+  unwrap(
+    await definitions.replace({
+      document: { ...(row.document as Record<string, unknown>), hold },
+      expectedRevision: row.revision,
+      home,
+      recipeId,
+    }),
+  );
+}

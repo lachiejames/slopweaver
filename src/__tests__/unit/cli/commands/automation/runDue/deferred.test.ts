@@ -2,16 +2,12 @@
  * `slopweaver automation run-due` over a verb that exits DEFERRED: nothing is stamped, so the row stays due and the
  * next tick takes it, and the deferral is reported as such rather than as a failure.
  */
-import { join } from "node:path";
-
 import { afterEach, describe, expect, it } from "vitest";
 
 import { EXIT_DEFERRED } from "../../../../../../cli/exitCodes.js";
-import { unwrap } from "../../../../../../lib/result.js";
-import { readRecipeDefinitionRuns } from "../../../../../../live/automation/definitionRunStore.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { argvFor, row } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, removeHomes, storedRuns } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -25,7 +21,7 @@ describe("recipe run-due over a DEFERRED verb", () => {
     const code = await runDueUnderFake({ argv: argvFor({ home }), deps: injected });
 
     expect(code).toBe(0);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 
@@ -45,7 +41,7 @@ describe("recipe run-due over a DEFERRED verb", () => {
 
     await runDueUnderFake({ argv: argvFor({ home }), deps: deps({ exitCode: 0 }) });
 
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs["atlas-rolling-window"]).toEqual({
       exitCode: 0,
       firstSucceededIso: "2026-09-08T12:05:00.000Z",

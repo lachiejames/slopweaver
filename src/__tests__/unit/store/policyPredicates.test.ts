@@ -100,9 +100,11 @@ describe("declaredPolicyPredicates", () => {
       { bot: "false", count: 3, table: "store_import_part" },
       { bot: "false", count: 3, table: "store_import_question" },
       { bot: "false", count: 3, table: "store_import_resolution" },
+      { bot: "false", count: 3, table: "keyed_register" },
       { bot: "false", count: 3, table: "knowledge_domain" },
       { bot: "false", count: 3, table: "landing_press" },
       { bot: "false", count: 3, table: "landing_read_cursor" },
+      { bot: "false", count: 3, table: "ledger_line" },
       { bot: "false", count: 3, table: "autonomy_event" },
       { bot: "false", count: 3, table: "autonomy_register" },
       { bot: "false", count: 3, table: "door_event" },
@@ -144,12 +146,12 @@ describe("declaredPolicyPredicates", () => {
       { bot: "false", count: 3, table: "standing_ask_event" },
       { bot: "false", count: 3, table: "standing_ask" },
       { bot: "false", count: 3, table: "steer_measurement" },
+      { bot: "false", count: 3, table: "workstream" },
+      { bot: "false", count: 3, table: "workstream_register_meta" },
+      { bot: "false", count: 3, table: "workstream_milestone" },
+      { bot: "false", count: 3, table: "workstream_milestone_after" },
       { bot: "false", count: 3, table: "workstream_entry" },
       { bot: "false", count: 3, table: "workstream_link" },
-      { bot: "false", count: 3, table: "workstream_milestone_after" },
-      { bot: "false", count: 3, table: "workstream_milestone" },
-      { bot: "false", count: 3, table: "workstream_register_meta" },
-      { bot: "false", count: 3, table: "workstream" },
     ]);
   });
 

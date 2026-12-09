@@ -21,14 +21,16 @@
  * refusing a lease "shorter than a session can boot" would be an invented threshold, and a seat cannot take the NEXT firing because it has not happened yet. What the session
  * has is a token, so the token is what {@link carrySeatForward} reads.
  */
+import type { Result } from "../../../lib/result.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { startUnlessHeld } from "../../../live/automation/failureHoldStore.js";
 import type { RecipeSlotAttempt, RecipeSlotVerdict } from "../../../live/automation/slotAttempt.js";
 import type { RecipeSlotAttemptError } from "../../../live/automation/slotAttemptErrors.js";
-import { giveBackUnstartedAttempt } from "../../../live/automation/slotLedger.js";
+import { giveBackUnstartedAttempt, type SlotAttemptTake } from "../../../live/automation/slotLedger.js";
 import { findAttemptHeldBy } from "../../../live/automation/slotLedgerScan.js";
 import { startSeatedRun } from "../../../live/automation/slotSeatedRun.js";
 import type { RowOutcome } from "./rowRunners.js";
+import { failedOutcome, notRunOutcome } from "./seatGiveBack.js";
 import { type SlotRunDeps, takeSlot } from "./slotRun.js";
 
 /** What admitting one row answered: the attempt it now holds, or the outcome to report instead. */
@@ -116,18 +118,24 @@ async function carrySeatForward({
   slotIso: string;
 }): Promise<RowAdmission | null> {
   const recipeId = definition.recipeId;
-  const stale = findAttemptHeldBy({ holderToken: claimId, home, recipeId });
+  const slotAttempts = slotDeps.recipe.slotAttempts;
+  const found = await findAttemptHeldBy({ holderToken: claimId, home, recipeId, slotAttempts });
+  if (found.isErr()) {
+    return refusal({ line: `recipe ${recipeId} · REFUSED · ${found.error.message}`, recipeId });
+  }
+  const stale = found.value;
   if (stale === null) {
     return null;
   }
   // The scan above is unlocked and the "never started" fact it read can go stale: a second invocation of the
   // same seated command may START this attempt between that read and this write. So the check and the
   // removal are ONE locked act in the ledger, never a read here followed by a plain release (r1 review).
-  const given = giveBackUnstartedAttempt({
+  const given = await giveBackUnstartedAttempt({
     holderToken: claimId,
     home,
     nowIso: slotDeps.now(),
     recipeId,
+    slotAttempts,
     slotIso: stale.slotIso,
   });
   if (given.isErr()) {
@@ -141,6 +149,36 @@ async function carrySeatForward({
       recipeId,
     });
   }
+  return retakeDueFiring({ claimId, definition, home, slotDeps, slotIso, stale });
+}
+
+/**
+ * Take the firing the row is due for now under the seat's own holder and token, once the overtaken attempt was given
+ * back, and start it.
+ *
+ * @param claimId the token this process was given by its seat, minted onto the fresh take
+ * @param definition the spawn-shaped row being run
+ * @param slotIso the firing the row is due for now
+ * @param stale the overtaken attempt just given back, whose holder the fresh take keeps
+ * @param slotDeps the take/settle edges
+ * @returns the admission onto the due firing, or the refusal to report
+ */
+async function retakeDueFiring({
+  claimId,
+  definition,
+  home,
+  slotDeps,
+  slotIso,
+  stale,
+}: {
+  claimId: string;
+  definition: RecipeDefinition;
+  home: string;
+  slotDeps: SlotRunDeps;
+  slotIso: string;
+  stale: RecipeSlotAttempt;
+}): Promise<RowAdmission> {
+  const recipeId = definition.recipeId;
   const taken = await takeSlot({
     definition,
     deps: { ...slotDeps, mintId: () => claimId },
@@ -156,64 +194,14 @@ async function carrySeatForward({
     // exit code is what the seated session reads. The line still says who holds it.
     return refusal({ line: `${taken.line} — the seat carried from ${stale.slotIso} runs nothing`, recipeId });
   }
-  return startCarriedRun({ claimId, carriedFrom: stale.slotIso, home, nowIso: slotDeps.now(), recipeId, slotIso });
-}
-
-/**
- * Give back the firing a seat took for a row that is NOT DUE when its seated command runs, so the attempt
- * does not sit open until its lease runs out.
- *
- * MEASURED (`corpus-resyncs-die-mid-run-before-their-lease-settles`): a seat took the
- * `0 *&#47;4` resyncs' firing for one session, slack ran first for forty minutes, and by then github and
- * linear read DEFERRED to their next-firing successor. The tick passes only DUE rows on, so the token was never read,
- * `run-due` exited 0, and both attempts stayed open with `runStartedAtIso` null until that successor — where
- * `automation status` read them abandoned and `fleet-unhealthy` reported two syncs dying mid-run that never ran.
- *
- * Only a LIVE row's firing is given back — deferred, current or unschedulable. A held or disabled row keeps its
- * attempt unstarted on purpose, so the seat's firing is retaken once the hold lifts. The removal is the same
- * locked check-and-remove {@link carrySeatForward} makes, so a run another invocation started in the gap is
- * left alone.
- *
- * @param claimId the token this process was given by its seat
- * @param definition the spawn-shaped row the tick judged not due
- * @param home the state home the ledger lives under
- * @param nowIso the reference instant the ledger lock is judged against
- * @returns the outcome to report, or `null` when this token holds no open attempt on the row
- */
-export function giveBackSeatNotDue({
-  claimId,
-  definition,
-  home,
-  nowIso,
-}: {
-  claimId: string;
-  definition: RecipeDefinition;
-  home: string;
-  nowIso: string;
-}): RowOutcome | null {
-  const recipeId = definition.recipeId;
-  const held = findAttemptHeldBy({ holderToken: claimId, home, recipeId });
-  if (held === null) {
-    return null;
-  }
-  const given = giveBackUnstartedAttempt({ holderToken: claimId, home, nowIso, recipeId, slotIso: held.slotIso });
-  if (given.isErr()) {
-    return failedOutcome({ line: `recipe ${recipeId} · REFUSED · ${given.error.message}`, recipeId });
-  }
-  if (given.value.kind === "started") {
-    return notRunOutcome({
-      line:
-        `recipe ${recipeId} · not due · this token's seated run of firing ${held.slotIso} already started at ` +
-        `${given.value.at}, so it is left to settle`,
-      recipeId,
-    });
-  }
-  return notRunOutcome({
-    line:
-      `recipe ${recipeId} · seat given back · its firing ${held.slotIso} never started under this token and the ` +
-      "row is not due now, so the attempt is removed rather than left open to its lease; the row's next due " +
-      "firing takes it",
+  return startCarriedRun({
+    carriedFrom: stale.slotIso,
+    claimId,
+    home,
+    nowIso: slotDeps.now(),
     recipeId,
+    slotDeps,
+    slotIso,
   });
 }
 
@@ -234,18 +222,14 @@ function heldOrBusy({
   return notRun({ line: `recipe ${recipeId} · not started · ${guarded.why}; its attempt stays unstarted`, recipeId });
 }
 
-/** The outcome of a seated row that ran nothing here with nothing wrong. */
-function notRunOutcome({ line, recipeId }: { line: string; recipeId: string }): RowOutcome {
-  return { detail: [], exitCode: null, failed: false, line, ran: false, recipeId };
-}
-
 /** Start the run of a firing this session has just carried its seat onto. */
-function startCarriedRun({
+async function startCarriedRun({
   carriedFrom,
   claimId,
   home,
   nowIso,
   recipeId,
+  slotDeps,
   slotIso,
 }: {
   carriedFrom: string;
@@ -253,14 +237,10 @@ function startCarriedRun({
   home: string;
   nowIso: string;
   recipeId: string;
+  slotDeps: SlotRunDeps;
   slotIso: string;
-}): RowAdmission {
-  const guarded = startUnlessHeld({
-    home,
-    nowIso,
-    recipeId,
-    start: () => startSeatedRun({ holderPid: process.pid, holderToken: claimId, home, nowIso, recipeId, slotIso }),
-  });
+}): Promise<RowAdmission> {
+  const guarded = await guardedSeatedStart({ claimId, home, nowIso, recipeId, slotDeps, slotIso });
   if (guarded.kind !== "started") {
     return heldOrBusy({ guarded, recipeId });
   }
@@ -274,14 +254,52 @@ function startCarriedRun({
   return { attempt: started.value.attempt, carriedFrom, kind: "admitted" };
 }
 
+/**
+ * Stamp this process's seated run, asked UNDER the definition hold lock with the start made before it is released
+ * (`startUnlessHeld`), so a hold or a retirement in another process cannot land between the ask and the start.
+ */
+async function guardedSeatedStart({
+  claimId,
+  home,
+  nowIso,
+  recipeId,
+  slotDeps,
+  slotIso,
+}: {
+  claimId: string;
+  home: string;
+  nowIso: string;
+  recipeId: string;
+  slotDeps: SlotRunDeps;
+  slotIso: string;
+}): ReturnType<typeof startUnlessHeld<Result<SlotAttemptTake, RecipeSlotAttemptError>>> {
+  return startUnlessHeld({
+    definitions: slotDeps.recipe.definitions,
+    home,
+    nowIso,
+    recipeId,
+    retirements: slotDeps.recipe.retirements,
+    start: () =>
+      startSeatedRun({
+        holderPid: process.pid,
+        holderToken: claimId,
+        home,
+        nowIso,
+        recipeId,
+        slotAttempts: slotDeps.recipe.slotAttempts,
+        slotIso,
+      }),
+  });
+}
+
+/** Whether a failed seated start may be a seat the schedule overtook — the token holding a different firing. */
+function mayBeOvertaken({ error }: { error: RecipeSlotAttemptError }): boolean {
+  return error.code === "SLOT_NOT_HELD" || error.code === "SLOT_TOKEN_MISMATCH";
+}
+
 /** One refusal of a seated row: a line, and the FAILED flag every one of them carries. */
 function refusal({ line, recipeId }: { line: string; recipeId: string }): RowAdmission {
   return { kind: "refused", outcome: failedOutcome({ line, recipeId }) };
-}
-
-/** The outcome of a seated row refused for something wrong. */
-function failedOutcome({ line, recipeId }: { line: string; recipeId: string }): RowOutcome {
-  return { detail: [], exitCode: null, failed: true, line, ran: false, recipeId };
 }
 
 /** A seated row that runs nothing here with nothing wrong: not this session's to run, or held since seating. */
@@ -368,17 +386,18 @@ export async function admitSeatedRow({
   // effect for one firing (r1 returned BROKEN on it). THIS process runs the effect, so its pid goes on the
   // attempt, as `./runDueAttempt.ts#admitRow` does for an unseated row.
   const nowIso = slotDeps.now();
-  const guarded = startUnlessHeld({
-    home,
-    nowIso,
-    recipeId,
-    start: () => startSeatedRun({ holderPid: process.pid, holderToken: claimId, home, nowIso, recipeId, slotIso }),
-  });
+  const guarded = await guardedSeatedStart({ claimId, home, nowIso, recipeId, slotDeps, slotIso });
   if (guarded.kind !== "started") {
     return heldOrBusy({ guarded, recipeId });
   }
   const started = guarded.value;
   if (started.isErr()) {
+    // Only a token holding nothing on THIS firing can be a seat the schedule overtook. A store that would not
+    // answer, or a start another writer's compare-and-set beat, is refused as itself: carrying would only meet it
+    // again, and its own sentence says what went wrong.
+    if (!mayBeOvertaken({ error: started.error })) {
+      return refusal({ line: seatedStartFailedLine({ error: started.error, recipeId }), recipeId });
+    }
     const carried = await carrySeatForward({ claimId, definition, home, slotDeps, slotIso });
     if (carried !== null) {
       return carried;

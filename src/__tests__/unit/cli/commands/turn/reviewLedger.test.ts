@@ -3,9 +3,9 @@
  * previous-round verdict — read
  * back off a real ledger under a temp home, with the clock injected so every row's timestamp is exact.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -14,9 +14,13 @@ import {
   recordReviewerDeath,
   recordRoundCap,
 } from "../../../../../cli/commands/turn/reviewLedger.js";
+import { unwrap } from "../../../../../lib/result.js";
 import type { AskIdentity } from "../../../../../live/ask/identity.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
+import { ingestWaitingVerdict, reviewPaths } from "../../../../../live/turn/reviewDrop.js";
 import type { CarriedForward } from "../../../../../live/turn/reviewRounds.js";
+import { verdictArchiveNames } from "../../../../../live/turn/reviewStore.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 let home: string;
 
@@ -204,18 +208,36 @@ describe("recordReviewerDeath", () => {
 
 describe("archiveLateReviewerVerdict", () => {
   const ARCHIVE_NAME = "verdict-superseded-reviewer-workspace-971-2026-10-23T03-19-59-999Z.json";
+  const ASK_KEY = "C0SYN000002-1792725097.691199";
+  const ARCHIVE_LOCATOR = `store:slack-review-verdicts/${ASK_KEY}/${ARCHIVE_NAME}`;
 
-  /** The standing round, its review directory under the temp home, with its `record.json` written. */
-  const standing = (): ReviewRecord => {
+  let turn: ReturnType<typeof inMemoryTurnStores>;
+
+  beforeEach(() => {
+    turn = inMemoryTurnStores({ now: () => new Date("2026-12-01T00:00:00.000Z") });
+  });
+
+  /** The standing round, with its record stored. */
+  const standing = async (): Promise<ReviewRecord> => {
     const record = roundRecord();
-    writeFileSync(join(dirname(record.verdictPath), "record.json"), JSON.stringify(record), "utf8");
+    unwrap(await turn.stores.turnRecords.reviews.writeRecord({ home, record }));
     return record;
   };
 
-  /** The standing round's record, its directory made but nothing written into it. */
+  /** Every stored verdict of the ask, as `[name, bytes]`. */
+  const storedVerdicts = async (): Promise<readonly (readonly [string, string])[]> =>
+    unwrap(await turn.stores.turnRecords.reviews.verdicts({ askKey: ASK_KEY, home })).map(
+      (file) => [file.fileName, file.document] as const,
+    );
+
+  /** Archive, over the test's stores. */
+  const archive = ({ now, record }: { now: () => Date; record: ReviewRecord }): Promise<string | undefined> =>
+    archiveLateReviewerVerdict({ home, now, record, turnRecords: turn.stores.turnRecords });
+
+  /** The standing round's record, naming the ask's drop paths, nothing stored. */
   const roundRecord = (): ReviewRecord => {
-    const dir = join(home, "live", "slack", "reviews", "C0SYN000002-1792725097.691199");
-    mkdirSync(dir, { recursive: true });
+    const askIdentity = { channel: "C0SYN000002", messageTs: "1792725097.691199", threadTs: "1792725097.691199" };
+    const paths = unwrap(reviewPaths({ askIdentity, home }));
     return {
       answerDigest: "sha256:" + "b".repeat(64),
       answerPath: join(home, "answer.json"),
@@ -223,7 +245,7 @@ describe("archiveLateReviewerVerdict", () => {
       carriedUnresolved: [],
       channel: "C0SYN000002",
       messageTs: "1792725097.691199",
-      packetPath: join(dir, "packet.md"),
+      packetPath: paths.packet,
       reviewer: {
         endpointHandle: "surface:980",
         endpointId: "surface-id-980",
@@ -237,7 +259,7 @@ describe("archiveLateReviewerVerdict", () => {
       schemaVersion: 3,
       spawnedAt: "2026-10-23T03:20:00.000Z",
       threadTs: "1792725097.691199",
-      verdictPath: join(dir, "verdict.json"),
+      verdictPath: paths.verdict,
     };
   };
 
@@ -252,18 +274,18 @@ describe("archiveLateReviewerVerdict", () => {
       schemaVersion: 1,
     });
 
-  it("archives a previous round's late verdict under its WRITER's name and records exactly one row", () => {
-    const record = standing();
+  it("archives a previous round's late verdict under its WRITER's name and records exactly one row", async () => {
+    const record = await standing();
     const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
     writeFileSync(record.verdictPath, late, "utf8");
     const clock = fixedClock({ iso: "2026-10-23T03:28:06.000Z" });
 
-    const archived = archiveLateReviewerVerdict({ home, now: clock.now, record });
+    const archived = await archive({ now: clock.now, record });
 
-    const archivePath = join(dirname(record.verdictPath), ARCHIVE_NAME);
+    const archivePath = ARCHIVE_LOCATOR;
     expect(archived).toBe(archivePath);
     expect(existsSync(record.verdictPath)).toBe(false);
-    expect(readFileSync(archivePath, "utf8")).toBe(late);
+    expect(await storedVerdicts()).toStrictEqual([[ARCHIVE_NAME, late]]);
     expect(ledgerRows()).toEqual([
       {
         at: "2026-10-23T03:28:06.000Z",
@@ -280,116 +302,140 @@ describe("archiveLateReviewerVerdict", () => {
     ]);
   });
 
-  it("a second poll finds nothing to move and writes neither an archive nor a row", () => {
-    const record = standing();
+  it("a second poll finds nothing to move and writes neither an archive nor a row", async () => {
+    const record = await standing();
     writeFileSync(record.verdictPath, verdictBy({ record, reviewerSession: "reviewer workspace:971" }), "utf8");
-    archiveLateReviewerVerdict({ home, now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record });
+    await archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record });
 
-    expect(archiveLateReviewerVerdict({ home, now: fixedClock({ iso: "2026-10-23T03:29:00.000Z" }).now, record })).toBe(
-      undefined,
-    );
-    expect(readdirSync(dirname(record.verdictPath)).toSorted()).toEqual([ARCHIVE_NAME, "record.json"].toSorted());
+    expect(await archive({ now: fixedClock({ iso: "2026-10-23T03:29:00.000Z" }).now, record })).toBe(undefined);
+    expect((await storedVerdicts()).map(([name]) => name)).toStrictEqual([ARCHIVE_NAME]);
     expect(ledgerRows()).toHaveLength(1);
   });
 
-  it("NEVER MOVES the standing reviewer's own verdict, and records nothing", () => {
-    const record = standing();
+  it("NEVER MOVES the standing reviewer's own verdict, and records nothing", async () => {
+    const record = await standing();
     const own = verdictBy({ record, reviewerSession: "reviewer workspace:980" });
     writeFileSync(record.verdictPath, own, "utf8");
     const clock = fixedClock({ iso: "2026-10-23T03:28:06.000Z" });
 
-    expect(archiveLateReviewerVerdict({ home, now: clock.now, record })).toBe(undefined);
-    expect(readFileSync(record.verdictPath, "utf8")).toBe(own);
+    expect(await archive({ now: clock.now, record })).toBe(undefined);
+    expect(await storedVerdicts()).toStrictEqual([["verdict.json", own]]);
     expect(clock.calls.count).toBe(0);
     expect(existsSync(join(home, "ledgers", "loop-breakage.jsonl"))).toBe(false);
   });
 
-  it("moves NOTHING when record.json now names a newer round — the file may be that round's own verdict", () => {
-    const stale = standing();
+  it("moves NOTHING when the stored record now names a newer round — the verdict may be that round's own", async () => {
+    const stale = await standing();
     const newer: ReviewRecord = {
       ...stale,
       reviewerSession: "reviewer workspace:990",
       round: 3,
       spawnedAt: "2026-10-23T03:30:00.000Z",
     };
-    writeFileSync(join(dirname(stale.verdictPath), "record.json"), JSON.stringify(newer), "utf8");
+    unwrap(await turn.stores.turnRecords.reviews.writeRecord({ home, record: newer }));
     const own = verdictBy({ record: newer, reviewerSession: "reviewer workspace:990" });
     writeFileSync(stale.verdictPath, own, "utf8");
 
-    expect(
-      archiveLateReviewerVerdict({ home, now: fixedClock({ iso: "2026-10-23T03:31:00.000Z" }).now, record: stale }),
-    ).toBe(undefined);
+    expect(await archive({ now: fixedClock({ iso: "2026-10-23T03:31:00.000Z" }).now, record: stale })).toBe(undefined);
     expect(readFileSync(stale.verdictPath, "utf8")).toBe(own);
     expect(existsSync(join(home, "ledgers", "loop-breakage.jsonl"))).toBe(false);
   });
 
-  it("moves NOTHING when no record.json stands at all", () => {
+  it("moves NOTHING when no record stands at all", async () => {
     const record = roundRecord();
     const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
     writeFileSync(record.verdictPath, late, "utf8");
 
-    expect(archiveLateReviewerVerdict({ home, now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record })).toBe(
-      undefined,
-    );
+    expect(await archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record })).toBe(undefined);
     expect(readFileSync(record.verdictPath, "utf8")).toBe(late);
+    expect(await storedVerdicts()).toStrictEqual([]);
   });
 
-  it("PUTS BACK the verdict and throws naming the kept archive link when its row cannot be written", () => {
-    const record = standing();
+  it("keeps the verdict in its archive, NEVER put back, and throws naming it when its row cannot be written", async () => {
+    const record = await standing();
     const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
     writeFileSync(record.verdictPath, late, "utf8");
     // A regular file where the ledgers directory belongs: the append fails, exactly as an unwritable home would.
     writeFileSync(join(home, "ledgers"), "not a directory", "utf8");
 
-    expect(() =>
-      archiveLateReviewerVerdict({ home, now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record }),
-    ).toThrow(`the unrecorded archive link ${join(dirname(record.verdictPath), ARCHIVE_NAME)} is left standing`);
-    expect(readFileSync(record.verdictPath, "utf8")).toBe(late);
-    expect(readdirSync(dirname(record.verdictPath)).toSorted()).toEqual(["record.json", ARCHIVE_NAME, "verdict.json"]);
-  });
-
-  it("moves nothing when the record names a verdict path other than the canonical verdict.json", () => {
-    const canonical = roundRecord();
-    const record = { ...canonical, verdictPath: join(dirname(canonical.verdictPath), ARCHIVE_NAME) };
-    writeFileSync(join(dirname(record.verdictPath), "record.json"), JSON.stringify(record), "utf8");
-    const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
-    writeFileSync(record.verdictPath, late, "utf8");
-
-    expect(archiveLateReviewerVerdict({ home, now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record })).toBe(
-      undefined,
+    await expect(archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record })).rejects.toThrow(
+      `the late verdict was archived as ${ARCHIVE_LOCATOR}, but its loop-breakage row was not written`,
     );
-    expect(readFileSync(record.verdictPath, "utf8")).toBe(late);
-    expect(readdirSync(dirname(record.verdictPath)).toSorted()).toEqual([ARCHIVE_NAME, "record.json"].toSorted());
+    // No current row is re-created: one at revision 1 would let a poller holding the judged revision archive it again.
+    expect(await storedVerdicts()).toStrictEqual([[ARCHIVE_NAME, late]]);
+    expect(readFileSync(join(home, "ledgers"), "utf8")).toBe("not a directory");
   });
 
-  it("moves nothing when the clock throws, because the instant is sampled before the claim", () => {
-    const record = standing();
+  it("moves nothing when the clock throws, because the instant is sampled before anything moves", async () => {
+    const record = await standing();
     const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
     writeFileSync(record.verdictPath, late, "utf8");
     const brokenClock = (): Date => {
       throw new Error("clock failed");
     };
 
-    expect(() => archiveLateReviewerVerdict({ home, now: brokenClock, record })).toThrow("clock failed");
-    expect(readFileSync(record.verdictPath, "utf8")).toBe(late);
-    expect(readdirSync(dirname(record.verdictPath)).toSorted()).toEqual(["record.json", "verdict.json"]);
+    await expect(archive({ now: brokenClock, record })).rejects.toThrow("clock failed");
+    expect(await storedVerdicts()).toStrictEqual([["verdict.json", late]]);
+    expect(existsSync(join(home, "ledgers", "loop-breakage.jsonl"))).toBe(false);
   });
 
-  it("leaves an archive already under that name byte for byte, and numbers its way past it", () => {
-    const record = standing();
-    const taken = join(dirname(record.verdictPath), ARCHIVE_NAME);
-    writeFileSync(taken, "an earlier archive", "utf8");
+  it("leaves an archive already under that name byte for byte, and numbers its way past it", async () => {
+    const record = await standing();
+    unwrap(
+      await turn.stores.turnRecords.reviews.insertVerdict({
+        askKey: ASK_KEY,
+        fileName: ARCHIVE_NAME,
+        home,
+        text: "an earlier archive",
+      }),
+    );
     writeFileSync(record.verdictPath, verdictBy({ record, reviewerSession: "reviewer workspace:971" }), "utf8");
 
-    const archived = archiveLateReviewerVerdict({
-      home,
-      now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now,
-      record,
-    });
+    const archived = await archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record });
 
     expect(archived).toBe(
-      join(dirname(record.verdictPath), "verdict-superseded-reviewer-workspace-971-2-2026-10-23T03-19-59-999Z.json"),
+      `store:slack-review-verdicts/${ASK_KEY}/verdict-superseded-reviewer-workspace-971-2-2026-10-23T03-19-59-999Z.json`,
     );
-    expect(readFileSync(taken, "utf8")).toBe("an earlier archive");
+    expect((await storedVerdicts()).find(([name]) => name === ARCHIVE_NAME)).toStrictEqual([
+      ARCHIVE_NAME,
+      "an earlier archive",
+    ]);
+  });
+
+  it("LEAVES the late verdict standing as current, and writes no row, when every archive name is taken", async () => {
+    const record = await standing();
+    const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
+    const names = verdictArchiveNames({ reviewer: "reviewer workspace:971", spawnedAt: "2026-10-23T03:19:59.999Z" });
+    for (const fileName of names) {
+      unwrap(await turn.stores.turnRecords.reviews.insertVerdict({ askKey: ASK_KEY, fileName, home, text: "taken" }));
+    }
+    writeFileSync(record.verdictPath, late, "utf8");
+
+    await expect(archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record })).rejects.toThrow(
+      "the late verdict was not archived and still stands as the current verdict",
+    );
+    // The move rolled back whole: never a moment with the bytes in neither place.
+    expect((await storedVerdicts()).find(([name]) => name === "verdict.json")).toStrictEqual(["verdict.json", late]);
+    expect(await storedVerdicts()).toHaveLength(names.length + 1);
+    expect(existsSync(join(home, "ledgers", "loop-breakage.jsonl"))).toBe(false);
+  });
+
+  it("archives NOTHING when its claim misses — another poller or the reviewer moved the row first", async () => {
+    const record = await standing();
+    const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
+    writeFileSync(record.verdictPath, late, "utf8");
+    // Ingest the late file first so the claim's compare-and-delete is the first write the miss can land on.
+    unwrap(await ingestWaitingVerdict({ askIdentity: record, home, turnRecords: turn.stores.turnRecords }));
+    const before = turn.fakes.reviewVerdicts.store.writes;
+    turn.fakes.reviewVerdicts.failNext({ code: "revisionConflict" });
+
+    const archived = await archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record });
+
+    // The claim is the ONE write that runs: a second poller judging the same verdict loses it here, so nothing is
+    // archived twice and no second row is written.
+    expect(archived).toBe(undefined);
+    expect(turn.fakes.reviewVerdicts.store.writes - before).toBe(1);
+    expect(await storedVerdicts()).toStrictEqual([["verdict.json", late]]);
+    expect(existsSync(join(home, "ledgers", "loop-breakage.jsonl"))).toBe(false);
   });
 });

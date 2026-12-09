@@ -1,9 +1,9 @@
 /**
- * `automation retire` over a throwaway home seeded by the real `register-standing`: a retirement records the entry
- * and removes the file, a repeat converges, `register-standing` does not write a retired row back, and `--undo`
- * gives it back. `readRecord` is a plain function returning a fixed record, never a mock.
+ * `automation retire` over a throwaway home and one in-memory store per case, seeded by the real `register-standing`: a
+ * retirement records the entry and removes the row, a repeat converges, `register-standing` does not write a retired
+ * row back, and `--undo` gives it back. `readRecord` is a plain function returning a fixed record, never a mock.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -11,29 +11,19 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { operationLockPath } from "../../../../../admit/operationLockPath.js";
 import { registerStandingRows } from "../../../../../cli/commands/automation/registerStanding.js";
-import { type RetireDeps, retireAutomation, wholeRecordText } from "../../../../../cli/commands/automation/retire.js";
+import { type RetireDeps, retireAutomation } from "../../../../../cli/commands/automation/retire.js";
 import { parseRetireArgs } from "../../../../../cli/commands/automation/retireArgs.js";
+import { wholeRecordText } from "../../../../../cli/commands/automation/retireWord.js";
 import type { RawWords } from "../../../../../handover/hisWordsResolve.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../../../live/automation/failureHoldStore.js";
-import { findingDebtDir } from "../../../../../live/automation/findingDebt.js";
-import { readAutomationRetirements } from "../../../../../live/automation/retirementStore.js";
-import { buildResyncPolicies } from "../../../../../live/resync/policy.js";
-import { resyncDefinitionFor } from "../../../../../live/resync/registrationPlan.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
-
-/** The one managed resync row these cases retire. */
-const AIRTABLE = buildResyncPolicies({
-  atlases: [
-    {
-      platform: "airtable",
-      resyncCommand: "slopweaver atlas airtable sync",
-      seated: true,
-      windowMs: 4 * 60 * 60 * 1000,
-    },
-  ],
-  corpus: [],
-}).policies[0]!;
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
+import {
+  type AutomationRetirementRead,
+  AutomationRetirementStoreErrors,
+  readAutomationRetirements,
+} from "../../../../../live/automation/retirementStore.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 const ANCHOR = "talk-call:acme#turn_1";
 const RECORD = "Thread chase only made sense for the acme install. So I'd expect all of those to be switched off.";
@@ -44,16 +34,18 @@ const WHY = "chases threads in a workspace this install no longer serves";
 const NO_ORIGIN = (): undefined => undefined;
 
 let home = "";
+let recipe: RecipeStorePorts = memoryRecipeStorePorts();
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "retire-"));
+  recipe = memoryRecipeStorePorts();
 });
 
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
 
-/** Plain recording edges over a fixed record. */
+/** Plain recording edges over a fixed record and this case's store. */
 function edges({ record = ok(RECORD) }: { record?: ReturnType<RetireDeps["readRecord"]> } = {}): {
   readonly deps: RetireDeps;
   readonly out: string[];
@@ -65,6 +57,7 @@ function edges({ record = ok(RECORD) }: { record?: ReturnType<RetireDeps["readRe
     deps: {
       now: () => "2026-11-03T08:00:00.000Z",
       readRecord: () => record,
+      recipe,
       writeDiagnostic: (line) => diagnostics.push(line),
       writeOut: (line) => out.push(line),
     },
@@ -73,22 +66,32 @@ function edges({ record = ok(RECORD) }: { record?: ReturnType<RetireDeps["readRe
   };
 }
 
-/** Seed the home with every declared standing row, as `register-standing` writes them. */
-function seed(): void {
+/** Seed the store with every declared standing row, as `register-standing` writes them. */
+async function seed(): Promise<void> {
   const sink: string[] = [];
-  registerStandingRows({
-    deps: { originOf: NO_ORIGIN, writeDiagnostic: (line) => sink.push(line), writeOut: (line) => sink.push(line) },
+  await registerStandingRows({
+    deps: {
+      originOf: NO_ORIGIN,
+      recipe,
+      writeDiagnostic: (line) => sink.push(line),
+      writeOut: (line) => sink.push(line),
+    },
     options: { dryRun: false, home, json: false },
   });
 }
 
-/** The chase row's definition file under the test home. */
-function chaseFile(): string {
-  return join(stateHomePaths({ home }).live.recipe.definitionsDir, "thread-chase-daily.json");
+/** Whether the store holds a row for the chase recipe. */
+async function chaseStored(): Promise<boolean> {
+  return unwrap(await recipe.definitions.get({ home, recipeId: "thread-chase-daily" })) !== undefined;
+}
+
+/** The retirement registry as the store holds it. */
+async function retirements(): Promise<AutomationRetirementRead> {
+  return unwrap(await readAutomationRetirements({ home, retirements: recipe.retirements }));
 }
 
 /** Retire the chase row. */
-function retireChase({ deps }: { deps: RetireDeps }): number {
+function retireChase({ deps }: { deps: RetireDeps }): Promise<number> {
   return retireAutomation({
     deps,
     managedResyncIds: [],
@@ -163,15 +166,15 @@ describe("parseRetireArgs", () => {
 });
 
 describe("retireAutomation", () => {
-  it("records the retirement and removes the row's file", () => {
-    seed();
-    expect(existsSync(chaseFile())).toBe(true);
+  it("records the retirement and removes the row", async () => {
+    await seed();
+    expect(await chaseStored()).toBe(true);
     const edge = edges();
 
-    expect(retireChase({ deps: edge.deps })).toBe(0);
+    expect(await retireChase({ deps: edge.deps })).toBe(0);
 
-    expect(existsSync(chaseFile())).toBe(false);
-    expect(unwrap(readAutomationRetirements({ home })).retirements).toEqual([
+    expect(await chaseStored()).toBe(false);
+    expect((await retirements()).retirements).toEqual([
       {
         anchor: ANCHOR,
         recipeId: "thread-chase-daily",
@@ -185,91 +188,74 @@ describe("retireAutomation", () => {
     );
   });
 
-  type Pick = (where: { readonly at: string }) => string;
-  const recipeRoot: Pick = ({ at }) => stateHomePaths({ home: at }).live.recipe.root;
-  const definitionsDir: Pick = ({ at }) => stateHomePaths({ home: at }).live.recipe.definitionsDir;
-  const debtDir: Pick = ({ at }) => findingDebtDir({ home: at });
-  const holdLock: Pick = ({ at }) => operationLockPath({ home: at, key: RECIPE_DEFINITION_HOLDS_LOCK_KEY });
-  it.each([
-    { link: "definitions directory", nested: false, pick: definitionsDir },
-    { link: "recipe tree", nested: false, pick: recipeRoot },
-    { link: "finding-debt directory", nested: false, pick: debtDir },
-    { link: "recipe tree, into a home nested inside it,", nested: true, pick: recipeRoot },
-    { link: "definition hold lock", nested: false, pick: holdLock },
-  ])("changes nothing in another home when its $link is a symlink into it", ({ nested, pick }) => {
-    const other = nested ? join(home, "other") : mkdtempSync(join(tmpdir(), "retire-other-"));
-    mkdirSync(other, { recursive: true });
+  it("changes nothing when the definition hold lock is a symlink into another home", async () => {
+    const other = mkdtempSync(join(tmpdir(), "retire-other-"));
     try {
-      const sink: string[] = [];
-      registerStandingRows({
-        deps: { originOf: NO_ORIGIN, writeDiagnostic: (line) => sink.push(line), writeOut: (line) => sink.push(line) },
-        options: { dryRun: false, home: other, json: false },
-      });
-      mkdirSync(pick({ at: other }), { recursive: true });
-      mkdirSync(dirname(pick({ at: home })), { recursive: true });
-      symlinkSync(pick({ at: other }), pick({ at: home }));
-      const otherChase = join(stateHomePaths({ home: other }).live.recipe.definitionsDir, "thread-chase-daily.json");
-      const otherRegistry = stateHomePaths({ home: other }).live.recipe.retirementsJson;
-      const chaseBefore = existsSync(otherChase);
+      await seed();
+      const lock = ({ at }: { at: string }): string =>
+        operationLockPath({ home: at, key: RECIPE_DEFINITION_HOLDS_LOCK_KEY });
+      mkdirSync(lock({ at: other }), { recursive: true });
+      mkdirSync(dirname(lock({ at: home })), { recursive: true });
+      symlinkSync(lock({ at: other }), lock({ at: home }));
       const edge = edges();
 
-      expect(retireChase({ deps: edge.deps })).toBe(1);
+      expect(await retireChase({ deps: edge.deps })).toBe(1);
 
-      expect(chaseBefore).toBe(true);
-      expect(existsSync(otherChase)).toBe(true);
-      expect(existsSync(otherRegistry)).toBe(false);
+      expect(await chaseStored()).toBe(true);
+      expect((await retirements()).kind).toBe("absent");
+      expect(edge.out).toEqual([]);
       expect(edge.diagnostics[0]).toContain("not its own place in this home — nothing changed");
     } finally {
       rmSync(other, { force: true, recursive: true });
     }
   });
 
-  it("converges on a repeat, keeping the first entry", () => {
-    seed();
-    retireChase({ deps: edges().deps });
+  it("converges on a repeat, keeping the first entry", async () => {
+    await seed();
+    await retireChase({ deps: edges().deps });
     const edge = edges();
 
-    expect(retireChase({ deps: edge.deps })).toBe(0);
+    expect(await retireChase({ deps: edge.deps })).toBe(0);
 
     expect(edge.out).toEqual([
       `automation retire · ALREADY RETIRED thread-chase-daily on this install · on ${ANCHOR} ("${WORDS}") · ${WHY}`,
-      "automation retire · thread-chase-daily had no definition file on this install",
+      "automation retire · thread-chase-daily had no definition on this install",
     ]);
   });
 
-  it("is not undone by register-standing, which no longer declares the row", () => {
-    seed();
-    retireChase({ deps: edges().deps });
+  it("is not undone by register-standing, which no longer declares the row", async () => {
+    await seed();
+    await retireChase({ deps: edges().deps });
 
-    seed();
+    await seed();
 
-    expect(existsSync(chaseFile())).toBe(false);
+    expect(await chaseStored()).toBe(false);
   });
 
-  it("refuses words the owner's record does not hold, changing nothing", () => {
-    seed();
+  it("refuses words the owner's record does not hold, changing nothing", async () => {
+    await seed();
     const edge = edges({ record: ok("something else entirely") });
 
-    expect(retireChase({ deps: edge.deps })).toBe(1);
+    expect(await retireChase({ deps: edge.deps })).toBe(1);
 
-    expect(existsSync(chaseFile())).toBe(true);
-    expect(unwrap(readAutomationRetirements({ home })).kind).toBe("absent");
+    expect(await chaseStored()).toBe(true);
+    expect((await retirements()).kind).toBe("absent");
     expect(edge.diagnostics[0]).toContain("--words is not, byte for byte, in the owner's record at");
   });
 
-  it("refuses when the record does not read, changing nothing", () => {
-    seed();
+  it("refuses when the record does not read, changing nothing", async () => {
+    await seed();
     const edge = edges({ record: err("no such turn") });
 
-    expect(retireChase({ deps: edge.deps })).toBe(1);
+    expect(await retireChase({ deps: edge.deps })).toBe(1);
 
-    expect(existsSync(chaseFile())).toBe(true);
+    expect(await chaseStored()).toBe(true);
     expect(edge.diagnostics).toEqual([`automation retire · their record at ${ANCHOR} did not read: no such turn`]);
   });
 
-  it("refuses a row the install does not declare", () => {
+  it("refuses a row the install does not declare", async () => {
     const edge = edges();
-    const exit = retireAutomation({
+    const exit = await retireAutomation({
       deps: edge.deps,
       managedResyncIds: [],
       options: { anchor: ANCHOR, home, kind: "retire", recipeId: "hand-written", why: WHY, words: WORDS },
@@ -282,49 +268,38 @@ describe("retireAutomation", () => {
 
   // The other half of the off switch: before this, a resync id was refused here as not declared, so no install could
   // record that it wanted one atlas read only on demand before the registrar first created its row.
-  it("retires a managed resync row the roster derives, before any row for it exists", () => {
+  it("retires a managed resync row the roster derives, before any row for it exists", async () => {
     const edge = edges();
-    const exit = retireAutomation({
+    const exit = await retireAutomation({
       deps: edge.deps,
       managedResyncIds: ["resync-atlas-airtable"],
       options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-airtable", why: WHY, words: WORDS },
     });
 
     expect(exit).toBe(0);
-    expect(unwrap(readAutomationRetirements({ home })).retirements.map((entry) => entry.recipeId)).toEqual([
-      "resync-atlas-airtable",
-    ]);
-    expect(edge.out[1]).toBe("automation retire · resync-atlas-airtable had no definition file on this install");
+    expect((await retirements()).retirements.map((entry) => entry.recipeId)).toEqual(["resync-atlas-airtable"]);
+    expect(edge.out[1]).toBe("automation retire · resync-atlas-airtable had no definition on this install");
   });
 
-  it("records a resync retirement but leaves a hand-written file at that id where it stands", () => {
-    const store = stateHomePaths({ home }).live.recipe.definitionsDir;
-    mkdirSync(store, { recursive: true });
-    const file = join(store, "resync-atlas-airtable.json");
-    const theirs = JSON.stringify(resyncDefinitionFor({ policy: AIRTABLE }));
-    writeFileSync(file, theirs);
+  it("refuses a retirement the store will not record, removing nothing", async () => {
+    await seed();
     const edge = edges();
+    const refusal = AutomationRetirementStoreErrors.storeUnavailable({ doing: "write the row", reason: "down" });
+    recipe = {
+      ...recipe,
+      retirements: { read: recipe.retirements.read, replace: () => Promise.resolve(err(refusal)) },
+    };
 
-    const exit = retireAutomation({
-      deps: edge.deps,
-      managedResyncIds: ["resync-atlas-airtable"],
-      options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-airtable", why: WHY, words: WORDS },
-    });
+    expect(await retireChase({ deps: { ...edge.deps, recipe } })).toBe(1);
 
-    expect(exit).toBe(0);
-    expect(unwrap(readAutomationRetirements({ home })).retirements.map((entry) => entry.recipeId)).toEqual([
-      "resync-atlas-airtable",
-    ]);
-    expect(readFileSync(file, "utf8")).toBe(theirs);
-    expect(edge.out[1]).toBe(
-      "automation retire · resync-atlas-airtable is retired and never fired here, but its file is not removed: no " +
-        "`register-resyncs` pass on this install recorded writing resync-atlas-airtable.json, so it is somebody's row — left in place",
-    );
+    expect(await chaseStored()).toBe(true);
+    expect((await retirements()).kind).toBe("absent");
+    expect(edge.diagnostics).toEqual([`automation retire · ${refusal.message} — nothing retired`]);
   });
 
-  it("refuses a managed-looking resync id the roster does not derive", () => {
+  it("refuses a managed-looking resync id the roster does not derive", async () => {
     const edge = edges();
-    const exit = retireAutomation({
+    const exit = await retireAutomation({
       deps: edge.deps,
       managedResyncIds: ["resync-atlas-airtable"],
       options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-nowhere", why: WHY, words: WORDS },
@@ -333,15 +308,15 @@ describe("retireAutomation", () => {
     expect(edge.diagnostics[0]).toContain("resync-atlas-nowhere is neither a standing row");
   });
 
-  it("names register-resyncs as the restore when it undoes a resync retirement", () => {
-    retireAutomation({
+  it("names register-resyncs as the restore when it undoes a resync retirement", async () => {
+    await retireAutomation({
       deps: edges().deps,
       managedResyncIds: ["resync-atlas-airtable"],
       options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-airtable", why: WHY, words: WORDS },
     });
     const edge = edges();
 
-    const exit = retireAutomation({
+    const exit = await retireAutomation({
       deps: edge.deps,
       managedResyncIds: [],
       options: { home, kind: "undo", recipeId: "resync-atlas-airtable" },
@@ -354,27 +329,27 @@ describe("retireAutomation", () => {
     ]);
   });
 
-  it("undoes a retirement, and register-standing writes the row back", () => {
-    seed();
-    retireChase({ deps: edges().deps });
+  it("undoes a retirement, and register-standing writes the row back", async () => {
+    await seed();
+    await retireChase({ deps: edges().deps });
     const edge = edges();
 
     expect(
-      retireAutomation({
+      await retireAutomation({
         deps: edge.deps,
         managedResyncIds: [],
         options: { home, kind: "undo", recipeId: "thread-chase-daily" },
       }),
     ).toBe(0);
-    expect(unwrap(readAutomationRetirements({ home })).retirements).toEqual([]);
-    seed();
+    expect((await retirements()).retirements).toEqual([]);
+    await seed();
 
-    expect(existsSync(chaseFile())).toBe(true);
+    expect(await chaseStored()).toBe(true);
   });
 
-  it("refuses to undo a row that is not retired", () => {
+  it("refuses to undo a row that is not retired", async () => {
     const edge = edges();
-    const exit = retireAutomation({
+    const exit = await retireAutomation({
       deps: edge.deps,
       managedResyncIds: [],
       options: { home, kind: "undo", recipeId: "thread-chase-daily" },

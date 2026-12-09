@@ -54,6 +54,7 @@ import { ownerDirectivePort } from "../../../judgement/ownerDirectivePort.js";
 import { yyyyMmDdTodayPlus } from "../../../lib/date.js";
 import { logger } from "../../../lib/logger.js";
 import { writeFileAtomic } from "../../../lib/writeAtomic.js";
+import { turnRecordPorts } from "../../../live/turn/ports.js";
 import type { ReflectOwnerJudgement } from "../../../reflect/askedForMissingHeuristics.js";
 import {
   composeBrief,
@@ -66,6 +67,7 @@ import {
 import { briefReportFilename, renderBriefMarkdown } from "../../../reflect/briefMarkdown.js";
 import { heartbeatFor, recordHeartbeat } from "../../../reflect/heartbeat.js";
 import { PER_SOURCE_CAP } from "../../../reflect/rank.js";
+import { readReviewVerdictsForReflect } from "../../../reflect/reviewVerdicts.js";
 import { foldSeenLedger, parseSeenRows, readSeenText, recordSeen } from "../../../reflect/seen.js";
 import { createFsReader } from "../../../reflect/substrate.js";
 import { stateHomePaths } from "../../../stateHome.js";
@@ -211,12 +213,10 @@ export async function runReflectBrief(argv: readonly string[]): Promise<number> 
   const reader = createFsReader();
   const paths = reflectPaths({ reader });
   const ownerJudgement = await ownerJudgementForReflect();
-  const doorFriction = await doorLedgerPort().readDoorFriction({
-    fromIso: bounds.fromIso,
-    home: slopweaverHome(),
-    toIso: bounds.toIso,
-  });
-  const readings = mineSubstrates({ doorFriction, ownerJudgement, paths, reader, window: bounds });
+  const home = slopweaverHome();
+  const doorFriction = await doorLedgerPort().readDoorFriction({ fromIso: bounds.fromIso, home, toIso: bounds.toIso });
+  const reviews = await readReviewVerdictsForReflect({ home, reviews: turnRecordPorts().reviews });
+  const readings = mineSubstrates({ doorFriction, ownerJudgement, paths, reader, reviews, window: bounds });
   const states = foldSeenLedger({ rows: parseSeenRows({ text: readSeenText() }) });
   const brief = composeBrief({
     cap: options.cap,

@@ -26,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { absentAsNumber } from "#lib/absent.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -67,8 +68,17 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
 }
 
 describe("replay: dispatch-orphan-28aug", () => {
-  it("sweeps the frozen dispatch as still working, and finalises nothing", { timeout: 60_000 }, () => {
+  const lane = replayStoreLane({ prefix: "dispatch_orphan_sweep" });
+
+  /** Materialise the fixture and select a fresh store for its home, which imports the frozen files on first use. */
+  const materialise = async (): Promise<ReturnType<typeof materialiseFixture>> => {
     const manifest = materialiseFixture({ into: home, slug: "dispatch-orphan-28aug" });
+    await lane.select({ home });
+    return manifest;
+  };
+
+  it("sweeps the frozen dispatch as still working, and finalises nothing", { timeout: 60_000 }, async () => {
+    const manifest = await materialise();
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
     });
@@ -83,12 +93,14 @@ describe("replay: dispatch-orphan-28aug", () => {
     );
   });
 
-  it("never posts the abandonment a failed witness used to raise", { timeout: 60_000 }, () => {
-    const manifest = materialiseFixture({ into: home, slug: "dispatch-orphan-28aug" });
+  it("never posts the abandonment a failed witness used to raise", { timeout: 60_000 }, async () => {
+    const manifest = await materialise();
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
     });
     const output = `${result.stdout}${result.stderr}`;
+    // The sweep RAN — the absences below are evidence only over a sweep that judged the ask.
+    expect(result.status).toBe(0);
     // The witness described in this file's header: this line appears exactly when a finalisation was tried.
     expect(output).not.toContain("could not finalise its indicators");
     expect(output).not.toContain("phantom (nothing running");

@@ -8,12 +8,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { readyAnswerPathFromLiveScreen } from "../../../../../../cli/commands/turn/run.js";
-import { appendAskLifecycleEvent, ensureCapturedAskLifecycle } from "../../../../../../live/ask/store.js";
+import { unwrap } from "../../../../../../lib/result.js";
 import { dispatchIdOf } from "../../../../../../live/turn/dispatch.js";
-import { writeDispatchRecord } from "../../../../../../live/turn/dispatchStore.js";
 import type { FreshVisibleSessionRef } from "../../../../../../live/turn/tier.js";
 import { writeTurnMarker } from "../../../../../../live/turn/turnMarkerStore.js";
-import { DECISION, fixtureDirs, removeFixtureDirs } from "./harness.js";
+import { appendIn, captureIn, DECISION, fixtureDirs, removeFixtureDirs, storesFor } from "./harness.js";
 
 afterEach(removeFixtureDirs);
 
@@ -40,8 +39,9 @@ describe("readyAnswerPathFromLiveScreen — the durable marker, checked before c
   it("resolves ready from a current-generation durable marker, without ever reaching cmux", async () => {
     const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-answer-marker-"));
     fixtureDirs.push(home);
-    ensureCapturedAskLifecycle({ askIdentity: ASK_IDENTITY, home, surface: "dm", userId: "U0OWNER" });
-    appendAskLifecycleEvent({
+    const stores = storesFor({ home });
+    await captureIn({ askIdentity: ASK_IDENTITY, home, surface: "dm" });
+    await appendIn({
       event: {
         ...ASK_IDENTITY,
         decision: DECISION,
@@ -52,25 +52,35 @@ describe("readyAnswerPathFromLiveScreen — the durable marker, checked before c
       },
       home,
     });
-    writeDispatchRecord({
-      home,
-      record: {
-        ...ASK_IDENTITY,
-        askPermalink: "https://example.slack.com/archives/C1/p1786992375917659",
-        briefPath: "/tmp/brief.json",
-        decision: DECISION,
-        dispatchId: DISPATCH_ID,
-        execution: { mode: "single-turn", supervisorHost: "claude-code" },
-        leaseExpiresAt: CURRENT_LEASE,
-        schemaVersion: 4,
-        session: UNREACHABLE_SESSION,
-      },
-    });
-    writeTurnMarker({
-      askIdentity: ASK_IDENTITY,
-      home,
-      marker: { answerPath: "/tmp/answer.json", dispatchId: DISPATCH_ID, kind: "ready", leaseExpiresAt: CURRENT_LEASE },
-    });
+    unwrap(
+      await stores.turnRecords.dispatches.write({
+        home,
+        record: {
+          ...ASK_IDENTITY,
+          askPermalink: "https://example.slack.com/archives/C1/p1786992375917659",
+          briefPath: "/tmp/brief.json",
+          decision: DECISION,
+          dispatchId: DISPATCH_ID,
+          execution: { mode: "single-turn", supervisorHost: "claude-code" },
+          leaseExpiresAt: CURRENT_LEASE,
+          schemaVersion: 4,
+          session: UNREACHABLE_SESSION,
+        },
+      }),
+    );
+    unwrap(
+      await writeTurnMarker({
+        askIdentity: ASK_IDENTITY,
+        home,
+        marker: {
+          answerPath: "/tmp/answer.json",
+          dispatchId: DISPATCH_ID,
+          kind: "ready",
+          leaseExpiresAt: CURRENT_LEASE,
+        },
+        turnRecords: stores.turnRecords,
+      }),
+    );
 
     const result = await readyAnswerPathFromLiveScreen({
       askIdentity: ASK_IDENTITY,
@@ -78,9 +88,10 @@ describe("readyAnswerPathFromLiveScreen — the durable marker, checked before c
       home,
       readSurface: () => Promise.resolve({ unreachable: "no cmux in a unit test" }),
       session: UNREACHABLE_SESSION,
+      stores,
     });
 
     expect(result.isOk()).toBe(true);
-    expect(result.isOk() ? result.value : "not ok").toBe("/tmp/answer.json");
+    expect(unwrap(result)).toBe("/tmp/answer.json");
   });
 });

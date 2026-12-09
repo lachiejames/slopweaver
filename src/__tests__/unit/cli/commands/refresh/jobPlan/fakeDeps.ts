@@ -9,6 +9,7 @@ import type { SourceIngestJob } from "../../../../../../corpus/ingestJob.js";
 import type { SourceProgress } from "../../../../../../corpus/progress.js";
 import type { CorpusSource, ExportWindow } from "../../../../../../corpus/types.js";
 import { err, ok, unwrap } from "../../../../../../lib/result.js";
+import { inMemorySupervisorEvents } from "../../../../../supervisorEventFake.js";
 
 export type GithubArgs = Parameters<RefreshDeps["buildGithubJob"]>[0];
 export type OrgArgs = Parameters<NonNullable<RefreshDeps["buildGithubOrgJob"]>>[0];
@@ -158,6 +159,7 @@ export function fakeDeps({
       capture.tokened.push({ ...rest, nowIso: nowIso() });
       return staged({ source: args.source });
     },
+    events: inMemorySupervisorEvents().port,
     home: unusedSeam({ seam: "home" }),
     ingestSources: unusedSeam({ seam: "ingestSources" }),
     logger: {

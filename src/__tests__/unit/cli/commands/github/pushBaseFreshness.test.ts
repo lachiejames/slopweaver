@@ -9,8 +9,8 @@ import { pushBaseFreshness } from "../../../../../cli/commands/github/pushBaseFr
 import { NO_BASE_FRESHNESS_ACKNOWLEDGEMENT } from "../../../../../cli/commands/github/pushCore.js";
 import type { GithubPushDeps } from "../../../../../cli/commands/github/pushPrimitives.js";
 import { ok } from "../../../../../lib/result.js";
-import { unmeasurable } from "../../../../../measurement/status.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
+import { memoryMergeHoldDeps } from "../../../../mergeHoldFake.js";
 
 const LOCAL_SHA = "1".repeat(40);
 const BASE_TIP_SHA = "3".repeat(40);
@@ -70,15 +70,9 @@ function harness({ baseIsFresh }: { baseIsFresh: boolean }): {
         newPrivateRef: () => PRIVATE_REF,
       },
       hold: {
-        appendLedgerRow: () => ok(undefined),
-        holderLive: () => unmeasurable<boolean>({ why: "this fake asks no registry" }),
-        nowIso: () => "2026-09-03T00:10:00.000Z",
+        ...memoryMergeHoldDeps({ home: "/unused-home", nowIso: "2026-09-03T00:10:00.000Z", sessionId: "this-session" })
+          .deps,
         out: ({ line }) => lines.push(line),
-        publish: () => undefined,
-        readHolds: () => [],
-        readLedgerRows: () => [],
-        sessionId: () => "this-session",
-        writeHolds: () => ok(undefined),
       },
     },
     lines,

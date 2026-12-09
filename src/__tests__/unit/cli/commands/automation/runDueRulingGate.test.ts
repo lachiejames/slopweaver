@@ -25,10 +25,15 @@ import { writeStandingGates } from "../../../../../handover/rulingGateStore.js";
 import { runUnderHome, slopweaverHome } from "../../../../../homeDir.js";
 import { ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../../../live/automation/definition.js";
-import { readRecipeDefinitionRuns } from "../../../../../live/automation/definitionRunStore.js";
+import {
+  type RecipeDefinitionRuns,
+  readRecipeDefinitionRuns,
+} from "../../../../../live/automation/definitionRunStore.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { measuredFleetCeilingReport } from "../../../../fleetCeilingReportFixture.js";
 import { UNREACHED_FLEET_CEILING_SEAMS } from "../../../../fleetCeilingSeamsFake.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 import { runDueUnderFake } from "../../../../runDueSignalFake.js";
 
 const PLACED = "2026-09-08T11:00:00.000Z";
@@ -38,10 +43,14 @@ const HELD_ROW_LINE = `recipe held-row · HELD · ruling gate a-row#${PLACED} ·
 
 const homes: string[] = [];
 
+/** The ONE in-memory recipe store a test's ticks share, fresh for each test. */
+let store: RecipeStorePorts = memoryRecipeStorePorts();
+
 afterEach(() => {
   homes.splice(0).forEach((home) => {
     rmSync(home, { force: true, recursive: true });
   });
+  store = memoryRecipeStorePorts();
 });
 
 /** One `verb-run` row selecting `atlas freshness`, under the id given. */
@@ -100,11 +109,14 @@ function deps(): RecipeRunDueDeps & { readonly dispatched: (readonly string[])[]
     checkoutFor: () => ok("/checkouts/slopweaver"),
     dispatched,
     doorEnv: () => ({}),
+    // No metrics-push row reaches this gate, so a handoff that names a path and reads nothing back is enough.
+    metricsPushHandoff: { pathFor: () => ok("/handoff/unused.json"), read: () => ok({}) },
     mintId: () => "tok-1",
     now: () => NOW,
     out,
     processAlive: () => true,
     promptChannel: () => undefined,
+    recipe: store,
     ...UNREACHED_FLEET_CEILING_SEAMS,
     readFleetCeilingReport: () => Promise.resolve(ok(measuredFleetCeilingReport())),
     register: () => Promise.resolve(0),
@@ -141,7 +153,7 @@ describe("automation run-due under a ruling gate scoped to one automation", () =
 
     await runDueUnderFake({ argv: ["node", "slopweaver", "automation", "run-due", "--home", home], deps: deps() });
 
-    const runs = unwrap(readRecipeDefinitionRuns({ path: runsPath({ home }) }));
+    const runs = await storedRuns({ home });
     expect(Object.keys(runs)).toEqual([]);
   });
 
@@ -180,7 +192,7 @@ describe("automation run-due under a ruling gate scoped to one automation", () =
 
     expect(code).toBe(0);
     expect(injected.dispatched).toEqual([["node", "slopweaver", "atlas", "freshness", "--behind-only"]]);
-    expect(Object.keys(unwrap(readRecipeDefinitionRuns({ path: runsPath({ home }) })))).toEqual(["b-free-row"]);
+    expect(Object.keys(await storedRuns({ home }))).toEqual(["b-free-row"]);
   });
 
   it("runs every row when the gate names a different automation", async () => {
@@ -342,7 +354,7 @@ describe("a nested automation run-due --home <dir>, run in a verb child of anoth
   });
 });
 
-/** Where a home's per-row run stamps live. */
-function runsPath({ home }: { home: string }): string {
-  return stateHomePaths({ home }).live.recipe.definitionRunsJson;
+/** A home's per-row run stamps, as this test's recipe store holds them. */
+async function storedRuns({ home }: { home: string }): Promise<RecipeDefinitionRuns> {
+  return unwrap(await readRecipeDefinitionRuns({ definitionRuns: store.definitionRuns, home }));
 }

@@ -16,17 +16,22 @@ import {
  * these are invented values that merely have those shapes.
  */
 const HOME = ["", "Users", "tester", ".slopweaver"].join("/");
+/** Where a freeze staged the ask's store rows, in the retired layout. */
+const STAGED = ["", "scratch", "sw-freeze-abc"].join("/");
 const CHANNEL = `C${"0QWERTY12"}`;
 const ASK = { channel: CHANNEL, messageTs: "1787878821.099679" };
 const KEY = `${CHANNEL}-1787878821.099679`;
 
 describe("freezeSources", () => {
   it("names the brief as the one required source", () => {
-    expect(freezeSources({ askIdentity: ASK, home: HOME }).filter((source) => source.required)).toHaveLength(1);
+    const sources = freezeSources({ askIdentity: ASK, home: HOME, recordSet: STAGED });
+    expect(sources.filter((source) => source.required).map((source) => source.from)).toEqual([
+      `${HOME}/briefs/${KEY}.json`,
+    ]);
   });
 
-  it("lands every source at a home-relative path", () => {
-    expect(freezeSources({ askIdentity: ASK, home: HOME }).map((source) => source.to)).toEqual([
+  it("lands every source at a home-relative path, the turn records in the retired layout", () => {
+    expect(freezeSources({ askIdentity: ASK, home: HOME, recordSet: STAGED }).map((source) => source.to)).toEqual([
       `briefs/${KEY}.json`,
       `live/slack/dispatches/${KEY}.json`,
       `live/slack/turn-markers/${KEY}.json`,
@@ -35,8 +40,14 @@ describe("freezeSources", () => {
     ]);
   });
 
-  it("reads every source out of the home it was given", () => {
-    expect(freezeSources({ askIdentity: ASK, home: HOME }).every((source) => source.from.startsWith(HOME))).toBe(true);
+  it("reads the brief out of the home and every turn record out of the staged record set", () => {
+    expect(freezeSources({ askIdentity: ASK, home: HOME, recordSet: STAGED }).map((source) => source.from)).toEqual([
+      `${HOME}/briefs/${KEY}.json`,
+      `${STAGED}/live/slack/dispatches/${KEY}.json`,
+      `${STAGED}/live/slack/turn-markers/${KEY}.json`,
+      `${STAGED}/live/slack/reviews/${KEY}/record.json`,
+      `${STAGED}/live/slack/reviews/${KEY}/verdict.json`,
+    ]);
   });
 });
 
@@ -74,7 +85,7 @@ describe("freezeDirectorySources", () => {
       askIdentity: ASK,
       checkpointEntries: [],
       detectiveWaves: [],
-      home: HOME,
+      recordSet: STAGED,
       reviewEntries: [
         "record.json",
         "verdict.json",
@@ -90,6 +101,7 @@ describe("freezeDirectorySources", () => {
       `live/slack/reviews/${KEY}/verdict-superseded-a-2026-09-10T13-34-39-172Z.json`,
       `live/slack/reviews/${KEY}/verdict-superseded-b-2026-09-10T13-50-07-477Z.json`,
     ]);
+    expect(sources[0]!.from).toBe(`${STAGED}/live/slack/reviews/${KEY}/answer-reviewed-sha256-aaaa.json`);
   });
 
   it("carries the checkpointed drafts and their own log", () => {
@@ -97,7 +109,7 @@ describe("freezeDirectorySources", () => {
       askIdentity: ASK,
       checkpointEntries: ["log.jsonl", "draft-sha256-aaaa.json"],
       detectiveWaves: [],
-      home: HOME,
+      recordSet: STAGED,
       reviewEntries: [],
     });
 
@@ -112,7 +124,7 @@ describe("freezeDirectorySources", () => {
       askIdentity: ASK,
       checkpointEntries: [],
       detectiveWaves: ["store-1789600000000", "recall-1789600000001"],
-      home: HOME,
+      recordSet: STAGED,
       reviewEntries: [],
     });
 
@@ -128,7 +140,7 @@ describe("freezeDirectorySources", () => {
         askIdentity: ASK,
         checkpointEntries: [],
         detectiveWaves: [],
-        home: HOME,
+        recordSet: STAGED,
         reviewEntries: [],
       }),
     ).toEqual([]);
@@ -137,7 +149,7 @@ describe("freezeDirectorySources", () => {
         askIdentity: ASK,
         checkpointEntries: ["log.jsonl"],
         detectiveWaves: ["store-1789600000000"],
-        home: HOME,
+        recordSet: STAGED,
         reviewEntries: ["verdict-superseded-a-2026-09-10T13-34-39-172Z.json"],
       }).filter((source) => source.required),
     ).toEqual([]);

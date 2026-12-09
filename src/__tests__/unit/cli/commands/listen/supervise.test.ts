@@ -1,3 +1,6 @@
+// The reconcile, unwitnessed-reap and re-arm cases went with the file journal they read into the store's ports,
+// rewritten over them in `./superviseDeaths.test.ts`.
+// deleted-with-code: appendListenerArmEvent, readListenerArmEvents
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,31 +9,25 @@ import { armPlan, planArm } from "../../../../../cli/commands/listen/armPlan.js"
 import {
   LISTEN_ARM_USAGE,
   LISTEN_DISARM_USAGE,
-  LISTEN_RECONCILE_USAGE,
   LISTEN_STATUS_USAGE,
   LISTEN_SUPERVISE_USAGE,
 } from "../../../../../cli/commands/listen/listenUsage.js";
 import {
   LISTEN_ARM_FLAG_NAMES,
-  LISTEN_RECONCILE_FLAG_NAMES,
   listenArmCommand,
   listenDisarmCommand,
-  listenReconcileCommand,
+  listenDisarmCommandOver,
   listenStatusCommand,
+  listenStatusCommandOver,
   listenSuperviseCommand,
+  listenSuperviseCommandOver,
   livenessLine,
 } from "../../../../../cli/commands/listen/supervise.js";
-import { superviseTick } from "../../../../../cli/commands/listen/superviseTick.js";
-import { EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
+import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { UNSCOPED } from "../../../../../live/listen/scope.js";
-import type { ListenerArmEvent } from "../../../../../live/listen/supervise/rearm.js";
-import {
-  appendListenerArmEvent,
-  readListenerArm,
-  readListenerArmEvents,
-  writeListenerArm,
-} from "../../../../../live/listen/supervise/store.js";
+import { readListenerArm, writeListenerArm } from "../../../../../live/listen/supervise/store.js";
+import { type MemoryListenerPorts, memoryListenerPorts } from "../../../../listenerPortsFixture.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -46,6 +43,9 @@ const home = (): string => {
   fixtureDirs.push(dir);
   return dir;
 };
+
+/** Empty in-memory stores for the listener's ports, stamped by the real clock. */
+const storesOf = (): MemoryListenerPorts => memoryListenerPorts({ now: () => new Date() });
 
 /** `[node, cli, listen, <verb>, ...rest]` — the shape every verb in this family slices from. */
 const argv = ({ verb, rest }: { verb: string; rest: readonly string[] }): readonly string[] => [
@@ -156,7 +156,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(plan.background).toBe(false);
@@ -170,7 +170,7 @@ describe("armPlan", () => {
       background: true,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(plan.background).toBe(true);
@@ -183,7 +183,7 @@ describe("armPlan", () => {
       background: true,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(plan.command.startsWith("mkdir -p ")).toBe(true);
@@ -195,7 +195,7 @@ describe("armPlan", () => {
       background: true,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(plan.command).not.toContain("nohup");
@@ -208,7 +208,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
       threadReplyChannels: ["C0ALERTS", "G0SYNPRIVATE"],
     });
@@ -220,7 +220,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(plan.command).not.toContain("--thread-replies");
@@ -231,7 +231,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(plan.command).toContain("--heartbeat arm-1");
@@ -243,7 +243,7 @@ describe("armPlan", () => {
       background: true,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     const second = armPlan({
@@ -251,7 +251,7 @@ describe("armPlan", () => {
       background: true,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(first.logPath).toContain("arm-1.err");
@@ -266,7 +266,7 @@ describe("armPlan", () => {
       background: true,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(plan.command).not.toContain("2>&1");
@@ -278,7 +278,7 @@ describe("armPlan", () => {
       background: true,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(plan.command).toContain(`>> ${plan.mentionsPath}`);
@@ -290,20 +290,20 @@ describe("armPlan", () => {
       armId: "arm-1",
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: { kind: "dm-only" },
     });
     const channels = armPlan({
       armId: "arm-1",
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: { channels: ["D0SYN000001", "C0SYN000002"], kind: "channels" },
     });
 
-    expect(dmOnly.command).toContain(" listen --follow --heartbeat arm-1 --dm-only --queue /tmp/q.jsonl --home /tmp/h");
+    expect(dmOnly.command).toContain(" listen --follow --heartbeat arm-1 --dm-only --queue --home /tmp/h");
     expect(channels.command).toContain(
-      " listen --follow --heartbeat arm-1 --channels D0SYN000001,C0SYN000002 --queue /tmp/q.jsonl --home /tmp/h",
+      " listen --follow --heartbeat arm-1 --channels D0SYN000001,C0SYN000002 --queue --home /tmp/h",
     );
   });
 
@@ -312,11 +312,11 @@ describe("armPlan", () => {
       armId: "arm-1",
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
 
-    expect(plan.command).toContain(" listen --follow --heartbeat arm-1 --queue /tmp/q.jsonl --home /tmp/h");
+    expect(plan.command).toContain(" listen --follow --heartbeat arm-1 --queue --home /tmp/h");
   });
 });
 
@@ -328,7 +328,7 @@ describe("planArm", () => {
       existingAlive: false,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(planned.isOk()).toBe(true);
@@ -342,7 +342,7 @@ describe("planArm", () => {
       existingAlive: false,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(planned.isOk()).toBe(true);
@@ -355,7 +355,7 @@ describe("planArm", () => {
       existingAlive: true,
       home: "/tmp/h",
       logsDir: "/tmp/h/logs",
-      queuePath: "/tmp/q.jsonl",
+      queue: true,
       scope: UNSCOPED,
     });
     expect(planned.isErr()).toBe(true);
@@ -367,22 +367,30 @@ describe("planArm", () => {
 describe("status and disarm against a real home", () => {
   it("reports an empty home as unarmed and exits ok — nothing armed is not a fault", async () => {
     const dir = home();
-    expect(await listenStatusCommand(argv({ rest: ["--home", dir, "--json"], verb: "status" }))).toBe(EXIT_OK);
+    const { ports } = storesOf();
+    expect(await listenStatusCommandOver({ ports })(argv({ rest: ["--home", dir, "--json"], verb: "status" }))).toBe(
+      EXIT_OK,
+    );
   });
 
   it("disarming nothing is success and leaves the home unarmed", async () => {
     const dir = home();
-    expect(await listenDisarmCommand(argv({ rest: ["--home", dir], verb: "disarm" }))).toBe(EXIT_OK);
+    const { ports } = storesOf();
+    expect(await listenDisarmCommandOver({ ports })(argv({ rest: ["--home", dir], verb: "disarm" }))).toBe(EXIT_OK);
     expect(unwrap(readListenerArm({ home: dir }))).toBe(undefined);
   });
 
   it("supervising an empty home asks for an arm and exits ok", async () => {
     const dir = home();
-    expect(await listenSuperviseCommand(argv({ rest: ["--home", dir, "--json"], verb: "supervise" }))).toBe(EXIT_OK);
+    const { ports } = storesOf();
+    expect(
+      await listenSuperviseCommandOver({ ports })(argv({ rest: ["--home", dir, "--json"], verb: "supervise" })),
+    ).toBe(EXIT_OK);
   });
 
-  it("disarming a recorded arm whose process is long gone still clears the record", async () => {
+  it("disarming a recorded arm whose process is long gone journals it and still clears the record", async () => {
     const dir = home();
+    const { ports } = storesOf();
     writeListenerArm({
       // A pid far above any real one on this platform, so the SIGTERM this verb sends lands on nothing.
       arm: {
@@ -395,154 +403,28 @@ describe("status and disarm against a real home", () => {
       },
       home: dir,
     });
-    expect(await listenDisarmCommand(argv({ rest: ["--home", dir], verb: "disarm" }))).toBe(EXIT_OK);
+    expect(await listenDisarmCommandOver({ ports })(argv({ rest: ["--home", dir], verb: "disarm" }))).toBe(EXIT_OK);
     expect(unwrap(readListenerArm({ home: dir }))).toBe(undefined);
-  });
-});
-
-/**
- * A fresh home holding three arms and not one death — the exact shape a past incident left behind, journalled
- * the way the listener itself does it.
- *
- * Stamped RELATIVE to the real clock rather than at the literal instants of that day, because the escalation
- * counts deaths inside a fifteen-minute window measured from `Date.now()`. Fixed timestamps would make the
- * test pass on the day it was written and quietly stop exercising the escalation forever after.
- */
-const silentDayHome = (): string => {
-  const dir = home();
-  const startedMs = Date.now();
-  const armIds = ["928671dd", "a6adc431", "45177d69"] as const;
-  armIds.forEach((armId, index) => {
-    const event: ListenerArmEvent = {
-      armId,
-      atIso: new Date(startedMs - (6 - index * 2) * 60_000).toISOString(),
-      kind: "armed",
-      pid: 49_358 + index,
-    };
-    appendListenerArmEvent({ event, home: dir });
-  });
-  return dir;
-};
-
-/** The arm record for the last of {@link silentDayHome}'s arms, pointing at a pid the table cannot hold. */
-const deadCurrentArm = (): Parameters<typeof writeListenerArm>[0]["arm"] => ({
-  armId: "45177d69",
-  logPath: "/tmp/45177d69.err",
-  // Above any pid this platform issues, so `kill -0` cannot accidentally find a live process.
-  pid: 4_194_303,
-  scope: UNSCOPED,
-  startedAtIso: new Date(Date.now() - 2 * 60_000).toISOString(),
-  threadReplyChannels: [],
-});
-
-/** Every death the journal in `dir` now holds. */
-const deathsIn = ({ dir }: { dir: string }): readonly ListenerArmEvent[] =>
-  unwrap(readListenerArmEvents({ home: dir })).filter((event) => event.kind === "died");
-
-describe("listen reconcile against a journal nothing was alive to write to", () => {
-  it("has at least one entry in LISTEN_RECONCILE_FLAG_NAMES, so the guards below are not vacuously green", () => {
-    expect(LISTEN_RECONCILE_FLAG_NAMES.length).toBeGreaterThan(0);
+    expect(unwrap(await ports.arms.readAll({ home: dir })).events.map((event) => event.kind)).toEqual(["disarmed"]);
   });
 
-  it("advertises every flag its ratchet list names", () => {
-    for (const flag of LISTEN_RECONCILE_FLAG_NAMES) {
-      expect(LISTEN_RECONCILE_USAGE).toContain(flag);
-    }
-  });
-
-  it("refuses an unknown flag with the usage line", async () => {
-    expect(await listenReconcileCommand(argv({ rest: ["--nope"], verb: "reconcile" }))).toBe(EXIT_USAGE);
-  });
-
-  it("records nothing, and says so, for a home that has never armed anything", async () => {
+  it("keeps the arm record and exits 1 when the disarm cannot be journalled, so no unjournalled stop is read as a death", async () => {
     const dir = home();
-    expect(await listenReconcileCommand(argv({ rest: ["--home", dir], verb: "reconcile" }))).toBe(EXIT_OK);
-    expect(deathsIn({ dir }).length).toBe(0);
-  });
-
-  it("turns a journal of three arms and zero deaths into two recorded deaths", async () => {
-    const dir = silentDayHome();
-    expect(await listenReconcileCommand(argv({ rest: ["--home", dir], verb: "reconcile" }))).toBe(EXIT_EXPECTED_EMPTY);
-    expect(deathsIn({ dir }).map((death) => death.armId)).toEqual(["928671dd", "a6adc431"]);
-  });
-
-  it("is safe to tick: a second pass records nothing and exits ok", async () => {
-    const dir = silentDayHome();
-    await listenReconcileCommand(argv({ rest: ["--home", dir], verb: "reconcile" }));
-    expect(await listenReconcileCommand(argv({ rest: ["--home", dir], verb: "reconcile" }))).toBe(EXIT_OK);
-    expect(deathsIn({ dir }).length).toBe(2);
-  });
-
-  it("records the CURRENT arm's death too when its pid is gone from the process table", async () => {
-    const dir = silentDayHome();
-    writeListenerArm({ arm: deadCurrentArm(), home: dir });
-    await listenReconcileCommand(argv({ rest: ["--home", dir], verb: "reconcile" }));
-    const deaths = deathsIn({ dir });
-    expect(deaths.map((death) => death.armId)).toEqual(["928671dd", "a6adc431", "45177d69"]);
-    expect(deaths[2]!.kind === "died" ? deaths[2]!.reason : "").toBe("process-dead");
-  });
-
-  it("never escalates, however many deaths it finds — supervise alone may leave the bot DOWN", async () => {
-    const dir = silentDayHome();
-    await listenReconcileCommand(argv({ rest: ["--home", dir], verb: "reconcile" }));
-    const escalations = unwrap(readListenerArmEvents({ home: dir })).filter((event) => event.kind === "escalated");
-    expect(escalations.length).toBe(0);
-  });
-});
-
-describe("listen supervise after a reap it did not witness", () => {
-  it("counts the unwatched deaths and ESCALATES rather than arming a fourth listener", async () => {
-    const dir = silentDayHome();
-    writeListenerArm({ arm: deadCurrentArm(), home: dir });
-    expect(await listenSuperviseCommand(argv({ rest: ["--home", dir], verb: "supervise" }))).toBe(EXIT_EXPECTED_EMPTY);
-    const events = unwrap(readListenerArmEvents({ home: dir }));
-    expect(events.filter((event) => event.kind === "died").length).toBe(3);
-    expect(events.filter((event) => event.kind === "escalated").length).toBe(1);
-  });
-
-  it("records each death ONCE — reconciling first must not double-count the one it is deciding about", async () => {
-    const dir = silentDayHome();
-    writeListenerArm({ arm: deadCurrentArm(), home: dir });
-    await listenSuperviseCommand(argv({ rest: ["--home", dir], verb: "supervise" }));
-    const armIds = deathsIn({ dir }).map((death) => death.armId);
-    expect(armIds).toEqual(["928671dd", "a6adc431", "45177d69"]);
-  });
-});
-
-describe("a re-arm after a death keeps the thread-reply channels the dead arm carried", () => {
-  /** A dead arm in a fresh home: one journalled `armed`, a pid the table cannot hold, and no prior deaths. */
-  const deadArmHome = ({ threadReplyChannels }: { threadReplyChannels: readonly string[] }): string => {
-    const dir = home();
-    const startedAtIso = new Date(Date.now() - 2 * 60_000).toISOString();
-    // Above any pid this platform issues, so `kill -0` finds nothing and the tick reads `process-dead`.
-    const pid = 4_194_303;
-    appendListenerArmEvent({ event: { armId: "arm-dead", atIso: startedAtIso, kind: "armed", pid }, home: dir });
+    const { ports, arms } = storesOf();
     writeListenerArm({
-      arm: { armId: "arm-dead", logPath: "/tmp/arm-dead.err", pid, scope: UNSCOPED, startedAtIso, threadReplyChannels },
+      arm: {
+        armId: "arm-1",
+        logPath: "/tmp/arm-1.log",
+        pid: 4_194_303,
+        scope: UNSCOPED,
+        startedAtIso: "2026-08-23T03:00:00.000Z",
+        threadReplyChannels: [],
+      },
       home: dir,
     });
-    return dir;
-  };
+    arms.failNext({ code: "storeUnavailable" });
 
-  it("carries `--thread-replies` onto the re-arm line, so the feature survives the death", () => {
-    const dir = deadArmHome({ threadReplyChannels: ["C0SYN000016"] });
-    const outcome = superviseTick({ home: dir, queuePath: "/tmp/q.jsonl" });
-    expect(outcome.action).toBe("rearm");
-    expect(outcome.action === "rearm" ? outcome.plan.command : "").toContain("--thread-replies C0SYN000016");
-  });
-
-  it("carries both channels when two were switched on", () => {
-    const dir = deadArmHome({ threadReplyChannels: ["C0SYN000016", "G0SYNPRIVATE"] });
-    const outcome = superviseTick({ home: dir, queuePath: "/tmp/q.jsonl" });
-    expect(outcome.action === "rearm" ? outcome.plan.command : "").toContain(
-      "--thread-replies C0SYN000016,G0SYNPRIVATE",
-    );
-  });
-
-  it("emits no `--thread-replies` at all when the dead arm had none — the twin that makes the pair falsifiable", () => {
-    const dir = deadArmHome({ threadReplyChannels: [] });
-    const outcome = superviseTick({ home: dir, queuePath: "/tmp/q.jsonl" });
-    expect(outcome.action).toBe("rearm");
-    expect(outcome.action === "rearm" ? outcome.plan.command : "").not.toContain("--thread-replies");
+    expect(await listenDisarmCommandOver({ ports })(argv({ rest: ["--home", dir], verb: "disarm" }))).toBe(EXIT_ERROR);
+    expect(unwrap(readListenerArm({ home: dir }))!.armId).toBe("arm-1");
   });
 });

@@ -4,7 +4,7 @@
  * can hold; the machine is read only through the seam a caller passes.
  */
 import type { SupervisorEvent } from "../../../events/event.js";
-import { publishSupervisorEvent } from "../../../events/store.js";
+import { publishSupervisorEvent, type SupervisorEventPort } from "../../../events/store.js";
 import type { Logger } from "../../../lib/logger.js";
 import type { MachineCapacityReport } from "../../../live/machine/capacity.js";
 import { waitForCapacityClear } from "../../../live/machine/capacityWait.js";
@@ -64,23 +64,26 @@ function streamEvents({
  * and never changes the run's exit: the reading itself was taken.
  *
  * @param report the finished machine report the events are derived from
+ * @param events the supervisor stream's port
  * @param home the state home whose supervisor stream receives them
  * @param nowIso the instant each event carries
  * @param log where a failed publish is said
  */
-export function publishCapacityEvents({
+export async function publishCapacityEvents({
   report,
+  events,
   home,
   nowIso,
   log,
 }: {
   report: MachineCapacityReport;
+  events: SupervisorEventPort;
   home: string;
   nowIso: string;
   log: Pick<Logger, "error">;
-}): void {
+}): Promise<void> {
   for (const event of streamEvents({ nowIso, report })) {
-    const failure = publishSupervisorEvent({ event, home });
+    const failure = await publishSupervisorEvent({ event, events, home });
     if (failure !== undefined) {
       log.error({ msg: `machine capacity: could not publish its ${event.kind} to the supervisor stream: ${failure}` });
     }
@@ -92,7 +95,11 @@ export function publishCapacityEvents({
  * reading's too when the wait took more than one read, so the stream sees the state the wait ended on without a
  * row per re-read.
  *
+ * The wait's read is synchronous, so the first reading's publish is started inside it and awaited before the final
+ * one: the stream still receives them in reading order.
+ *
  * @param read takes one machine reading, once per poll
+ * @param events the supervisor stream's port
  * @param home the state home whose supervisor stream receives the events
  * @param nowIso the instant each published event carries, read at each publish
  * @param log where a failed publish is said
@@ -103,6 +110,7 @@ export function publishCapacityEvents({
  */
 export async function waitPublishingCapacityEvents({
   read,
+  events,
   home,
   nowIso,
   log,
@@ -111,6 +119,7 @@ export async function waitPublishingCapacityEvents({
   emit,
 }: {
   read: () => MachineCapacityReport;
+  events: SupervisorEventPort;
   home: string;
   nowIso: () => string;
   log: Pick<Logger, "error">;
@@ -118,6 +127,7 @@ export async function waitPublishingCapacityEvents({
   timeoutSeconds: number;
   emit: (line: string) => void;
 }): Promise<Awaited<ReturnType<typeof waitForCapacityClear>>> {
+  let firstPublish: Promise<void> | undefined;
   let published = false;
   const outcome = await waitForCapacityClear({
     clock,
@@ -125,15 +135,16 @@ export async function waitPublishingCapacityEvents({
     read: () => {
       const report = read();
       if (!published) {
-        publishCapacityEvents({ home, log, nowIso: nowIso(), report });
         published = true;
+        firstPublish = publishCapacityEvents({ events, home, log, nowIso: nowIso(), report });
       }
       return report;
     },
     timeoutSeconds,
   });
+  await firstPublish;
   if (outcome.reads > 1) {
-    publishCapacityEvents({ home, log, nowIso: nowIso(), report: outcome.reading });
+    await publishCapacityEvents({ events, home, log, nowIso: nowIso(), report: outcome.reading });
   }
   return outcome;
 }

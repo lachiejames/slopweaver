@@ -21,6 +21,7 @@ import type { SourceProgress } from "../../../corpus/progress.js";
 import type { acquireRefreshSlot } from "../../../corpus/refreshSlot.js";
 import type { selfIngestJob } from "../../../corpus/self/ingest.js";
 import type { CorpusSource, ExportWindow } from "../../../corpus/types.js";
+import type { SupervisorEventPort } from "../../../events/store.js";
 import type { Logger } from "../../../lib/logger.js";
 import type { SyncRunRecorder } from "../../../syncRun/recorder.js";
 import type { RefreshOptions, RefreshSummaryLine, TokenedSource } from "./core.js";
@@ -126,6 +127,8 @@ export interface RefreshDeps {
    */
   readonly measureVoice?: MeasureVoice;
   readonly logger: Pick<Logger, "error" | "info" | "out" | "warn">;
+  /** The supervisor stream each source's refresh event is published to: production's store, or a test's fake. */
+  readonly events: SupervisorEventPort;
   readonly onProgress?: (p: { phase: string; label: string; done: number; total: number; written?: number }) => void;
   /** The connector-level streamed progress seam (PR4.4c) — per-channel/repo/page heartbeats + previews. */
   readonly sourceProgress?: SourceProgress;

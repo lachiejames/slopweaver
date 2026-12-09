@@ -6,14 +6,15 @@
  * failure to arrive inside the window, so every further failure re-cuts the card, and every failure in the window
  * sits behind its disclosure row.
  *
- * A failure the ledger refused is read from its fallback (`../live/consoleSyncFailureStore.ts`) and cards exactly as
- * one the ledger kept, its refusal named on the card's first detail line — so a ledger path turned into a directory,
- * or a `live/` the console cannot write to, never keeps a failed run off the card.
+ * A failure the store refused is read from its fallback file (`../live/consoleSyncFailureStore.ts`) and cards exactly
+ * as one the ledger kept, its refusal named on the card's first detail line — so a store that is not selected, or not
+ * answering when the console wrote, never keeps a failed run off the card.
  */
 import type { Result } from "#lib/result.js";
 
 import { DETAIL_LINE_CAP, DETAILS_MAX } from "../hand/details.js";
 import { fitLine } from "../hand/push/notice.js";
+import type { ConsoleSyncFailureStoreError } from "../live/consoleSyncFailureErrors.js";
 import type {
   ConsoleSyncAppendFailure,
   ConsoleSyncAppendFailureLedger,
@@ -48,8 +49,8 @@ export const CONSOLE_SYNC_UNBLOCKS =
  * decodes from either and one of them cannot be read or holds damage — then a failure could be hiding there, so it
  * never reads clear.
  *
- * @param ledger the ledger as read: its decoded rows and damaged count, or why it could not be read
- * @param appendFailures the fallback as read: each failure the ledger refused, or why it could not be read
+ * @param ledger the store's ledger as read: its decoded rows and damaged count, or why the store would not read it
+ * @param appendFailures the fallback file as read: each failure the store refused, or why it could not be read
  * @returns firing over any recent failure, clear with none, or unmeasurable as above
  */
 export function evaluateConsoleSyncFailed({
@@ -58,16 +59,22 @@ export function evaluateConsoleSyncFailed({
   nowIso,
 }: {
   appendFailures: Result<ConsoleSyncAppendFailureLedger>;
-  ledger: Result<ConsoleSyncLedger>;
+  ledger: Result<ConsoleSyncLedger, ConsoleSyncFailureStoreError>;
   nowIso: string;
 }): MonitorReading {
   const sinceMs = Date.parse(nowIso) - CONSOLE_SYNC_FAILURE_WINDOW_MS;
   const isRecent = (failure: ConsoleSyncFailure): boolean => Date.parse(failure.startedAtIso) >= sinceMs;
-  const kept = recentOf({ isRecent, name: "console sync failure ledger", read: ledger });
+  const kept = recentOf({
+    isRecent,
+    read: ledger.mapErr((error) => [error.message]),
+    where: "the console sync failure ledger in the store",
+  });
   const refused = recentOf({
     isRecent: (row) => isRecent(row.failure),
-    name: "console sync failure fallback ledger",
     read: appendFailures,
+    where: appendFailures.isOk()
+      ? `the console sync failure fallback ledger at ${appendFailures.value.path}`
+      : "the console sync failure fallback ledger",
   });
   const unreadable = [...kept.unreadable, ...refused.unreadable];
   const damage = [...kept.damage, ...refused.damage];
@@ -93,44 +100,34 @@ export function evaluateConsoleSyncFailed({
   return firingReading({ damage, latest, recent, refused: refused.entries.map((entry) => entry.row), unreadable });
 }
 
-/** One ledger as read: its recent rows with where each starts, why it could not be read, and its damage line. */
+/** One record as read: its recent rows in the order written, why it could not be read, and its damage line. */
 interface RecentRows<Row> {
   readonly entries: readonly Positioned<Row>[];
   readonly unreadable: readonly string[];
   readonly damage: readonly string[];
 }
 
-/** A row, where its line starts in its own file, and the generation that file carries now. */
+/** A row as one record holds it. */
 interface Positioned<Row> {
   readonly row: Row;
-  readonly byteOffset: number;
-  readonly generation: string | undefined;
 }
 
-/** The recent rows of one ledger, each with its byte offset and its file's generation, or why it could not be read. */
+/** The recent rows of one record, in the order written, or why it could not be read. */
 function recentOf<Row>({
   isRecent,
-  name,
   read,
+  where,
 }: {
   isRecent: (row: Row) => boolean;
-  name: string;
-  read: Result<{
-    failures: readonly Row[];
-    byteOffsets: readonly number[];
-    damaged: number;
-    generation: string | undefined;
-    path: string;
-  }>;
+  read: Result<{ failures: readonly Row[]; damaged: number }>;
+  where: string;
 }): RecentRows<Row> {
   if (read.isErr()) {
     return { damage: [], entries: [], unreadable: [read.error.join("; ")] };
   }
-  const { byteOffsets, damaged, failures, generation, path } = read.value;
-  const entries = failures
-    .map((row, index) => ({ byteOffset: byteOffsets[index]!, generation, row }))
-    .filter((entry) => isRecent(entry.row));
-  return { damage: damaged > 0 ? [damageLine({ damaged, name, path })] : [], entries, unreadable: [] };
+  const { damaged, failures } = read.value;
+  const entries = failures.filter((row) => isRecent(row)).map((row) => ({ row }));
+  return { damage: damaged > 0 ? [damageLine({ damaged, where })] : [], entries, unreadable: [] };
 }
 
 /** The one firing subject over the recent failures, keyed by the latest to arrive. */
@@ -174,18 +171,18 @@ function firingReading({
   };
 }
 
-/** A ledger row and where its line starts in the ledger. */
+/** A row the store's ledger kept. */
 type Kept = Positioned<ConsoleSyncFailure>;
 
-/** A fallback row and where its line starts in the fallback. */
+/** A row the fallback file holds because the store refused it. */
 type Refused = Positioned<ConsoleSyncAppendFailure>;
 
 /**
- * The recent failures from both ledgers in the order they ARRIVED, so the last is the latest to fail. Each ledger is
- * already in that order: the route stamps the start before the verb runs and appends only once it has failed, so a
- * ledger's order is the order runs FINISHED — a long run failing after a later, quicker one included, and a tie on the
- * start. Across the two, {@link refusedArrivedFirst} reads the order each row RECORDED, and a merge on it keeps each
- * ledger's own order whole. When the latest leaves the window first, the key falls back to the last still inside it,
+ * The recent failures from both records in the order they ARRIVED, so the last is the latest to fail. Each record is
+ * already in that order: the route stamps the start before the verb runs and records only once it has failed, so a
+ * record's order is the order runs FINISHED — a long run failing after a later, quicker one included, and a tie on the
+ * start. Across the two, {@link refusedArrivedFirst} compares when each run finished, and a merge on it keeps each
+ * record's own order whole. When the latest leaves the window first, the key falls back to the last still inside it,
  * and the card is re-cut to say only what the window still holds.
  */
 function mergeByArrival({
@@ -211,62 +208,13 @@ function mergeByArrival({
 }
 
 /**
- * Whether a refused row reached the fallback before a ledger row reached the ledger, by what the two RECORDED rather
- * than by a clock that can step back or tie. Every row stores the other file's size and generation as it was written,
- * and the writes are synchronous in one process, so a row starting below that size was already there — while the
- * file still carries that generation. A file deleted or emptied by hand comes back under a new one, and a size
- * recorded for the old file says nothing about the new one's offsets:
- *
- * 1. the ledger row's `fallbackBytes`, when it was recorded under the fallback's current generation;
- * 2. else the refused row's `ledgerBytes`, when it was recorded under the ledger's current generation;
- * 3. else the console's clock: start plus run time, a tie taking the refused row as the later. Only this arm can
- *    misorder, and it is reached only when neither recorded size applies — neither file measurable when its row was
- *    written, a row written before either field existed, or both files replaced since.
- *
- * A recorded size of zero applies under any generation, since no row in any file starts below byte zero. A nonzero
- * size recorded with no generation — a row written before the field existed — applies to nothing, because a file
- * could have been replaced since and nothing on the row says it was not.
+ * Whether a refused row's run finished before a kept row's, by the console's clock: start plus run time, a tie taking
+ * the refused row as the later. The two records share no position a row could have recorded for the other — one is a
+ * store ledger, one a file — so the instant each row carries is the only order between them, and a clock stepped back
+ * between two failures can misorder those two only.
  */
 function refusedArrivedFirst({ kept, refused }: { kept: Kept; refused: Refused }): boolean {
-  const fallbackBytes = kept.row.fallbackBytes;
-  if (
-    fallbackBytes !== undefined &&
-    recordedSizeApplies({
-      bytes: fallbackBytes,
-      currentGeneration: refused.generation,
-      recordedGeneration: kept.row.fallbackGeneration,
-    })
-  ) {
-    return refused.byteOffset < fallbackBytes;
-  }
-  const ledgerBytes = refused.row.ledgerBytes;
-  if (
-    ledgerBytes !== undefined &&
-    recordedSizeApplies({
-      bytes: ledgerBytes,
-      currentGeneration: kept.generation,
-      recordedGeneration: refused.row.ledgerGeneration,
-    })
-  ) {
-    return kept.byteOffset >= ledgerBytes;
-  }
   return finishedMs({ failure: refused.row.failure }) < finishedMs({ failure: kept.row });
-}
-
-/**
- * Whether a size one file's row recorded for the other still locates the other's rows: it is zero, which holds for any
- * file, or it was recorded with a generation and that is the generation the file has now.
- */
-function recordedSizeApplies({
-  bytes,
-  currentGeneration,
-  recordedGeneration,
-}: {
-  bytes: number;
-  currentGeneration: string | undefined;
-  recordedGeneration: string | undefined;
-}): boolean {
-  return bytes === 0 || (recordedGeneration !== undefined && recordedGeneration === currentGeneration);
 }
 
 /** When a failed run finished, by the console's own clock. */
@@ -274,9 +222,9 @@ function finishedMs({ failure }: { failure: ConsoleSyncFailure }): number {
   return Date.parse(failure.startedAtIso) + failure.tookMs;
 }
 
-/** The line naming a ledger's undecodable lines. */
-function damageLine({ damaged, name, path }: { damaged: number; name: string; path: string }): string {
-  return `${String(damaged)} line(s) in the ${name} at ${path} did not decode`;
+/** The line naming a record's undecodable lines. */
+function damageLine({ damaged, where }: { damaged: number; where: string }): string {
+  return `${String(damaged)} line(s) in ${where} did not decode`;
 }
 
 /**
@@ -288,7 +236,7 @@ function refusalLines({ refused }: { refused: readonly ConsoleSyncAppendFailure[
   if (last === undefined) {
     return [];
   }
-  const line = `the console sync failure ledger refused ${String(refused.length)} failure(s), read from its fallback instead; the latest refusal: ${last.appendError}`;
+  const line = `the store refused ${String(refused.length)} console sync failure(s), read from its fallback file instead; the latest refusal: ${last.appendError}`;
   return [line.replace(/\s+/gu, " ").replaceAll("[hand:", "[hand ").trim()];
 }
 

@@ -14,19 +14,72 @@ import { join } from "node:path";
 
 import type { FleetCeilingReport } from "../../../../../../capacity/seatCeiling.js";
 import type { RecipeRunDueDeps } from "../../../../../../cli/commands/automation/rowRunners.js";
-import { ok, type Result } from "../../../../../../lib/result.js";
+import { ok, type Result, unwrap } from "../../../../../../lib/result.js";
+import {
+  type RecipeDefinitionRuns,
+  readRecipeDefinitionRuns,
+} from "../../../../../../live/automation/definitionRunStore.js";
 import type { ProcessAlive } from "../../../../../../live/automation/holderLiveness.js";
+import { slotUtcDay } from "../../../../../../live/automation/metricsPush.js";
+import type { RecipeStorePorts } from "../../../../../../live/automation/ports.js";
+import type { RecipeSlotAttempt } from "../../../../../../live/automation/slotAttempt.js";
+import { readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { measuredFleetCeilingReport } from "../../../../../fleetCeilingReportFixture.js";
 import { UNREACHED_FLEET_CEILING_SEAMS } from "../../../../../fleetCeilingSeamsFake.js";
+import { memoryRecipeStorePorts } from "../../../../../recipeStorePortsFake.js";
 import { writeRegisteredRow } from "../../../../../registeredRowFake.js";
 import { DIGEST_FORM, POST_REPORT, PROMPT_CHANNEL, READ_FORM } from "./fixtures.js";
 
 // Every home the run-due tests have minted, so each test file's `afterEach` can remove them.
 const homes: string[] = [];
 
+// The ONE in-memory recipe store the current test's ticks share: every `deps()` a test builds hands out the same
+// bundle, so a second tick (or a read-back) sees the first one's stamps. `removeHomes` starts the next test fresh.
+let store: RecipeStorePorts = memoryRecipeStorePorts();
+
 /**
- * Remove every home minted since the last call; each run-due test file registers it with `afterEach`.
+ * The recipe store the current test's ticks run over, for a case that reads what a tick wrote.
+ *
+ * @returns the bundle every `deps()` of this test carries
+ */
+export function recipeStore(): RecipeStorePorts {
+  return store;
+}
+
+/**
+ * Every row's run stamp as the current test's recipe store holds it, read through the real port.
+ *
+ * @param home the home the ticks ran over
+ * @returns the stamps; a store refusal throws, failing the case that read
+ */
+export async function storedRuns({ home }: { home: string }): Promise<RecipeDefinitionRuns> {
+  return unwrap(await readRecipeDefinitionRuns({ definitionRuns: store.definitionRuns, home }));
+}
+
+/**
+ * One firing's slot row as the current test's recipe store holds it, read through the real ledger read.
+ *
+ * @param home the home the ticks ran over
+ * @param recipeId the row
+ * @param slotIso the firing
+ * @returns the attempt, or `null` when the firing was never attempted; a store refusal throws, failing the case
+ */
+export async function storedSlot({
+  home,
+  recipeId,
+  slotIso,
+}: {
+  home: string;
+  recipeId: string;
+  slotIso: string;
+}): Promise<RecipeSlotAttempt | null> {
+  return unwrap(await readSlotAttempt({ home, recipeId, slotAttempts: store.slotAttempts, slotIso }));
+}
+
+/**
+ * Remove every home minted since the last call, and start the next test on an empty recipe store; each run-due
+ * test file registers it with `afterEach`.
  *
  * @returns nothing
  */
@@ -34,6 +87,7 @@ export function removeHomes(): void {
   homes.splice(0).forEach((home) => {
     rmSync(home, { force: true, recursive: true });
   });
+  store = memoryRecipeStorePorts();
 }
 
 /**
@@ -269,5 +323,19 @@ export function deps(over: Partial<ResolvedOptions> = {}): RecipeRunDueDeps & Re
     ...fleetReadSeam({ options, recording }),
     ...legSeams({ options, recording }),
     ...verbSeams({ options, recording }),
+    metricsPushHandoff: FIXED_METRICS_HANDOFF,
+    recipe: store,
   };
 }
+
+/** The payload every fake produce leg hands over, as the runner reads it back. */
+export const HANDED_OFF_PAYLOAD = { series: [{ metric: "acme.delivery.count", points: [[1788825600, 3]] }] };
+
+/**
+ * A metrics-push handoff that touches no runtime directory: a fixed path per firing, and the payload above read back
+ * from it — the produce leg is a recording fake that writes nothing.
+ */
+const FIXED_METRICS_HANDOFF: RecipeRunDueDeps["metricsPushHandoff"] = {
+  pathFor: ({ recipeId, slotIso }) => ok(`/handoff/${recipeId}/${slotUtcDay({ slotIso })}.json`),
+  read: () => ok(HANDED_OFF_PAYLOAD),
+};

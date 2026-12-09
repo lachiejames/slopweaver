@@ -19,14 +19,6 @@ export const OPERATIONAL_SEAMS = {
   // The merge guard's diff measurement: `git diff`/`git log`/`git merge-base` against two LOCAL refs. A
   // read-only tool, exactly like `src/codex/gitRun.ts` above — it fetches nothing and writes nothing.
   "src/outbound/github/mergeFacts.ts": "read-only-tool",
-  // The MERGE HOLD document: which pull request owns a repository's merge queue, entirely under
-  // $SLOPWEAVER_HOME/live/github. Local state only — the hold refuses `github merge` and mutates nothing
-  // outside the machine; the merge it gates still goes through the door in the ordinary way.
-  "src/outbound/github/mergeHoldStore.ts": "local-state",
-  // The MERGE HOLD's append-only journal: one held/released/stale row per transition, entirely under
-  // $SLOPWEAVER_HOME/live/github. Local state only, and a strictly narrower claim than the document beside
-  // it — it is a RECORD of holds that already happened, so it refuses nothing and gates nothing at all.
-  "src/outbound/github/holdLedgerStore.ts": "local-state",
   // The GitHub pull-request ledger: one record per reserved branch locus, entirely under
   // $SLOPWEAVER_HOME/ledgers/github-prs. It is LOCAL STATE, not an external write — the write it guards
   // goes through the door in src/cli/commands/github/performCreate.ts's `performCreate`, and the reservation

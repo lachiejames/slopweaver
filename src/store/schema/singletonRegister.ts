@@ -46,6 +46,18 @@ import { storeTablePolicies } from "./rls.js";
  * - `hand-note-mutes` — every kind of monitor note the owner muted (`src/monitor/kindAnswerStore.ts`).
  * - `hand-escalation-holds` — every escalation the owner held back (`src/monitor/kindAnswerStore.ts`).
  * - `hand-fleet-health-shown` — the fleet-health reading the last note showed (`src/monitor/fleetHealthShownStore.ts`).
+ * - `machine-disk-limits` — the disk hold and reclaim limits `machine disk-limits` set, or none.
+ * - `github-merge-holds` — every merge hold standing on a repository's queue.
+ * - `listener-connections` — the standing listener's latest socket-connection observation.
+ * - `slack-witness-state` — the witness gate's per-thread state, replaced whole by the listener.
+ * - `slack-recovery-sweep` — the scheduled recovery sweep's checkpoints.
+ * - `vuln-reviewers` — the login and team to person map the vulnerability roster addresses by.
+ * - `vuln-not-a-bump` — the packages the top-up planner never batches, each with its anchor.
+ * - `recipe-definition-runs` — when each automation definition last ran.
+ * - `recipe-resync-owned` — the recipe ids `automation register-resyncs` itself registered.
+ * - `recipe-team-repositories` — the team repositories this install registered with the standing rows.
+ * - `recipe-own-repositories` — every address `automation register-standing` wrote, oldest first.
+ * - `recipe-retirements` — the standing rows this install retired.
  */
 export const SINGLETON_REGISTER_IDS = [
   "browser-profile",
@@ -61,6 +73,18 @@ export const SINGLETON_REGISTER_IDS = [
   "hand-note-mutes",
   "hand-escalation-holds",
   "hand-fleet-health-shown",
+  "machine-disk-limits",
+  "github-merge-holds",
+  "listener-connections",
+  "slack-witness-state",
+  "slack-recovery-sweep",
+  "vuln-reviewers",
+  "vuln-not-a-bump",
+  "recipe-definition-runs",
+  "recipe-resync-owned",
+  "recipe-team-repositories",
+  "recipe-own-repositories",
+  "recipe-retirements",
 ] as const;
 
 /**

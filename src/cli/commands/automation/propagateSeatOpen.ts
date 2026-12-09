@@ -227,7 +227,7 @@ export async function openPass({
   readonly harness: HarnessName;
   readonly home: string;
   readonly nowIso: string;
-  readonly persist: (args: { readonly batch: PropagationBatch }) => string | undefined;
+  readonly persist: (args: { readonly batch: PropagationBatch }) => Promise<string | undefined>;
 }): Promise<SeatAttempt> {
   const registration = await register({ batch, edges, home, nowIso });
   if (registration.kind === "stopped") {
@@ -243,7 +243,7 @@ export async function openPass({
   // Stamped and SAVED before the spawn: a spawn that failed, or a process that died after it, may still have left a
   // session, and the next attempt asks this harness about it. A batch that already records this harness needs no save.
   const attempted = withHarness({ batch: registered, harness });
-  const unsaved = registered.seat.harness === harness ? undefined : persist({ batch: attempted });
+  const unsaved = registered.seat.harness === harness ? undefined : await persist({ batch: attempted });
   if (unsaved !== undefined) {
     return notSeated({ batch: registered, problem: `the harness could not be saved before the spawn: ${unsaved}` });
   }

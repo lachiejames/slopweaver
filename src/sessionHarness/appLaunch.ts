@@ -267,7 +267,7 @@ async function initialMessageOrAbort({
     return ok(spec.initialMessage);
   }
   const { handle, sessionId } = session;
-  const resolved = resolveInitialMessage({
+  const resolved = await resolveInitialMessage({
     address: { endpointHandle: handle, endpointId: sessionId, handle, sessionId },
   });
   if (resolved.isOk()) {

@@ -20,11 +20,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { unwrap } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { dispatchIdOf } from "../../../live/turn/dispatch.js";
-import { readCurrentGenerationTurnMarker, turnMarkerPath } from "../../../live/turn/turnMarkerStore.js";
+import { type DurableTurnMarker, readCurrentGenerationTurnMarker } from "../../../live/turn/turnMarkerStore.js";
+import { retiredTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
+import { askKeyOf } from "../../../live/turn/turnRecordStore.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -118,16 +122,37 @@ function materialiseAtDispatch({ into }: { into: string }): {
     messageTs: manifest.ask.messageTs,
     threadTs: manifest.ask.threadTs,
   };
-  const markerPath = turnMarkerPath({ askIdentity, home: into });
+  // The marker is still the retired file here: the store imports it on the first operation, so removing the file
+  // BEFORE any verb runs is removing it from the store's starting state, and the fixture itself is untouched.
+  const markerPath = join(retiredTurnLayout({ home: into }).turnMarkers, `${askKeyOf({ identity: askIdentity })}.json`);
   if (existsSync(markerPath)) {
     rmSync(markerPath);
   }
   return { askIdentity, dispatchId: dispatchIdOf({ askIdentity }) };
 }
 
+/**
+ * The ask's current-generation durable marker, read through the store the home selects.
+ *
+ * @param askIdentity the frozen ask
+ * @returns the marker, or `undefined`
+ */
+async function currentMarker({ askIdentity }: { askIdentity: AskIdentity }): Promise<DurableTurnMarker | undefined> {
+  return unwrap(await readCurrentGenerationTurnMarker({ askIdentity, home, stores: replayStores() }));
+}
+
 describe("replay: worker-grounding-refused-29aug", () => {
-  it("refuses the incident's own thread-read grounding, non-terminally, naming the allowed ids", () => {
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+  const lane = replayStoreLane({ prefix: "worker_grounding_refused" });
+
+  /** The fixture at its dispatch, with a fresh store selected for the home. */
+  const atDispatch = async (): Promise<ReturnType<typeof materialiseAtDispatch>> => {
+    const materialised = materialiseAtDispatch({ into: home });
+    await lane.select({ home });
+    return materialised;
+  };
+
+  it("refuses the incident's own thread-read grounding, non-terminally, naming the allowed ids", async () => {
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     writeFileSync(answerPath, JSON.stringify(THREAD_READ_ANSWER), "utf8");
 
@@ -143,11 +168,11 @@ describe("replay: worker-grounding-refused-29aug", () => {
     // Never the terminal marker: the worker's own compose-time refusal must not read as the same give-up a
     // considered `--failed` writes, or the loop's sweep finalises the ask before the worker can fix it.
     expect(output).not.toContain("SLOPWEAVER_TURN_FAILED");
-    expect(readCurrentGenerationTurnMarker({ askIdentity, home })).toBeUndefined();
+    expect(await currentMarker({ askIdentity })).toBeUndefined();
   });
 
-  it("recovers when the SAME worker fixes the grounding and re-runs the exact same command", () => {
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+  it("recovers when the SAME worker fixes the grounding and re-runs the exact same command", async () => {
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     writeFileSync(answerPath, JSON.stringify(THREAD_READ_ANSWER), "utf8");
     const first = runSlopweaver({
@@ -162,7 +187,7 @@ describe("replay: worker-grounding-refused-29aug", () => {
 
     expect(second.status).toBe(0);
     expect(`${second.stdout}${second.stderr}`).toContain("SLOPWEAVER_TURN_READY");
-    expect(readCurrentGenerationTurnMarker({ askIdentity, home })?.kind).toBe("ready");
+    expect((await currentMarker({ askIdentity }))!.kind).toBe("ready");
   });
 
   it("froze through dispatched, withholding the incident's own failed event", () => {

@@ -19,6 +19,10 @@ import { hatchOpen } from "../../../hatch/open.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
 import { parseIsoMs } from "../../../lib/date.js";
 import { err, ok, type Result } from "../../../lib/result.js";
+import { slackAskLedgers } from "../../../live/ask/ports.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
+import { consoleSyncFailurePort } from "../../../live/consoleSyncFailureStore.js";
+import { listenerPorts } from "../../../live/listen/supervise/ports.js";
 import type { FleetHealthShownPort } from "../../../monitor/fleetHealthShownStore.js";
 import { productionFseventsdSeams } from "../../../monitor/fseventsdBloatedSource.js";
 import { monitorNoteStanding } from "../../../monitor/kindAnswerGate.js";
@@ -166,20 +170,24 @@ function liveInputs({
   register: HandRegisterPort;
 }): MonitorInputs {
   return {
+    askLedgers: slackAskLedgers(),
     claudeProbesPort: claudePlanProbesPort(),
     claudeProjectsDir: claudeProjectsDir(),
+    consoleSyncFailures: consoleSyncFailurePort(),
     drawdownPort: claudeDrawdownJournalPort(),
     fleetCapPort: codexFleetCapPort(),
     fleetHealthShown,
     handRegister: register,
     home,
     landingPath: undefined,
+    listener: listenerPorts(),
     nowIso,
     nowMs,
     only: monitorId,
     orgHealthPort: orgHealthPort(),
     pagePublished: pagePublishedInStore,
-    processes: productionFseventsdSeams({ home }),
+    processes: productionFseventsdSeams(),
+    recipe: recipeStorePorts(),
     registerPort: planRegisterPort(),
     signInPort: codexSignInPort(),
   };

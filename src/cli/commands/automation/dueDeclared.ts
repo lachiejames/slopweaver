@@ -2,19 +2,30 @@
  * What `automation due` says about the declaration itself, composed once for the report: which declared rows the store
  * no longer holds or holds in an earlier shape, and what each registry behind the declaration said.
  */
-import type { loadAuditedRecipeDefinitions } from "../../../live/automation/auditedDefinitionStore.js";
-import type { declaredStandingRows } from "../../../live/automation/declaredStandingRows.js";
+
+import type { DeclaredStandingRowsError, declaredStandingRows } from "../../../live/automation/declaredStandingRows.js";
+import type { RecipeDefinitionRoster } from "../../../live/automation/definitionStore.js";
 import type { RetirementsState, TeamRepositoriesState } from "../../../live/automation/dueReport.js";
 import {
   type OwnRepositoryState,
   ownRepositoryDeclaration,
   ownRepositoryStateOf,
 } from "../../../live/automation/ownRepository.js";
+import type { OwnRepositoryPort } from "../../../live/automation/ownRepositoryStore.js";
 import type { readAutomationRetirements } from "../../../live/automation/retirementStore.js";
 import { absentStandingRows } from "../../../live/automation/standingRowAbsence.js";
 import { standingRowRepositoryDrifts } from "../../../live/automation/standingRowRepositoryDrift.js";
 import { supersededStandingRows } from "../../../live/automation/standingRowSupersession.js";
+import type { TeamRepositoryStoreError } from "../../../live/automation/teamRepositoryStore.js";
 import { originSlugOf } from "../../../live/checkout/checkoutForRepo.js";
+
+/** One home's declaration as read: the rows, or why a registry behind it refused. */
+type DeclaredStandingRowsRead = Awaited<ReturnType<typeof declaredStandingRows>>;
+
+/** Whether the declaration's refusal came from the team registry rather than the retirements or the own history. */
+function isTeamRepositoryStoreError(error: DeclaredStandingRowsError): error is TeamRepositoryStoreError {
+  return error.code.startsWith("TEAM_");
+}
 
 /**
  * The declared rows the store no longer holds, and those it holds in an earlier build's shape.
@@ -31,8 +42,8 @@ export function compareDeclared({
   declared,
   roster,
 }: {
-  readonly declared: ReturnType<typeof declaredStandingRows>;
-  readonly roster: ReturnType<typeof loadAuditedRecipeDefinitions>;
+  readonly declared: DeclaredStandingRowsRead;
+  readonly roster: RecipeDefinitionRoster;
 }): {
   readonly missing: ReturnType<typeof absentStandingRows>;
   readonly repositoryDrift: ReturnType<typeof standingRowRepositoryDrifts>;
@@ -69,19 +80,12 @@ export function compareDeclared({
  * @param declared the home's declaration, or why it could not be composed
  * @returns the report's field, absent when another registry refused
  */
-export function teamRepositoriesState({ declared }: { readonly declared: ReturnType<typeof declaredStandingRows> }): {
+export function teamRepositoriesState({ declared }: { readonly declared: DeclaredStandingRowsRead }): {
   readonly teamRepositories?: TeamRepositoriesState;
 } {
   if (declared.isErr()) {
     const { error } = declared;
-    if (
-      error.code === "RETIREMENTS_UNREADABLE" ||
-      error.code === "RETIREMENTS_MALFORMED" ||
-      error.code === "RETIREMENTS_WRITE_FAILED" ||
-      error.code === "OWN_REPOSITORIES_UNREADABLE" ||
-      error.code === "OWN_REPOSITORIES_MALFORMED" ||
-      error.code === "OWN_REPOSITORIES_WRITE_FAILED"
-    ) {
+    if (!isTeamRepositoryStoreError(error)) {
       return {};
     }
     return { teamRepositories: { error, kind: "unreadable" } };
@@ -98,21 +102,24 @@ export function teamRepositoriesState({ declared }: { readonly declared: ReturnT
  * @param declared the home's declaration, or why it could not be composed
  * @param home the state home to read the own repository from when the declaration refused
  * @param originOf one checkout's own `origin` slug, injectable so a unit test needs no git
+ * @param ownRepositories the own-repository history's port
  * @returns the report's field
  */
-export function ownRepositoryState({
+export async function ownRepositoryState({
   declared,
   home,
   originOf = originSlugOf,
+  ownRepositories,
 }: {
-  readonly declared: ReturnType<typeof declaredStandingRows>;
+  readonly declared: DeclaredStandingRowsRead;
   readonly home: string;
   readonly originOf?: (args: { cwd: string }) => string | undefined;
-}): { readonly ownRepository: OwnRepositoryState } {
+  readonly ownRepositories: OwnRepositoryPort;
+}): Promise<{ readonly ownRepository: OwnRepositoryState }> {
   if (declared.isOk()) {
     return { ownRepository: ownRepositoryStateOf({ ownRepository: declared.value.ownRepository }) };
   }
-  const alone = ownRepositoryDeclaration({ home, originOf });
+  const alone = await ownRepositoryDeclaration({ home, originOf, ownRepositories });
   if (alone.isErr()) {
     return { ownRepository: { kind: "history-unreadable", message: alone.error.message } };
   }
@@ -128,7 +135,7 @@ export function ownRepositoryState({
 export function retirementsState({
   retirements,
 }: {
-  readonly retirements: ReturnType<typeof readAutomationRetirements>;
+  readonly retirements: Awaited<ReturnType<typeof readAutomationRetirements>>;
 }): RetirementsState {
   if (retirements.isErr()) {
     return { error: retirements.error, kind: "unreadable" };

@@ -19,7 +19,7 @@ import { flattenProcessTreePids } from "../../../live/standing/processes.js";
 import type { CmuxHostSurface } from "../../../sessionHarness/cmuxHost.js";
 import type { CloseDoneOutcome } from "../../../sessions/closeDoneOutcome.js";
 import { keepAliveForceNote, keepAliveOnlyCloseDecision, seatPids } from "../../../sessions/keepAliveSeatClose.js";
-import type { CloseDoneDeps } from "./closeDone.js";
+import type { CloseDoneDeps } from "./closeDoneDeps.js";
 
 /** What one sweep has retired so far — shared across its candidates, in order. */
 export interface KeepAliveSweep {

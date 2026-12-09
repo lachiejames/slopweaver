@@ -8,7 +8,7 @@
  * expand by default, so a marker that was genuinely printed can be genuinely invisible on the scraped screen —
  * `freshScreenTruth` then reports `working` forever, even though the turn finished and the answer is on disk.
  *
- * This module gives `turn resume` a SECOND, durable place to record that exact same marker — a file, checked
+ * This module gives `turn resume` a SECOND, durable place to record that exact same marker — a `slack-turn-markers` store row, checked
  * by the poller BEFORE it ever scrapes a screen. It deliberately does not live inside `dispatchStore.ts`'s own
  * record: that module's header states the dispatch record must never carry a cached completion state, because
  * an earlier design review (P3) found that pattern trustable-but-stale and the owner rejected it outright.
@@ -20,15 +20,15 @@
  * {@link currentGenerationDispatchRecord}'s CURRENT record for the same ask — the exact same binding that
  * function already uses to keep a stale dispatch record from being read as current.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { err, ok, type Result } from "#lib/result.js";
 
 import { isRecord } from "../../lib/parsers.js";
-import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
+import type { StoredKeyedDocument } from "../../store/keyedRegister.js";
 import type { AskIdentity } from "../ask/identity.js";
 import type { FreshScreenTruth } from "./dispatch.js";
-import { currentGenerationDispatchRecord } from "./dispatchStore.js";
+import { currentGenerationDispatchRecord, type DispatchStores } from "./dispatchStore.js";
+import { type TurnRecordError, TurnRecordErrors, type TurnStoreError } from "./turnRecordErrors.js";
+import { askKeyOf, overwriteKeyed, type TurnKeyedOps, unparseableImportReason } from "./turnRecordStore.js";
 
 /**
  * The durable completion signal for one `fresh-visible-session` dispatch — the same payload `turn resume`
@@ -54,38 +54,19 @@ export type DurableTurnMarker =
     }
   | { readonly kind: "failed"; readonly dispatchId: string; readonly reason: string; readonly leaseExpiresAt: string };
 
-/**
- * Where one ask's durable turn marker lands — keyed identically to `dispatchRecordPath`, so re-dispatching
- * the same ask overwrites its own marker and a different ask never collides.
- *
- * @param askIdentity the exact ask this marker is for
- * @param home the resolved state home
- * @returns the absolute path to read or write the marker at
- */
-export function turnMarkerPath({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): string {
-  return join(stateHomePaths({ home }).live.slack.turnMarkers, `${askIdentity.channel}-${askIdentity.messageTs}.json`);
-}
-
-/**
- * Write a durable turn marker atomically AND crash-durably, creating its directory.
- *
- * @param askIdentity the exact ask this marker is for
- * @param home the resolved state home
- * @param marker the marker to persist
- */
-export function writeTurnMarker({
-  askIdentity,
-  home,
-  marker,
-}: {
-  askIdentity: AskIdentity;
-  home: string;
-  marker: DurableTurnMarker;
-}): void {
-  writeFileAtomic({
-    contents: `${JSON.stringify(marker, null, 2)}\n`,
-    path: turnMarkerPath({ askIdentity, home }),
-  });
+/** The turn markers, one per ask; the latest write wins. */
+export interface TurnMarkerPort {
+  /** The ask's marker, any generation; absent is `undefined`, one that will not decode is `TURN_RECORD_INVALID`. */
+  readonly read: (request: {
+    readonly home: string;
+    readonly identity: AskIdentity;
+  }) => Promise<Result<StoredKeyedDocument<DurableTurnMarker> | undefined, TurnRecordError>>;
+  /** Record the ask's marker over whatever stands there. */
+  readonly write: (request: {
+    readonly home: string;
+    readonly identity: AskIdentity;
+    readonly marker: DurableTurnMarker;
+  }) => Promise<Result<void, TurnRecordError>>;
 }
 
 /** Whether a value carries every field a {@link DurableTurnMarker} declares, of either kind. */
@@ -103,34 +84,95 @@ function isDurableTurnMarker(value: unknown): value is DurableTurnMarker {
 }
 
 /**
- * Read one ask's durable turn marker back, but ONLY when it belongs to the ask's CURRENT dispatch
- * generation — never a marker left over from an earlier attempt at the same ask. Never throws: an absent
- * file, unreadable file, invalid JSON, a marker that fails validation, or one whose `leaseExpiresAt` no
- * longer matches the current generation's dispatch record all collapse to `undefined`, exactly like a stale
- * dispatch record does in {@link currentGenerationDispatchRecord}.
+ * The turn-marker port over one per-key register.
  *
- * @param askIdentity the exact ask to read the marker for
- * @param home the resolved state home
- * @returns the current-generation marker, or `undefined` when none exists or it belongs to a prior generation
+ * @param register the `slack-turn-markers` register's operations
+ * @returns the port
  */
-export function readCurrentGenerationTurnMarker({
+export function turnMarkerPortOver({ register }: { register: TurnKeyedOps }): TurnMarkerPort {
+  return {
+    read: async ({ home, identity }) => {
+      const stored = await register.get({ home, key: askKeyOf({ identity }) });
+      if (stored.isErr()) {
+        return err(stored.error);
+      }
+      const row = stored.value;
+      if (row === undefined) {
+        return ok(undefined);
+      }
+      if (!isDurableTurnMarker(row.document)) {
+        const unparseable = unparseableImportReason({ value: row.document });
+        let detail = "not a turn marker";
+        if (unparseable !== undefined) {
+          detail = unparseable;
+        }
+        return err(TurnRecordErrors.invalid({ detail, key: row.key, register: "slack-turn-markers" }));
+      }
+      return ok({ ...row, document: row.document });
+    },
+    write: async ({ home, identity, marker }) => {
+      const written = await overwriteKeyed({ document: marker, home, key: askKeyOf({ identity }), register });
+      return written.isErr() ? err(written.error) : ok(undefined);
+    },
+  };
+}
+
+/**
+ * Write a durable turn marker for one ask.
+ *
+ * @param askIdentity the exact ask this marker is for
+ * @param home the resolved state home
+ * @param marker the marker to persist
+ * @param turnRecords the turn records the marker port sits in
+ * @returns nothing, or the store's refusal
+ */
+export async function writeTurnMarker({
   askIdentity,
   home,
+  marker,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   home: string;
-}): DurableTurnMarker | undefined {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(turnMarkerPath({ askIdentity, home }), "utf8"));
-  } catch {
-    return undefined;
+  marker: DurableTurnMarker;
+  turnRecords: { readonly markers: TurnMarkerPort };
+}): Promise<Result<void, TurnRecordError>> {
+  return turnRecords.markers.write({ home, identity: askIdentity, marker });
+}
+
+/**
+ * Read one ask's durable turn marker back, but ONLY when it belongs to the ask's CURRENT dispatch generation — never a
+ * marker left over from an earlier attempt at the same ask. Absent, a marker that will not decode, or one whose
+ * `leaseExpiresAt` no longer matches the current generation's dispatch record all read as `undefined`, exactly like a
+ * stale dispatch record does in {@link currentGenerationDispatchRecord}; a store that cannot be reached refuses.
+ *
+ * @param askIdentity the exact ask to read the marker for
+ * @param home the resolved state home
+ * @param stores the turn records and the ask ledgers
+ * @returns the current-generation marker, `undefined`, or the outage
+ */
+export async function readCurrentGenerationTurnMarker({
+  askIdentity,
+  home,
+  stores,
+}: {
+  askIdentity: AskIdentity;
+  home: string;
+  stores: DispatchStores & { readonly turnRecords: { readonly markers: TurnMarkerPort } };
+}): Promise<Result<DurableTurnMarker | undefined, TurnStoreError>> {
+  const marker = await stores.turnRecords.markers.read({ home, identity: askIdentity });
+  if (marker.isErr()) {
+    return marker.error.code === "TURN_RECORD_INVALID" ? ok(undefined) : err(marker.error);
   }
-  if (!isDurableTurnMarker(raw)) {
-    return undefined;
+  if (marker.value === undefined) {
+    return ok(undefined);
   }
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
-  return record !== undefined && record.leaseExpiresAt === raw.leaseExpiresAt ? raw : undefined;
+  const record = await currentGenerationDispatchRecord({ askIdentity, home, stores });
+  if (record.isErr()) {
+    return err(record.error);
+  }
+  const current = record.value !== undefined && record.value.leaseExpiresAt === marker.value.document.leaseExpiresAt;
+  return ok(current ? marker.value.document : undefined);
 }
 
 /**

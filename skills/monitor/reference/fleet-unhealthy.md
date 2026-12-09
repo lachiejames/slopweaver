@@ -5,7 +5,7 @@ bot is not healthy: these are things that need to be escalated to the owner. Dec
 
 ## What trips it
 
-Every slot attempt STARTED in the last 24h counts once (`live/recipe/slot-attempts/`), not only each row's
+Every slot attempt STARTED in the last 24h counts once (the store's `recipe-slot-attempts`), not only each row's
 newest — latest-per-row read 19% failing and no deaths on a day that should have tripped, and would not have.
 
 - **`syncs`** — at least 3 runs failed or died, and they are at least a quarter of the day's settled runs.

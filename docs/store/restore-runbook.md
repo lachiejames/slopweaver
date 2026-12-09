@@ -156,8 +156,8 @@ back:
 slopweaver automation register-standing
 ```
 
-That writes the generic rows plus each team repository's rows registered in
-`live/recipe/team-repositories.json`, so a restored home declares exactly the team rows it was registered for and
+That writes the generic rows plus each team repository's rows registered in the store's
+`recipe-team-repositories` row, so a restored home declares exactly the team rows it was registered for and
 a fresh home declares none ([team repository rows](../../skills/automation/reference/team-repository-rows.md)).
 
 It raises a card **only when a rehearsal fails.** The `store-rehearsal-failed` monitor reads `last.json`:

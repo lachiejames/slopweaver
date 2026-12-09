@@ -5,6 +5,7 @@ import { answerDigestOf, liveTurnPoster, NO_MENTIONS } from "../../../../../live
 import type { AnswerFormAnswer } from "../../../../../outbound/assistant/answerForm.js";
 import { wrapperWithMissingMediaNote } from "../../../../../outbound/slack/missingMedia.js";
 import { typedRunsOnlyViolations } from "../../../../../outbound/slack/typedRunsOnly.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import {
   CARD_CHROME,
@@ -53,6 +54,7 @@ describe("an answer the wire guard would refuse is a RETRYABLE refusal, never a 
     // A verdict bound to THIS answer so no door gate could refuse it — the empty log below then proves the
     // form check returned before the door was asked anything.
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

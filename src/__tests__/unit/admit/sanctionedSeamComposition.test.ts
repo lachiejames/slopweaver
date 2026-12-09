@@ -34,7 +34,7 @@ const PARTS = [
   },
   {
     first: "src/config.ts",
-    last: "src/live/turn/turnMarkerStore.ts",
+    last: "src/admit/ownerProfileWritten.ts",
     name: "CORPUS_LIVE_SEAMS",
     part: CORPUS_LIVE_SEAMS,
   },

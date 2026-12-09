@@ -7,7 +7,7 @@ Every successful `slopweaver automation resync --source <s>` ends in three steps
 
 1. **Silver** is already current: `refresh` runs `derive` after every fetch.
 2. **Readings** the map marks `re-derived` are taken again by the resync itself, in code, no model, and
-   each receipt (`readingId`, `observedAtIso`) lands in `$SLOPWEAVER_HOME/live/recipe/propagation/`.
+   each receipt (`readingId`, `observedAtIso`) lands in the store's `recipe-propagation-records` register.
 3. **Judgement** joins ONE visible pass: the first sync seats an Opus session through `cmux spawn` on a
    dispatch board row, and every later sync joins that open pass rather than seating another.
    `slopweaver automation propagate --status` prints what it covers.

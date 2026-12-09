@@ -27,10 +27,10 @@ import type { FleetAttemptOutcome } from "../../../../../fleet/resumePlan.js";
 import { resumeFinishLine } from "../../../../../fleet/resumeShell.js";
 import { appendRunEvent, readRunJournal, runJournalPath } from "../../../../../handover/runStore.js";
 import { err, ok, type Result, unwrap } from "../../../../../lib/result.js";
-import { appendAskLifecycleEvent } from "../../../../../live/ask/store.js";
 import { type CloseDoneOutcome, renderCloseDoneSummary } from "../../../../../sessions/closeDoneOutcome.js";
 import type { SessionRecord } from "../../../../../sessions/liveSessions.js";
 import { appendSessionEvent, readSessionLogText } from "../../../../../sessions/sessionStore.js";
+import { recordAsks } from "./closeDoneAsks.js";
 import { fakeClient, fakeResidue, LAUNCHD } from "./closeDoneFakeCmux.js";
 import {
   argv,
@@ -423,13 +423,12 @@ const WORKER_KEY = dispatchSessionName({ askChannel: ASK.channel, askMessageTs: 
 const LOOP_CWD = "/w/.claude/worktrees/live-loop";
 
 /** Record the ask as captured and then answered — the turn is over on the lifecycle log. */
-function answeredAsk({ home: stateHome }: { home: string }): void {
-  appendAskLifecycleEvent({
-    event: { ...ASK, kind: "captured", surface: "channel", tsIso: SPAWNED_AT, userId: "U0AAA" },
-    home: stateHome,
-  });
-  appendAskLifecycleEvent({
-    event: { ...ASK, answerTs: "1789046999.1", kind: "answered", tsIso: "2026-09-03T09:00:00.000Z" },
+async function answeredAsk({ home: stateHome }: { home: string }): Promise<void> {
+  await recordAsks({
+    events: [
+      { ...ASK, kind: "captured", surface: "channel", tsIso: SPAWNED_AT, userId: "U0AAA" },
+      { ...ASK, answerTs: "1789046999.1", kind: "answered", tsIso: "2026-09-03T09:00:00.000Z" },
+    ],
     home: stateHome,
   });
 }
@@ -480,7 +479,7 @@ function childWorkspace({
 describe("closeDoneWithClient over the bot loop's dispatch children", () => {
   it("reaps an idle reviewer and worker of an answered ask, and says so in the summary", async () => {
     const fixture = home();
-    answeredAsk({ home: fixture.home });
+    await answeredAsk({ home: fixture.home });
     spawnChild({ home: fixture.home, sessionKey: REVIEW_KEY, workspaceRef: "workspace:71" });
     spawnChild({ home: fixture.home, sessionKey: WORKER_KEY, workspaceRef: "workspace:78" });
     const workspaces = [
@@ -501,7 +500,7 @@ describe("closeDoneWithClient over the bot loop's dispatch children", () => {
 
   it("reaps a superseded review round whose ledger row a ref-less close had already retired", async () => {
     const fixture = home();
-    answeredAsk({ home: fixture.home });
+    await answeredAsk({ home: fixture.home });
     spawnChild({ home: fixture.home, sessionKey: REVIEW_KEY, workspaceRef: "workspace:71" });
     spawnChild({ home: fixture.home, sessionKey: REVIEW_KEY, workspaceRef: "workspace:77" });
     // The defect this lane exists for: one ref-less `closed` event retires BOTH rows, while :71 runs on.
@@ -521,7 +520,7 @@ describe("closeDoneWithClient over the bot loop's dispatch children", () => {
 
   it("holds a reviewer whose turn is over but whose screen is still running one", async () => {
     const fixture = home();
-    answeredAsk({ home: fixture.home });
+    await answeredAsk({ home: fixture.home });
     spawnChild({ home: fixture.home, sessionKey: REVIEW_KEY, workspaceRef: "workspace:71" });
     const fake = fakeClient({
       screens: { "id-71": "writing the verdict… (esc to interrupt)" },
@@ -535,7 +534,7 @@ describe("closeDoneWithClient over the bot loop's dispatch children", () => {
 
   it("holds a reviewer whose screen could not be read at all", async () => {
     const fixture = home();
-    answeredAsk({ home: fixture.home });
+    await answeredAsk({ home: fixture.home });
     spawnChild({ home: fixture.home, sessionKey: REVIEW_KEY, workspaceRef: "workspace:71" });
     const fake = fakeClient({
       workspaces: [childWorkspace({ role: "review", workspaceId: "id-71", workspaceRef: "workspace:71" })],
@@ -547,8 +546,8 @@ describe("closeDoneWithClient over the bot loop's dispatch children", () => {
 
   it("keeps a reviewer whose ask has not ended", async () => {
     const fixture = home();
-    appendAskLifecycleEvent({
-      event: { ...ASK, kind: "captured", surface: "channel", tsIso: SPAWNED_AT, userId: "U0AAA" },
+    await recordAsks({
+      events: [{ ...ASK, kind: "captured", surface: "channel", tsIso: SPAWNED_AT, userId: "U0AAA" }],
       home: fixture.home,
     });
     spawnChild({ home: fixture.home, sessionKey: REVIEW_KEY, workspaceRef: "workspace:71" });
@@ -567,7 +566,7 @@ describe("closeDoneWithClient over the bot loop's dispatch children", () => {
 
   it("reports a dry run's reaps without closing a workspace or touching the ledger", async () => {
     const fixture = home();
-    answeredAsk({ home: fixture.home });
+    await answeredAsk({ home: fixture.home });
     spawnChild({ home: fixture.home, sessionKey: REVIEW_KEY, workspaceRef: "workspace:71" });
     const fake = fakeClient({
       screens: { "id-71": CLAUDE_IDLE },

@@ -376,7 +376,7 @@ export async function runGithubMerge({
   }
   const args = parsed.value;
   const home = resolveHome({ named: args.home });
-  if (refusedByHold({ args, deps, home })) {
+  if (await refusedByHold({ args, deps, home })) {
     return EXIT_ERROR;
   }
   const root = deps.resolveRepoRoot({ cwd: checkoutOf({ args, deps }) });

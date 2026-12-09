@@ -1,137 +1,71 @@
 /**
- * Durable I/O for the sync-run ledger: append one row to a run's file, and read a source's newest runs back.
+ * The sync-run ledger in the store — the `sync-runs` ledger (`ledger_line`, one row per event line, in `seq` order),
+ * one stream per run: append one row to a run, read a source's newest runs back, and name the sources that have any.
  *
- * One file per run, named `<compact start instant>-<runId>.jsonl` under `live/sync-runs/<source>/`, so the names
- * sort by start and a reader takes the newest few without opening the rest. Every decision about a row is made by
- * a pure function in `./event.ts` or `./fold.ts`; this module only moves bytes.
+ * A run's stream is `<source>/<compact start instant>-<runId>` ({@link syncRunStream}), so stream names sort by
+ * start within a source and a reader takes the newest few without reading the rest. Every decision about a row is
+ * made by a pure function in `./event.ts` or `./fold.ts`; this module only moves lines.
  *
- * **Nothing prunes these files yet.** A run is a few kilobytes and a scheduled source refreshes a handful of times
- * a day, so the directory grows slowly, and the reader's cost does not grow with it: it lists names and opens only
- * `limit` files. When a rule for retiring old runs exists it belongs here.
+ * ## Imported once
+ *
+ * The retired per-run files under `live/sync-runs/` are imported by the ledger's first operation, each into the
+ * stream its path names (`./syncRunHomeImport.ts`), and never read again.
+ *
+ * ## A store outage is a refusal, never the file
+ *
+ * Every failure is a {@link SyncRunStoreError}. Nothing prunes the ledger yet: a run is a few kilobytes and a
+ * scheduled source refreshes a handful of times a day. When a rule for retiring old runs exists it belongs here.
  */
-import { mkdirSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { err, ok, type Result } from "#lib/result.js";
 
-import { readJsonlLines } from "../corpus/corpusStore.js";
-import { appendLines } from "../lib/appendSeparator.js";
-import { err, ok, type Result } from "../lib/result.js";
-import { stateHomePaths } from "../stateHome.js";
+import {
+  forEachLedgerPage,
+  type LedgerErrorFactories,
+  type LedgerOperations,
+  ledgerLineText,
+  ledgerRegister,
+  productionLedgerSeams,
+  type StoredLedgerLine,
+} from "../store/ledgerRegister.js";
+import { type SyncRunStoreError, SyncRunStoreErrors } from "./errors.js";
 import { parseSyncRunEvent, type SyncRunEvent, syncRunEventLine } from "./event.js";
+import { syncRunImportFiles } from "./syncRunHomeImport.js";
 
-/** Owner-only, like the rest of `live/`: these rows name channels and pids. */
-const DIR_MODE = 0o700;
-
-/** Owner-only file mode. */
-const FILE_MODE = 0o600;
-
-/**
- * A run file's name: its start instant with the punctuation a filename should not carry, then its id.
- *
- * @param startedAtIso the run's start instant
- * @returns the bare file name
- */
-export function syncRunFileName({ startedAtIso, runId }: { startedAtIso: string; runId: string }): string {
-  return `${startedAtIso.replace(/[:.]/gu, "-")}-${runId}.jsonl`;
-}
-
-/**
- * The directory a source's run files live in.
- *
- * @param home the Slopweaver home
- * @param source the corpus source
- * @returns the absolute directory
- */
-export function syncRunDir({ home, source }: { home: string; source: string }): string {
-  return join(stateHomePaths({ home }).live.syncRunsDir, source);
-}
-
-/**
- * Append one row to a run's file, fsync'd — the rows worth having are the ones written just before a crash.
- *
- * @param home the Slopweaver home
- * @param source the corpus source the run belongs to
- * @param fileName the run's file name, from {@link syncRunFileName}
- * @param event the row
- * @returns ok, or the one-line reason the append failed
- */
-export function appendSyncRunEvent({
-  home,
-  source,
-  fileName,
-  event,
-}: {
-  home: string;
-  source: string;
-  fileName: string;
-  event: SyncRunEvent;
-}): Result<void> {
-  const dir = syncRunDir({ home, source });
-  const path = join(dir, fileName);
-  try {
-    mkdirSync(dir, { mode: DIR_MODE, recursive: true });
-    appendLines({ durable: true, mode: FILE_MODE, path, text: `${syncRunEventLine({ event })}\n` });
-  } catch (error: unknown) {
-    return err([`could not append to the sync-run ledger at ${path}: ${String(error)}`]);
-  }
-  return ok(undefined);
-}
-
-/** One run file read back. */
+/** One run read back. */
 export interface StoredSyncRun {
   readonly source: string;
   readonly runId: string;
-  readonly fileName: string;
+  /** The run's ledger stream, `<source>/<start stamp>-<runId>`. */
+  readonly stream: string;
   readonly events: readonly SyncRunEvent[];
-  /** Non-empty lines that did not decode — including a half-written last line. */
+  /** Non-empty lines that did not decode — including a half-written last line, or one that is not UTF-8. */
   readonly malformedLines: number;
 }
 
-/** The run id a file name carries: everything after the 24-character start stamp and its dash. */
-function runIdOf({ fileName }: { fileName: string }): string {
-  return fileName.replace(/\.jsonl$/u, "").slice("2026-01-01T00-00-00-000Z-".length);
+/** The one door every writer and reader of the sync-run ledger goes through. */
+export interface SyncRunPort {
+  readonly append: (request: {
+    readonly home: string;
+    readonly runStream: string;
+    readonly event: SyncRunEvent;
+  }) => Promise<Result<void, SyncRunStoreError>>;
+  /** A source's newest `limit` runs, newest first. */
+  readonly recentRuns: (request: {
+    readonly home: string;
+    readonly source: string;
+    readonly limit: number;
+  }) => Promise<Result<readonly StoredSyncRun[], SyncRunStoreError>>;
+  /** Every source with at least one run, sorted. */
+  readonly sources: (request: { readonly home: string }) => Promise<Result<readonly string[], SyncRunStoreError>>;
 }
 
-/**
- * Read a source's newest runs, newest first.
- *
- * An absent directory is no runs, which is a true reading for a source that has never been synced since the
- * ledger began. An unreadable one is an error, because "no runs" would then be a lie.
- *
- * @param home the Slopweaver home
- * @param source the corpus source
- * @param limit how many of the newest runs to open
- * @returns the runs, newest first, or why the directory could not be read
- */
-export function readRecentSyncRuns({
-  home,
-  source,
-  limit,
-}: {
-  home: string;
-  source: string;
-  limit: number;
-}): Result<readonly StoredSyncRun[]> {
-  const dir = syncRunDir({ home, source });
-  let names: string[];
-  try {
-    names = readdirSync(dir).filter((name) => name.endsWith(".jsonl"));
-  } catch (error: unknown) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return ok([]);
-    }
-    return err([`could not list the sync-run ledger at ${dir}: ${String(error)}`]);
-  }
-  const newest = names.toSorted().toReversed().slice(0, limit);
-  const runs: StoredSyncRun[] = [];
-  for (const fileName of newest) {
-    const read = readOneRun({ path: join(dir, fileName) });
-    if (read.isErr()) {
-      return err(read.error);
-    }
-    runs.push({ ...read.value, fileName, runId: runIdOf({ fileName }), source });
-  }
-  return ok(runs);
-}
+/** The ledger's failure factories, in this domain's union. */
+export const SYNC_RUN_LEDGER_ERRORS: LedgerErrorFactories<SyncRunStoreError> = {
+  alreadyAppended: ({ uniqueKey }) => SyncRunStoreErrors.lineRefused({ detail: `key ${uniqueKey} is taken` }),
+  importUnreadable: SyncRunStoreErrors.importUnreadable,
+  lineInvalid: SyncRunStoreErrors.lineRefused,
+  storeUnavailable: SyncRunStoreErrors.storeUnavailable,
+};
 
 /**
  * How many of a run's newest progress rows a read keeps. The fold reads only the newest two of one phase and the
@@ -139,39 +73,194 @@ export function readRecentSyncRuns({
  */
 const KEPT_PROGRESS_ROWS = 64;
 
-/** Stream one run file's rows, keeping every non-progress row and only the newest progress rows. */
-function readOneRun({ path }: { path: string }): Result<{ events: SyncRunEvent[]; malformedLines: number }> {
-  const events: SyncRunEvent[] = [];
-  let malformedLines = 0;
-  let progressRows = 0;
-  try {
-    readJsonlLines({
-      onLine: ({ line }) => {
-        if (line.trim().length === 0) {
-          return;
-        }
-        const event = parseSyncRunEvent({ line });
-        if (event === undefined) {
-          malformedLines += 1;
-          return;
-        }
-        events.push(event);
-        if (event.type === "progress") {
-          progressRows += 1;
-        }
-        if (progressRows > KEPT_PROGRESS_ROWS) {
-          const oldest = events.findIndex((kept) => kept.type === "progress");
-          events.splice(oldest, 1);
-          progressRows -= 1;
-        }
-      },
-      path,
-      // A row holding a byte that is not UTF-8 arrives as one lone U+FFFD and counts as malformed, never as its
-      // silently repaired text parsing clean, so a corrupt history reads as incomplete.
-      strictUtf8: true,
-    });
-  } catch (error: unknown) {
-    return err([`could not read sync run ${path}: ${String(error)}`]);
+/** Lines per page a run is read in: one run is a few kilobytes, a long backfill's a few thousand heartbeats. */
+const RUN_PAGE_LINES = 1000;
+
+/**
+ * Every stream name {@link SyncRunPort.sources} reads, which is every run: the listing groups every line of the
+ * ledger whatever it returns, so the bound is the statement's, not a truncation — about a hundred thousand names
+ * before it is reached, at a handful of runs a day per source.
+ */
+const EVERY_STREAM = 2 ** 31 - 1;
+
+/** The 24-character start stamp and its dash that open every run's name. */
+const START_STAMP_LENGTH = "2026-01-01T00-00-00-000Z-".length;
+
+/**
+ * A run's stream: its source, then its start instant with the punctuation a name should not carry, then its id —
+ * exactly the path a retired run file had under `live/sync-runs/`, minus `.jsonl`.
+ *
+ * @param source the corpus source the run belongs to
+ * @param startedAtIso the run's start instant
+ * @returns the stream name
+ */
+export function syncRunStream({
+  source,
+  startedAtIso,
+  runId,
+}: {
+  source: string;
+  startedAtIso: string;
+  runId: string;
+}): string {
+  return `${source}/${startedAtIso.replace(/[:.]/gu, "-")}-${runId}`;
+}
+
+/**
+ * Fold one run's lines into its rows, keeping every non-progress row and only the newest progress rows. Pure over
+ * the running state it is handed.
+ *
+ * @param lines one page of the run's lines, in seq order
+ * @param into the rows and counts folded so far
+ */
+function foldRunLines({
+  lines,
+  into,
+}: {
+  lines: readonly StoredLedgerLine[];
+  into: { events: SyncRunEvent[]; malformedLines: number; progressRows: number };
+}): void {
+  for (const stored of lines) {
+    const text = ledgerLineText({ line: stored.line });
+    if (text?.trim().length === 0) {
+      continue;
+    }
+    // A line that is not UTF-8 has no text and counts as malformed, never as its silently repaired text parsing
+    // clean, so a corrupt history reads as incomplete.
+    const event = text === undefined ? undefined : parseSyncRunEvent({ line: text });
+    if (event === undefined) {
+      into.malformedLines += 1;
+      continue;
+    }
+    into.events.push(event);
+    if (event.type === "progress") {
+      into.progressRows += 1;
+    }
+    if (into.progressRows > KEPT_PROGRESS_ROWS) {
+      into.events.splice(
+        into.events.findIndex((kept) => kept.type === "progress"),
+        1,
+      );
+      into.progressRows -= 1;
+    }
   }
-  return ok({ events, malformedLines });
+}
+
+/**
+ * Read one run's stream back.
+ *
+ * @param ledger the `sync-runs` ledger
+ * @param home the Slopweaver home
+ * @param stream the run's stream
+ * @returns the run's rows and how many lines would not decode, or the refusal
+ */
+async function readRun({
+  ledger,
+  home,
+  stream,
+}: {
+  ledger: LedgerOperations<SyncRunStoreError>;
+  home: string;
+  stream: string;
+}): Promise<Result<StoredSyncRun, SyncRunStoreError>> {
+  const into: { events: SyncRunEvent[]; malformedLines: number; progressRows: number } = {
+    events: [],
+    malformedLines: 0,
+    progressRows: 0,
+  };
+  const read = await forEachLedgerPage({
+    home,
+    ledger,
+    pageSize: RUN_PAGE_LINES,
+    stream,
+    visit: (page) => {
+      foldRunLines({ into, lines: page });
+    },
+  });
+  if (read.isErr()) {
+    return err(read.error);
+  }
+  const slash = stream.indexOf("/");
+  return ok({
+    events: into.events,
+    malformedLines: into.malformedLines,
+    runId: stream.slice(slash + 1 + START_STAMP_LENGTH),
+    source: stream.slice(0, slash),
+    stream,
+  });
+}
+
+/**
+ * The port over whichever ledger it is handed — production's or a unit test's in-memory one.
+ *
+ * @param ledger the `sync-runs` ledger
+ * @returns the port
+ */
+export function syncRunPortOver({ ledger }: { ledger: LedgerOperations<SyncRunStoreError> }): SyncRunPort {
+  return {
+    append: async ({ home, runStream, event }) =>
+      (await ledger.append({ home, line: syncRunEventLine({ event }), stream: runStream, uniqueKey: undefined })).map(
+        () => undefined,
+      ),
+    recentRuns: async ({ home, source, limit }) => {
+      const streams = await ledger.streams({ home, limit, newestFirst: true, prefix: `${source}/` });
+      if (streams.isErr()) {
+        return err(streams.error);
+      }
+      const runs: StoredSyncRun[] = [];
+      for (const { stream } of streams.value) {
+        const run = await readRun({ home, ledger, stream });
+        if (run.isErr()) {
+          return err(run.error);
+        }
+        runs.push(run.value);
+      }
+      return ok(runs);
+    },
+    sources: async ({ home }) =>
+      (await ledger.streams({ home, limit: EVERY_STREAM, newestFirst: false, prefix: "" })).map((streams) =>
+        [...new Set(streams.map(({ stream }) => stream.slice(0, stream.indexOf("/"))))].toSorted(),
+      ),
+  };
+}
+
+/**
+ * The production port: the store the home selects.
+ *
+ * @returns the port `refresh` and the Automations reader are handed
+ */
+export function syncRunPort(): SyncRunPort {
+  return syncRunPortOver({
+    ledger: ledgerRegister({
+      seams: productionLedgerSeams({
+        errors: SYNC_RUN_LEDGER_ERRORS,
+        importFiles: syncRunImportFiles,
+        ledger: "sync-runs",
+      }),
+    }),
+  });
+}
+
+/**
+ * Read a source's newest runs, newest first. A source never synced reads as no runs, which is a true reading; a
+ * store that will not answer is the refusal, because "no runs" would then be a lie.
+ *
+ * @param syncRuns the ledger's port
+ * @param home the Slopweaver home
+ * @param source the corpus source
+ * @param limit how many of the newest runs to read
+ * @returns the runs, newest first, or the refusal
+ */
+export async function readRecentSyncRuns({
+  syncRuns,
+  home,
+  source,
+  limit,
+}: {
+  syncRuns: SyncRunPort;
+  home: string;
+  source: string;
+  limit: number;
+}): Promise<Result<readonly StoredSyncRun[], SyncRunStoreError>> {
+  return syncRuns.recentRuns({ home, limit, source });
 }

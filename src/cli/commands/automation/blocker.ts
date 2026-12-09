@@ -25,10 +25,9 @@ import { ALL_CORPUS_SOURCES } from "../../../integrations/corpusSources.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonParse } from "../../../lib/safeJson.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import type { ResyncBlocker, ResyncState } from "../../../live/resync/outcome.js";
-import { readResyncState, writeResyncState } from "../../../live/resync/outcomeStore.js";
 import { type ResyncTarget, resyncRecipeId, resyncTargetLabel } from "../../../live/resync/target.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseFlags } from "../../parseFlags.js";
@@ -50,6 +49,8 @@ export interface RecipeBlockerOptions {
 export interface RecipeBlockerDeps {
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
+  /** Every recipe register in the store, of which this verb reads and writes the target's resync record. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -60,6 +61,7 @@ export interface RecipeBlockerDeps {
  */
 export function productionRecipeBlockerDeps(): RecipeBlockerDeps {
   return {
+    recipe: recipeStorePorts(),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
     writeOut: (line) => {
       logger.out({ line });
@@ -233,16 +235,16 @@ export function carriedHistory({
  * Run the verb.
  *
  * @param argv the whole process argv, as the CLI received it
- * @param deps the injected edges; omitted takes the production ones
+ * @param deps the injected edges — {@link productionRecipeBlockerDeps} in production
  * @returns the process exit code
  */
-export function runRecipeBlocker({
+export async function runRecipeBlocker({
   argv,
-  deps = productionRecipeBlockerDeps(),
+  deps,
 }: {
   readonly argv: readonly string[];
-  readonly deps?: RecipeBlockerDeps;
-}): number {
+  readonly deps: RecipeBlockerDeps;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(RECIPE_BLOCKER_USAGE);
@@ -259,24 +261,22 @@ export function runRecipeBlocker({
 
   const { target, blocker, home } = options.value;
   const recipeId = resyncRecipeId({ target });
-  const stateDir = stateHomePaths({ home }).live.recipe.resyncStateDir;
-  const previous = readResyncState({ recipeId, stateDir });
+  const previous = await deps.recipe.resyncState.read({ home, recipeId });
   if (previous.isErr()) {
     deps.writeDiagnostic(`automation blocker: ${previous.error.message}`);
     return EXIT_ERROR;
   }
-  const written = writeResyncState({
+  const written = await deps.recipe.resyncState.write({
+    expectedRevision: previous.value === undefined ? undefined : previous.value.revision,
+    home,
     state: {
       blocker,
-      ...carriedHistory({ previous: previous.value }),
+      ...carriedHistory({ previous: previous.value === undefined ? null : previous.value.document }),
       recipeId,
     },
-    stateDir,
   });
   if (written.isErr()) {
-    written.error.forEach((line) => {
-      deps.writeDiagnostic(line);
-    });
+    deps.writeDiagnostic(`could not record the resync outcome for ${recipeId}: ${written.error.message}`);
     return EXIT_ERROR;
   }
   const label = resyncTargetLabel({ target });
@@ -290,4 +290,6 @@ export function runRecipeBlocker({
   return EXIT_OK;
 }
 
-export const recipeBlockerCommand = defineCommand({ run: (argv) => runRecipeBlocker({ argv }) });
+export const recipeBlockerCommand = defineCommand({
+  run: (argv) => runRecipeBlocker({ argv, deps: productionRecipeBlockerDeps() }),
+});

@@ -12,6 +12,7 @@ import type { AskIdentity } from "../../../live/ask/identity.js";
 import { dispatchIdOf } from "../../../live/turn/dispatch.js";
 import type { ReviewRecord } from "../../../live/turn/review.js";
 import { type ReviewPollTruth, reviewPollLines, reviewWaitSettled } from "../../../live/turn/reviewPoll.js";
+import type { ReviewStores } from "../../../live/turn/reviewStore.js";
 import type { WaitOptions } from "../../../wait/flags.js";
 import {
   PROVIDER_WAIT_CEILING_MS,
@@ -41,16 +42,19 @@ import { archiveLateReviewerVerdict, recordReviewerDeath } from "./reviewLedger.
  * @param askIdentity which ask's review to read
  * @param home the state home the review lives under
  * @param wait whether to re-read while the reviewer is still working, and for how long
+ * @param turnRecords the review port the record and verdict are read through
  * @returns the exit code: OK on a settled verdict, DEFERRED on a wait timeout, ERROR otherwise
  */
 export async function runPoll({
   askIdentity,
   home,
   wait,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   home: string;
   wait: WaitOptions;
+  turnRecords: ReviewStores;
 }): Promise<number> {
   const outcome = await waitUntilSettled({
     ceilingMs: PROVIDER_WAIT_CEILING_MS,
@@ -65,8 +69,8 @@ export async function runPoll({
     read: () =>
       readPollTruthRecoveringLateVerdict({
         deps: {
-          archiveLate: (record) => archiveLateReviewerVerdict({ home, record }),
-          read: () => readReviewTruth({ askIdentity, home }),
+          archiveLate: (record) => archiveLateReviewerVerdict({ home, record, turnRecords }),
+          read: () => readReviewTruth({ askIdentity, home, turnRecords }),
         },
       }),
     schedule: PROVIDER_WAIT_SCHEDULE_MS,
@@ -104,8 +108,8 @@ type ReviewTruthReading = Result<{ readonly record: ReviewRecord; readonly truth
 export interface ReviewPollReadDeps {
   /** Read the review's truth fresh. */
   readonly read: () => Promise<ReviewTruthReading>;
-  /** Archive a late previous-round verdict and record its breakage; throws when either cannot be done. */
-  readonly archiveLate: (record: ReviewRecord) => string | undefined;
+  /** Archive a late previous-round verdict and record its breakage; rejects when either cannot be done. */
+  readonly archiveLate: (record: ReviewRecord) => Promise<string | undefined>;
 }
 
 /**
@@ -137,7 +141,7 @@ export async function readPollTruthRecoveringLateVerdict({
   }
   let archived: string | undefined;
   try {
-    archived = deps.archiveLate(first.value.record);
+    archived = await deps.archiveLate(first.value.record);
   } catch (cause) {
     const why = cause instanceof Error ? cause.message : String(cause);
     logger.error({

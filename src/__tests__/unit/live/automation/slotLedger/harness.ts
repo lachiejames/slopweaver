@@ -1,10 +1,11 @@
 /**
  * The slot ledger tests' shared fixture firing: one row, one slot, one lease, and the take every test file
- * starts from, run against the explicit temp home its caller minted.
+ * starts from, run against the explicit temp home its caller minted and the in-memory slot ledger it built.
  */
 import type { Result } from "#lib/result.js";
 
 import type { RecipeSlotAttemptError } from "../../../../../live/automation/slotAttemptErrors.js";
+import type { RecipeSlotAttemptPort } from "../../../../../live/automation/slotAttemptPort.js";
 import { beginSlotAttempt, type SlotAttemptTake } from "../../../../../live/automation/slotLedger.js";
 
 export const RECIPE = "growth-ops";
@@ -22,11 +23,13 @@ export const takeSlot = ({
   holderToken,
   home,
   nowIso,
+  slotAttempts,
 }: {
   holderToken: string;
   home: string;
   nowIso: string;
-}): Result<SlotAttemptTake, RecipeSlotAttemptError> =>
+  slotAttempts: RecipeSlotAttemptPort;
+}): Promise<Result<SlotAttemptTake, RecipeSlotAttemptError>> =>
   beginSlotAttempt({
     holder: `holder-${holderToken}`,
     holderPid: null,
@@ -36,5 +39,6 @@ export const takeSlot = ({
     nowIso,
     processAlive: () => true,
     recipeId: RECIPE,
+    slotAttempts,
     slotIso: SLOT,
   });

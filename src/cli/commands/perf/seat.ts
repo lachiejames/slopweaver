@@ -48,7 +48,7 @@ export function matchSeat({ ref, report }: { ref: string; report: PerfReport }):
  * @param argv the full process argv
  * @returns the process exit code
  */
-export function runPerfSeat(argv: readonly string[]): number {
+export async function runPerfSeat(argv: readonly string[]): Promise<number> {
   const rest = argv.slice(SEAT_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: PERF_SEAT_USAGE });
@@ -70,7 +70,7 @@ export function runPerfSeat(argv: readonly string[]): number {
   }
   let reading;
   try {
-    reading = perfReading({ windowMinutes: windowMinutesOf({ values: parsed.value.values }) });
+    reading = await perfReading({ windowMinutes: windowMinutesOf({ values: parsed.value.values }) });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     logger.error({ msg: `perf seat: the machine or the cmux event log could not be read — ${detail}` });

@@ -43,7 +43,8 @@
  *
  * It reaches a surface rather than reporting on one, and the distinction is narrow on purpose: it presses
  * ENTER on a line already sitting in an idle input box. It sends no text, opens no workspace and starts no
- * process, so `DispatchSweepDeps`'s own claim below — no way to launch anything — is unchanged.
+ * process, so `DispatchSweepDeps`'s own claim (`./sweepOne.ts`) — no way to launch anything — is unchanged.
+ * `./sweepOne.ts` is where each dispatched ask is read, decided and acted on; this file runs the whole sweep.
  *
  * ## The reaction assertion is the OTHER surface-reaching thing
  *
@@ -92,93 +93,21 @@
  * is excluded rather than just its `ready` reading (three of the five arms below are outbound WRITES), and
  * the residue the `ignored (not swept)` line exists to keep visible.
  */
-import { logger } from "../../../lib/logger.js";
-import {
-  type AskLifecycle,
-  type DispatchedEvent,
-  foldAskLifecycle,
-  parseAskLifecycleLog,
-} from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
-import type { ProcessSnapshot } from "../../../live/standing/inspect.js";
-import {
-  dispatchIdOf,
-  type FreshDispatchRecord,
-  type SweepAction,
-  sweepDecision,
-  terminalSweepAction,
-} from "../../../live/turn/dispatch.js";
-import { currentGenerationDispatchRecord } from "../../../live/turn/dispatchStore.js";
-import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
-import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
-import { emptySweepCounts, type SweepCounts, sweepSummaryLine } from "../../../live/turn/sweepSummary.js";
-import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
-import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
-import { settleSweptTerminal, settleUndispatched } from "./abandoned.js";
-import { type LiveScreenRead, liveScreenRead } from "./liveScreenRead.js";
-import { assertAskReaction, type ReactionAssertDeps, reactionAssertionLine } from "./reactionAssert.js";
-import { type ReviewerSweepDeps, reconcileStrandedReviewer } from "./reviewSurface.js";
-import { admittedSweepAsks } from "./sweepEntrance.js";
-import { readySweepLine } from "./sweepLines.js";
-import { reportStillWorking } from "./sweepStillWorking.js";
-import { readyWorkerAlivePastLease, reconcileUnwitnessedDispatch } from "./sweepWorkerEvidence.js";
+import { err, ok, type Result } from "#lib/result.js";
 
-/**
- * The effects {@link sweepDispatchedAsks} needs, injected so a test can drive the sweep without a live cmux
- * binary. Deliberately no spawn/relaunch capability — a sweep only ever reports what it finds, and this type
- * makes "no way to launch anything" a fact the type system can check rather than a convention the function
- * body happens to follow. `freshScreenRead` carries the FULL live read (raw screen + record), not just the
- * classified truth, because `pushLiveChecklistDetail`'s live in-flight-step display needs the raw screen text
- * too — narrowing it to just `FreshScreenTruth` would have no way to express that need.
- */
-export interface DispatchSweepDeps {
-  readonly nowIso: () => string;
-  readonly freshScreenRead: (input: {
-    entry: AskLifecycle;
-    home: string;
-  }) => Promise<(LiveScreenRead & { readonly record: FreshDispatchRecord }) | undefined>;
-  /**
-   * The recorded session's harness's own record of the last message it accepted (cmux's
-   * `latest_submitted_message` for a workspace) — the surface a queued pickup command actually reaches, and
-   * therefore the only one that can reconcile a `dispatch-unwitnessed` ask. Separate from `freshScreenRead`
-   * because it is exactly NOT the rendering: the screen is where the false negative this whole state exists for
-   * lives.
-   */
-  readonly latestSubmittedMessage: (input: { session: FreshVisibleSessionRef }) => Promise<string | undefined>;
-  /**
-   * Whether a dispatch's recorded session still holds a running host, on the harness it names — asked ONLY for
-   * a `ready` truth already past its lease, the one case where a live worker is the reprieve `sweepDecision`
-   * weighs. A durable `ready` marker is read without a harness on purpose (`./liveScreenRead.ts`), so this is the
-   * sole liveness read a ready ask ever gets, and it costs nothing on the ordinary path.
-   */
-  readonly workerTruth: VisibleSessionTruthCheck;
-  /**
-   * The reviewer half of that same delivery record, plus the Enter a typed-unsent pickup wants. Kept as its
-   * own pair rather than folded into `latestSubmittedMessage` because the reviewer's evidence is TWO
-   * readings — cmux's record and the surface's screen — and the decision built on it refuses to act on
-   * either alone (`../../../live/turn/reviewDelivery.ts`).
-   */
-  readonly reviewer: ReviewerSweepDeps;
-  /**
-   * One reading of the process table, for deciding whether a dispatch's own `turn watch` ticker is running.
-   *
-   * An effect rather than a direct call so the DECISION ({@link tickerMissingClause}) stays pure, and read
-   * ONCE per sweep by the wiring in `./dispatch.ts` rather than once per ask — `ps -ax` is not free, and
-   * every ask in one sweep is judged against one instant of the table anyway.
-   */
-  readonly processSnapshot: () => ProcessSnapshot;
-  /**
-   * The Slack reaction read and convergence the per-tick assertion runs through, absent when this home has
-   * no bot token — in which case the assertion reports what it could not check rather than claiming a match.
-   *
-   * Injected for the same reason every other field here is: it keeps `sweepOne`'s own regression test off
-   * the network, and it is a WRITE, so leaving it as a dep rather than reaching for
-   * `makeSlackWriteTransport` inside the sweep keeps this interface's claim about what the sweep can reach
-   * checkable rather than aspirational.
-   */
-  readonly reaction: ReactionAssertDeps | undefined;
-  readonly writeLine: (input: { line: string }) => void;
-}
+import { logger } from "../../../lib/logger.js";
+import { type AskLifecycle, foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
+import { dispatchIdOf, type FreshDispatchRecord } from "../../../live/turn/dispatch.js";
+import { currentGenerationDispatchRecord } from "../../../live/turn/dispatchStore.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
+import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
+import { emptySweepCounts, type SweepCounts, sweepSummaryLine } from "../../../live/turn/sweepSummary.js";
+import type { TurnStoreError } from "../../../live/turn/turnRecordErrors.js";
+import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { settleUndispatched } from "./abandoned.js";
+import { type LiveScreenRead, liveScreenRead } from "./liveScreenRead.js";
+import { admittedSweepAsks } from "./sweepEntrance.js";
+import { type DispatchSweepDeps, sweepOne } from "./sweepOne.js";
 
 /**
  * Scan every currently-`dispatched` ask and report its state — ready, still working, or past its lease.
@@ -189,19 +118,27 @@ export interface DispatchSweepDeps {
  *   `logger`; a test supplies plain fakes
  * @param only restrict the whole sweep to ONE ask — the by-hand correction path, because a sweep FINALISES
  *   what it finds and an install carrying a backlog would otherwise post to every stuck thread at once
- * @returns the process exit code — `EXIT_OK`, since a sweep finding nothing to do is a correct report, or
- *   `EXIT_USAGE` when an `only` was named that this home carries no ask for
+ * @param stores the turn stores every record the sweep judges is read from
+ * @returns the process exit code — `EXIT_OK`, since a sweep finding nothing to do is a correct report,
+ *   `EXIT_USAGE` when an `only` was named that this home carries no ask for, or `EXIT_ERROR` when a store could
+ *   not be read: a sweep FINALISES what it finds, so it never judges an ask on records it could not see
  */
 export async function sweepDispatchedAsks({
   home,
   deps,
   only,
+  stores,
 }: {
   home: string;
   deps: DispatchSweepDeps;
   only?: { readonly channel: string; readonly messageTs: string } | undefined;
+  stores: TurnStores;
 }): Promise<number> {
-  const folded = foldAskLifecycle({ events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events });
+  const text = await stores.askLedgers.asks.readAll({ home });
+  if (text.isErr()) {
+    return storeRefused({ error: text.error });
+  }
+  const folded = foldAskLifecycle({ events: parseAskLifecycleLog({ text: text.value }).events });
   const nowIso = deps.nowIso();
   const counts = emptySweepCounts();
   // TWO passes, and the order is the finding. An unrouted ask is the only one with a person waiting on a
@@ -214,20 +151,24 @@ export async function sweepDispatchedAsks({
   // The entrance gate, BEFORE both passes and after `only`'s own selection — `./sweepEntrance.ts`, and
   // `../../../live/turn/sweepIgnored.ts` for the measurement. `selected` is what `--ask`'s refusal below
   // still reads: an operator naming a real ask that is really ignored is told that, not "no ask here".
-  const admitted = admittedSweepAsks({ counts, entries: selected, home, writeLine: deps.writeLine });
-  for (const entry of admitted.filter((ask) => ask.activeDispatch === undefined)) {
-    await settleUndispatched({
-      entry,
-      home,
-      nowIso,
-      onInReview: () => counts.inReview++,
-      onUndispatched: () => counts.undispatched++,
-      onUnrouted: () => counts.unrouted++,
-      review: reviewPostureOf({ askIdentity: entry, home }),
-      writeLine: deps.writeLine,
-    });
+  const admitted = await admittedSweepAsks({
+    askLedgers: stores.askLedgers,
+    counts,
+    entries: selected,
+    home,
+    writeLine: deps.writeLine,
+  });
+  if (admitted.isErr()) {
+    return storeRefused({ error: admitted.error });
   }
-  await sweepDispatchedPass({ counts, deps, entries: admitted, home, nowIso });
+  const undispatched = await sweepUndispatchedPass({ counts, deps, entries: admitted.value, home, nowIso, stores });
+  if (undispatched.isErr()) {
+    return storeRefused({ error: undispatched.error });
+  }
+  const dispatched = await sweepDispatchedPass({ counts, deps, entries: admitted.value, home, nowIso, stores });
+  if (dispatched.isErr()) {
+    return storeRefused({ error: dispatched.error });
+  }
   if (only !== undefined && selected.length === 0) {
     // A refusal rather than a clean "0 of everything": a mistyped ts would otherwise report a perfectly
     // healthy sweep over an ask that is not in the log at all, which is the one answer an operator
@@ -247,6 +188,7 @@ export async function sweepDispatchedAsks({
  *
  * @param counts the sweep's counters, incremented in place
  * @param entries every ask this sweep selected, unrouted ones included — filtered here
+ * @returns nothing, or the first store refusal, which stops the pass
  */
 async function sweepDispatchedPass({
   counts,
@@ -254,238 +196,69 @@ async function sweepDispatchedPass({
   entries,
   home,
   nowIso,
+  stores,
 }: {
   counts: SweepCounts;
   deps: DispatchSweepDeps;
   entries: readonly AskLifecycle[];
   home: string;
   nowIso: string;
-}): Promise<void> {
+  stores: TurnStores;
+}): Promise<Result<void, TurnStoreError>> {
   for (const entry of entries.filter((ask) => ask.activeDispatch !== undefined)) {
-    await sweepOne({
-      deps,
+    const swept = await sweepOne({ counts, deps, entry, home, nowIso, stores });
+    if (swept.isErr()) {
+      return err(swept.error);
+    }
+  }
+  return ok(undefined);
+}
+
+/**
+ * The FIRST pass — every admitted ask with no active dispatch, reported (and past its bound, settled) by
+ * `./abandoned.ts`'s `settleUndispatched`, each judged against its review posture.
+ *
+ * @param counts the sweep's counters, incremented in place
+ * @param deps the sweep's effects
+ * @param entries every admitted ask — filtered here
+ * @param home the resolved state home
+ * @param nowIso the sweep's judged instant
+ * @param stores the turn stores
+ * @returns nothing, or the first store refusal, which stops the pass
+ */
+async function sweepUndispatchedPass({
+  counts,
+  deps,
+  entries,
+  home,
+  nowIso,
+  stores,
+}: {
+  counts: SweepCounts;
+  deps: DispatchSweepDeps;
+  entries: readonly AskLifecycle[];
+  home: string;
+  nowIso: string;
+  stores: TurnStores;
+}): Promise<Result<void, TurnStoreError>> {
+  for (const entry of entries.filter((ask) => ask.activeDispatch === undefined)) {
+    const review = await reviewPostureOf({ askIdentity: entry, home, turnRecords: stores.turnRecords });
+    if (review.isErr()) {
+      return err(review.error);
+    }
+    await settleUndispatched({
       entry,
       home,
       nowIso,
-      onChecklistUpdateFailed: () => counts.checklistUpdateFailed++,
-      onExpired: () => counts.expired++,
-      onFailed: () => counts.failed++,
-      onPhantom: () => counts.phantom++,
-      onReady: () => counts.ready++,
-      onWorking: () => counts.working++,
-    });
-  }
-}
-
-/**
- * Read the review posture and the ready worker's liveness, then ask {@link sweepDecision} what this one
- * dispatched entry's sweep finding is — split out of {@link sweepOne} to keep that function under the line cap.
- *
- * @returns the finding the sweep reached for the entry
- */
-async function decideSweepAction({
-  deps,
-  dispatched,
-  entry,
-  home,
-  nowIso,
-  read,
-}: {
-  deps: DispatchSweepDeps;
-  dispatched: DispatchedEvent;
-  entry: AskLifecycle;
-  home: string;
-  nowIso: string;
-  read: (LiveScreenRead & { readonly record: FreshDispatchRecord }) | undefined;
-}): Promise<SweepAction> {
-  const review = reviewPostureOf({ askIdentity: entry, home, postedDigest: entry.firstAnswer?.answerDigest });
-  const firstAnswer = entry.firstAnswer;
-  const readyWorkerAlive = await readyWorkerAlivePastLease({ deps, dispatched, firstAnswer, nowIso, read });
-  return sweepDecision({
-    ask: entry,
-    dispatched,
-    firstAnswer,
-    nowIso,
-    readyWorkerAlive,
-    review,
-    screenTruth: read?.truth,
-  });
-}
-
-/**
- * One DISPATCHED entry's sweep action, applied — split out of {@link sweepDispatchedAsks} to keep that
- * function under the line cap. An entry with no active dispatch never reaches here; `settleUndispatched` has
- * already reported it in the earlier pass.
- */
-async function sweepOne({
-  deps,
-  entry,
-  home,
-  nowIso,
-  onChecklistUpdateFailed,
-  onExpired,
-  onFailed,
-  onPhantom,
-  onReady,
-  onWorking,
-}: {
-  deps: DispatchSweepDeps;
-  entry: AskLifecycle;
-  home: string;
-  nowIso: string;
-  onChecklistUpdateFailed: () => void;
-  onExpired: () => void;
-  onFailed: () => void;
-  onPhantom: () => void;
-  onReady: () => void;
-  onWorking: () => void;
-}): Promise<void> {
-  // `activeDispatch`, never `state === "dispatched"`: the fold's `state` is the NEWEST event's kind, so an
-  // observation appended over a live dispatch — a recovery re-capture's `captured`/`checklist-posted` — used
-  // to take the ask out of this loop entirely and with it every terminal, lease expiry and death this sweep
-  // is here to catch. Measured; see `../../../live/ask/lifecycle.ts#AskLifecycle.activeDispatch`.
-  //
-  // Never `undefined` here: {@link sweepDispatchedAsks} routes an entry with no active dispatch to
-  // `settleUndispatched` in its own earlier pass, so that the unrouted findings print first. The local
-  // binding stays because every call below reads a dispatch's own fields.
-  const dispatched: DispatchedEvent | undefined = entry.activeDispatch;
-  if (dispatched === undefined) {
-    return;
-  }
-  const read = dispatched.tier === "fresh-visible-session" ? await deps.freshScreenRead({ entry, home }) : undefined;
-  await reconcileUnwitnessedDispatch({ deps, entry, home, nowIso, record: read?.record });
-  const action = await decideSweepAction({ deps, dispatched, entry, home, nowIso, read });
-  await assertReactionUnlessTerminal({ action, deps, entry, home });
-  await actOnSweepFinding({
-    action,
-    deps,
-    dispatched,
-    entry,
-    home,
-    nowIso,
-    onChecklistUpdateFailed,
-    onExpired,
-    onFailed,
-    onPhantom,
-    onReady,
-    onWorking,
-    read,
-  });
-}
-
-/**
- * Check one still-live ask's tagged reaction against its own state, converge it when they disagree, and say
- * so — the per-tick half of the phantom-reaction fix.
- *
- * **A TERMINAL finding is skipped, and the gate is `terminalSweepAction` for exactly the reason
- * {@link actOnSweepFinding}'s own routing uses it**: a terminal arm is about to settle this ask's reaction
- * itself through `settleSweptTerminal`, so asserting first would converge the message to `working` one call
- * before the sweep converged it to an ending — two writes that disagree, which is the class
- * `../../../live/turn/lifecycleReactions.ts` exists to end.
- *
- * `../../../live/turn/reactionState.ts` carries the measurement: the dispatch path is what puts the capture
- * emoji back when a worker self-recovers, and this is what catches every other way the message and the
- * ledger can come apart — a converge that was written and lost, a re-dispatch by an older binary, an
- * operator's own `reactions.remove`. `./reactionAssert.ts` says why the check asks Slack rather than the
- * event log. A healthy ask prints nothing, so a sweep's output is unchanged for every message that is
- * already telling the truth.
- *
- * @param action the finding this tick reached for the ask
- * @param deps the sweep's effects, carrying the reaction read/write or `undefined` with no bot token
- * @param entry the ask being swept
- * @param home the resolved state home, for the configured emoji names
- */
-async function assertReactionUnlessTerminal({
-  action,
-  deps,
-  entry,
-  home,
-}: {
-  action: SweepAction;
-  deps: DispatchSweepDeps;
-  entry: AskLifecycle;
-  home: string;
-}): Promise<void> {
-  if (terminalSweepAction({ action }) !== undefined) {
-    return;
-  }
-  const assertion = await assertAskReaction({ deps: deps.reaction, entry, home });
-  const line = reactionAssertionLine({ askIdentity: entry, assertion });
-  if (line !== undefined) {
-    deps.writeLine({ line });
-  }
-}
-
-/**
- * Act on the finding {@link sweepDecision} reached for one dispatched ask — report it, and for a terminal one
- * settle it. Split out of {@link sweepOne} to keep that function under the line cap; the split is where the
- * READ ends and the response begins, so everything above it is state-gathering and everything here is what
- * the sweep says and does about what it found.
- *
- * The routing is on {@link terminalSweepAction}, never on "anything that is not still-working". That is the
- * whole fix: `lease-held` is a WORKING finding whose own meaning is that a reviewer is
- * mid-verdict or a clean verdict is already written, and routing it into {@link settleSweptTerminal} — whose
- * first act releases the ask's reviewer — closed one inline re-answer's reviewer on five consecutive laps.
- */
-async function actOnSweepFinding({
-  action,
-  deps,
-  dispatched,
-  entry,
-  home,
-  nowIso,
-  onChecklistUpdateFailed,
-  onExpired,
-  onFailed,
-  onPhantom,
-  onReady,
-  onWorking,
-  read,
-}: {
-  action: SweepAction;
-  deps: DispatchSweepDeps;
-  dispatched: DispatchedEvent;
-  entry: AskLifecycle;
-  home: string;
-  nowIso: string;
-  onChecklistUpdateFailed: () => void;
-  onExpired: () => void;
-  onFailed: () => void;
-  onPhantom: () => void;
-  onReady: () => void;
-  onWorking: () => void;
-  read: (LiveScreenRead & { readonly record: FreshDispatchRecord }) | undefined;
-}): Promise<void> {
-  if (action.kind === "ready") {
-    deps.writeLine({ line: readySweepLine({ answerPath: action.answerPath, entry, home, nowIso }) });
-    onReady();
-    return;
-  }
-  const terminal = terminalSweepAction({ action });
-  if (terminal !== undefined) {
-    await settleSweptTerminal({
-      action: terminal,
-      counters: { onExpired, onFailed, onPhantom },
-      dispatched,
-      entry,
-      home,
-      nowIso,
+      onInReview: () => counts.inReview++,
+      onUndispatched: () => counts.undispatched++,
+      onUnrouted: () => counts.unrouted++,
+      review: review.value,
+      stores,
       writeLine: deps.writeLine,
     });
-    return;
   }
-  if (action.kind === "lease-held") {
-    // Reported, then FALLEN THROUGH into the still-working tail rather than returned from. A held lease means
-    // a reviewer is mid-verdict or a clean verdict is already written, so this ask is the one that most needs
-    // `reconcileStrandedReviewer` below — the reviewer whose pickup was typed and never submitted is exactly
-    // the stranded-reviewer measurement in this file's header. Routing must not return early and reap instead.
-    deps.writeLine({ line: `lease held open (not expired): ${entry.channel}/${entry.messageTs} — ${action.because}` });
-  }
-  if (read !== undefined) {
-    await reportStillWorking({ deps, entry, home, nowIso, onChecklistUpdateFailed, read });
-  }
-  await reconcileStrandedReviewer({ askIdentity: entry, deps: deps.reviewer, home, nowIso, writeLine: deps.writeLine });
-  onWorking();
+  return ok(undefined);
 }
 
 /**
@@ -501,25 +274,43 @@ async function actOnSweepFinding({
  *
  * @param entry the ask this dispatch is for
  * @param home the resolved state home
- * @returns the live screen read for THIS generation, or `undefined` when no current record is found
+ * @param stores the turn stores the record and its marker are read from
+ * @returns the live screen read for THIS generation, `undefined` when no current record is found, or the
+ *   store's refusal
  */
 export async function freshVisibleSessionScreenRead({
   entry,
   home,
+  stores,
 }: {
   entry: AskLifecycle;
   home: string;
-}): Promise<(LiveScreenRead & { readonly record: FreshDispatchRecord }) | undefined> {
-  const record = currentGenerationDispatchRecord({ askIdentity: entry, home });
-  if (record === undefined) {
-    return undefined;
+  stores: TurnStores;
+}): Promise<Result<(LiveScreenRead & { readonly record: FreshDispatchRecord }) | undefined, TurnStoreError>> {
+  const current = await currentGenerationDispatchRecord({ askIdentity: entry, home, stores });
+  if (current.isErr() || current.value === undefined) {
+    return current.map(() => undefined);
   }
+  const record = current.value;
   const read = await liveScreenRead({
     askIdentity: entry,
     dispatchId: dispatchIdOf({ askIdentity: entry }),
     home,
     notBeforeIso: entry.firstAnswer?.tsIso,
     session: record.session,
+    stores,
   });
-  return { ...read, record };
+  return read.map((live) => ({ ...live, record }));
+}
+
+/**
+ * Report a store that refused a record the sweep needed, and stop: a sweep finalises what it finds, so it never
+ * judges an ask on records it could not see.
+ *
+ * @param error the store's refusal
+ * @returns the error exit code
+ */
+function storeRefused({ error }: { error: TurnStoreError }): number {
+  logger.error({ msg: `turn dispatch --sweep: ${error.message}` });
+  return EXIT_ERROR;
 }

@@ -2,16 +2,12 @@
  * `slopweaver automation run-due` over a verb that exits EXPECTED-EMPTY: the tick stays clean and the row is
  * stamped, exactly as the slot settlement already treats it.
  */
-import { join } from "node:path";
-
 import { afterEach, describe, expect, it } from "vitest";
 
 import { EXIT_EXPECTED_EMPTY } from "../../../../../../cli/exitCodes.js";
-import { unwrap } from "../../../../../../lib/result.js";
-import { readRecipeDefinitionRuns } from "../../../../../../live/automation/definitionRunStore.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { argvFor, row } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, removeHomes, storedRuns } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -32,7 +28,7 @@ describe("recipe run-due over an EXPECTED-EMPTY verb", () => {
     expect(injected.out).toContain(
       "recipe atlas-rolling-window · ran · slopweaver atlas freshness --behind-only · exit 3 (nothing to do)",
     );
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     // Stamped, so the row is not due again — and NOT marked delivered: `firstSucceededIso` is the first exit 0,
     // the instant a card row first posted, and a run that found nothing to post has not (`firstFiring.ts`).
     expect(runs["atlas-rolling-window"]).toEqual({

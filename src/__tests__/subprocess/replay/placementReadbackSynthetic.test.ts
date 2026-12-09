@@ -8,10 +8,10 @@
  * No frozen turn holds a misplaced post: the defect leaves nothing in the ask record set, because the turn believed
  * it posted where it addressed. So the stopped world is the in-memory Slack in `../../placementWorldFake.ts`, which
  * is a plain fake whose `route` IS the defect, and everything else is shipped: the guard (`guardPlacement`), the
- * PRODUCTION journal seam (`productionPlacementSeams`'s `appendRow`, writing into a throwaway home), and the reader a
- * later re-read starts from (`readPlacementJournal`).
+ * PRODUCTION journal seam (`productionPlacementSeams`'s `appendRow`) over the real `slack-placements` port, and that
+ * port's `read`, which a later re-read starts from. Only the database under the port is in memory.
  *
- * **The falsifiable witness.** Each case asserts the journal ON DISK, read back by the shipped reader: a guard that
+ * **The falsifiable witness.** Each case asserts the journal read back through the shipped port: a guard that
  * silently did nothing writes no `placement-repair-intended` row and the move case reddens.
  */
 import { mkdtempSync, rmSync } from "node:fs";
@@ -20,9 +20,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { guardPlacement, productionPlacementSeams } from "../../../corpus/slack/writeGuardPlacement.js";
-import { readPlacementJournal } from "../../../live/slack/placementJournal.js";
+import { unwrap } from "../../../lib/result.js";
+import type { PlacementJournalPort } from "../../../live/slack/placementJournal.js";
 import { placementLine } from "../../../outbound/slack/placement.js";
 import { placementWorld, type WorldAddress, type WorldMessage } from "../../placementWorldFake.js";
+import { perHomeRecoverPorts } from "../../recoverPortsFake.js";
 
 const CHANNEL = "CFIXTUREAA";
 const ROOT = "1789990000.000100";
@@ -42,8 +44,10 @@ const firstPostTopLevel = ({ addressed, index }: { addressed: WorldAddress; inde
 const REPLY = { form: "plain" as const, text: "the pool is sized for 10", unfurl_links: false, unfurl_media: false };
 
 let home: string;
+let placements: PlacementJournalPort;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "slop-replay-placement-"));
+  placements = perHomeRecoverPorts().placements;
 });
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
@@ -56,7 +60,7 @@ afterEach(() => {
  * @returns the guarded transport
  */
 function guarded({ world }: { world: ReturnType<typeof placementWorld> }): ReturnType<typeof guardPlacement> {
-  const live = productionPlacementSeams({ home, token: "xoxb-fixture-never-called" });
+  const live = productionPlacementSeams({ home, placements, token: "xoxb-fixture-never-called" });
   return guardPlacement({ seams: { ...world.seams, appendRow: live.appendRow }, transport: world.transport });
 }
 
@@ -64,7 +68,7 @@ describe("replay (synthetic): an approved reply Slack put at the channel's top l
   it("reads back a reply that landed where it was addressed, and journals it verified", async () => {
     const world = placementWorld({ messages: [QUESTION] });
     const posted = await guarded({ world }).postDripMessage({ channel: CHANNEL, payload: REPLY, threadTs: ROOT });
-    const journal = readPlacementJournal({ home });
+    const journal = unwrap(await placements.read({ home }));
     expect(journal.unreadable).toEqual([]);
     expect(journal.rows).toEqual([
       expect.objectContaining({
@@ -86,7 +90,7 @@ describe("replay (synthetic): an approved reply Slack put at the channel's top l
       `${ROOT} undefined`,
       `1790000002.000100 ${ROOT}`,
     ]);
-    const rows = readPlacementJournal({ home }).rows;
+    const { rows } = unwrap(await placements.read({ home }));
     expect(rows.map((row) => row.kind)).toEqual(["placement-repair-intended", "placement-settled"]);
     expect(rows[0]).toMatchObject({ act: "delete-and-repost", engagement: [] });
     expect(rows[1]).toMatchObject({ final: { channel: CHANNEL, ts: "1790000002.000100" }, outcome: "moved" });
@@ -104,7 +108,7 @@ describe("replay (synthetic): an approved reply Slack put at the channel's top l
     const posted = await guarded({ world }).postDripMessage({ channel: CHANNEL, payload: REPLY, threadTs: ROOT });
     expect(posted.ts).toBe("1790000001.000100");
     expect(world.calls.filter((call) => call.startsWith("delete"))).toEqual([]);
-    const rows = readPlacementJournal({ home }).rows;
+    const { rows } = unwrap(await placements.read({ home }));
     expect(rows[0]).toMatchObject({ act: "cross-link", engagement: ["1790000001.900000"] });
     expect(rows[1]).toMatchObject({ outcome: "held" });
   });

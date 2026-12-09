@@ -9,6 +9,7 @@ import type { RefreshDeps } from "../../../../../cli/commands/refresh/deps.js";
 import { hydrateMembersStep, hydrateStructuresStep } from "../../../../../cli/commands/refresh/hydration.js";
 import type { CorpusSource } from "../../../../../corpus/types.js";
 import { ok, unwrap } from "../../../../../lib/result.js";
+import { inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
 
 /** The run's observation instant, stamped on every hydrated row. */
 const FETCHED_AT = "2026-07-20T00:00:00.000Z";
@@ -40,6 +41,7 @@ function fakeDeps({
     buildSourceJob: () => {
       throw new Error("a hydration step must not build an ingest job");
     },
+    events: inMemorySupervisorEvents().port,
     home: () => "/home",
     ingestSources: async () => ok([]),
     logger: {

@@ -6,7 +6,8 @@
  */
 import { slopweaverHome } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
-import { diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
+import type { DiskLimitSettingRead } from "../../../live/machine/diskLimits.js";
+import { diskLimitPort, diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
 import { freeKib, pruneStaleRecords, volumeKib } from "../../../worktree/pruneApply.js";
 import { type DepsPass, depsClause, dropDepsInRotation } from "../../../worktree/pruneDeps.js";
 import {
@@ -69,11 +70,12 @@ export function rememberAttempt({
  * from that volume or the owner's setting for it — with `df` read afresh for every tree and every phase, so a run
  * that climbs back over it returns to routine pacing (`../../../worktree/pruneFloor.ts`). `worktree mirror-prune`
  * builds the same reading from the same pieces (`./mirrorPruneRun.ts`), which imports nothing from here
- * because this module imports its mirror pass.
+ * because this module imports its mirror pass. The owner's setting is read from the store ONCE per apply, before the
+ * synchronous passes, and handed in; `df` is what moves between trees.
  */
-function diskPressureCheck({ home }: { home: string }): () => boolean {
+function diskPressureCheck({ home, setting }: { home: string; setting: DiskLimitSettingRead }): () => boolean {
   return pressureCheckSayingWhy({
-    read: () => diskPressureFrom({ setting: diskLimitSettingRead({ home }), volume: volumeKib({ path: home }) }),
+    read: () => diskPressureFrom({ setting, volume: volumeKib({ path: home }) }),
     warn: (line) => {
       logger.error({ msg: line });
     },
@@ -180,15 +182,16 @@ async function depsPassUnlessPressed({
  * delete must pause, and the pressure policy.
  *
  * @param mergedOnly whether the caller narrowed the run to the absorbed classes, which the policy keeps routine
+ * @param setting the owner's disk limits setting, read from the store before the apply began
  * @returns the pacer, the pause and the policy reader
  */
-function applyBrakes({ mergedOnly }: { mergedOnly: boolean }): {
+function applyBrakes({ mergedOnly, setting }: { mergedOnly: boolean; setting: DiskLimitSettingRead }): {
   readonly pace: RemovalPacer;
   readonly paused: () => string | null;
   readonly policyNow: () => PressureReclaimPolicy;
 } {
   const home = slopweaverHome();
-  const pressureNow = diskPressureCheck({ home });
+  const pressureNow = diskPressureCheck({ home, setting });
   return {
     pace: machinePacer({ diskPressureNow: pressureNow }),
     paused: (): string | null => machineLoadStop({ diskPressure: pressureNow() }),
@@ -240,7 +243,8 @@ export async function applyPlans({
   const probe = probePath({ repos });
   const before = freeKib({ path: probe });
   const home = slopweaverHome();
-  const { pace, paused, policyNow } = applyBrakes({ mergedOnly });
+  const setting = await diskLimitSettingRead({ home, limits: diskLimitPort() });
+  const { pace, paused, policyNow } = applyBrakes({ mergedOnly, setting });
   const load = (): ApplyMemory => readApplyMemory({ home });
   const persist = ({ memory }: { memory: ApplyMemory }): void => {
     writeApplyMemory({ home, memory });

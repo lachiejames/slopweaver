@@ -186,9 +186,6 @@ export const BROWSER_WORKFLOW_SEAMS = {
   // transport writes admin-page screenshots into. Same shape and same reason as the CrowdStrike row above —
   // the generation itself publishes through atlas/kit/store.ts, and the atlas never writes to GitHub.
   "src/cli/commands/githubAtlas/walkRun.ts": "local-state",
-  // `gmail draft --board`'s in-flight claim under `$SLOPWEAVER_HOME/live/gmail/board-drafts`: created with O_EXCL and
-  // unlinked when the press ends. A lock file on this machine; the draft itself goes through the door.
-  "src/cli/commands/gmail/boardDraftClaim.ts": "local-state",
   // `spend forward`'s one-draft-per-receipt claim under `$SLOPWEAVER_HOME/spend/forwards`: created with O_EXCL,
   // rewritten with the draft id, unlinked when nothing was drafted. The draft itself goes through the door.
   "src/cli/commands/spend/forwardClaim.ts": "local-state",

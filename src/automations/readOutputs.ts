@@ -6,18 +6,17 @@
  * Bounded on purpose: the board is never listed — a finding is opened by
  * the one slug its failure derives. An unreadable store is an issue, never an empty reading.
  */
-import { statSync } from "node:fs";
-import { join } from "node:path";
-
 import type { HandRegisterPort } from "../hand/registerPort.js";
 import { readHandRegister } from "../hand/store.js";
 import { settledAskOf } from "../handover/askRow.js";
 import { readExactDoc } from "../handover/store.js";
 import { unsetFieldAsNull } from "../lib/absent.js";
 import type { RecipeDefinition } from "../live/automation/definition.js";
+import type { RecipeDefinitionRowDates } from "../live/automation/definitionStore.js";
 import { failureFindingSlug } from "../live/automation/failureHold.js";
-import { readFiringPosting } from "../live/automation/postingLedger.js";
+import type { FiringPostingPort } from "../live/automation/postingPort.js";
 import type { RecipeSlotAttempt } from "../live/automation/slotAttempt.js";
+import { slotAttemptKey } from "../live/automation/slotKey.js";
 import { readReadingIndex } from "../readings/store.js";
 import { stateHomePaths } from "../stateHome.js";
 import { type FiringView, firingViewsOf } from "./card.js";
@@ -133,31 +132,70 @@ export async function notesByActor({
   return { gap: undecodedGap({ issues, undecoded: read.value.unparsed.length, what: "floating-note" }), rows: byActor };
 }
 
+/** Every firing's posting, read ONCE per status read and keyed by the firing's slot key, and why it would not read. */
+export interface PostingIndex {
+  readonly byKey: ReadonlyMap<string, PostingLookup>;
+  /** Why the register would not read at all, so every firing's posting is unknown; `null` when it read. */
+  readonly gap: string | null;
+}
+
 /**
- * What the posting ledger holds for one firing.
+ * Read every posting once — one paged scan of the store's posting register — so no card reads it per firing.
  *
+ * @param postings the posting register's port
  * @param home the state home
+ * @param issues where an unreadable register is said
+ * @returns the index, and the gap every firing's posting then carries
+ */
+export async function postingsByFiring({
+  postings,
+  home,
+  issues,
+}: {
+  postings: FiringPostingPort;
+  home: string;
+  issues: string[];
+}): Promise<PostingIndex> {
+  const scanned = await postings.scan({ home });
+  if (scanned.isErr()) {
+    issues.push(scanned.error.message);
+    return { byKey: new Map(), gap: scanned.error.message };
+  }
+  const byKey = new Map<string, PostingLookup>();
+  for (const { key, posting } of scanned.value) {
+    byKey.set(
+      key,
+      posting.isOk() ? { kind: "found", posting: posting.value } : { kind: "unreadable", why: posting.error.message },
+    );
+  }
+  return { byKey, gap: null };
+}
+
+/**
+ * What the posting register holds for one firing.
+ *
+ * @param postings every posting, read once
  * @param recipeId the row
  * @param slotIso the firing
  * @returns the lookup
  */
 function postingLookup({
-  home,
+  postings,
   recipeId,
   slotIso,
 }: {
-  home: string;
+  postings: PostingIndex;
   recipeId: string;
   slotIso: string;
 }): PostingLookup {
-  const read = readFiringPosting({ home, recipeId, slotIso });
-  if (read.isErr()) {
-    return { kind: "unreadable", why: read.error.join("; ") };
+  const found = postings.byKey.get(slotAttemptKey({ recipeId, slotIso }));
+  if (found !== undefined) {
+    return found;
   }
-  if (read.value === undefined) {
-    return { kind: "none" };
+  if (postings.gap !== null) {
+    return { kind: "unreadable", why: postings.gap };
   }
-  return { kind: "found", posting: read.value };
+  return { kind: "none" };
 }
 
 /**
@@ -201,28 +239,7 @@ function findingLookup({
   };
 }
 
-/**
- * When a definition file was created and last written, or `null` for either the filesystem will not say.
- *
- * @param home the state home
- * @param file the definition's file name in the definitions directory
- * @returns the two instants
- */
-export function definitionFileDates({ home, file }: { home: string; file: string }): {
-  readonly bornIso: string | null;
-  readonly editedIso: string | null;
-} {
-  try {
-    const stats = statSync(join(stateHomePaths({ home }).live.recipe.definitionsDir, file));
-    // A filesystem that records no birth time reports 0, which is no instant at all.
-    const bornIso = stats.birthtimeMs > 0 ? stats.birthtime.toISOString() : null;
-    return { bornIso, editedIso: stats.mtime.toISOString() };
-  } catch {
-    return { bornIso: null, editedIso: null };
-  }
-}
-
-/** The older of the row file's birth and its oldest firing, named as which, or `null` when neither is known. */
+/** The older of the row's creation and its oldest firing, named as which, or `null` when neither is known. */
 function earliestTraceOf({
   bornIso,
   oldest,
@@ -256,7 +273,7 @@ function rowsOf<T>({ store, key }: { store: { rows: ReadonlyMap<string, readonly
 /**
  * One row's outputs and steering, joined from the stores already read once for every card.
  *
- * @param file the row's definition file name
+ * @param dates when the row's definition was created and last written, read off its store row
  * @param firings every firing the slot ledger holds for the row
  * @param nextFiringIso when it next fires, or `null`
  * @param readings readings by actor, and why the index would not read
@@ -266,19 +283,21 @@ function rowsOf<T>({ store, key }: { store: { rows: ReadonlyMap<string, readonly
  */
 export function outputsAndSteering({
   definition,
-  file,
+  dates,
   firings,
   home,
   nextFiringIso,
   readings,
   notes,
+  postings,
   steers,
 }: {
   definition: RecipeDefinition;
-  file: string;
+  dates: RecipeDefinitionRowDates;
   firings: readonly RecipeSlotAttempt[];
   home: string;
   nextFiringIso: string | null;
+  postings: PostingIndex;
   readings: { rows: ReadonlyMap<string, readonly ReadingOutput[]>; gap: string | null };
   notes: { rows: ReadonlyMap<string, readonly NoteOutput[]>; gap: string | null };
   steers: { rows: ReadonlyMap<string, readonly SteerView[]>; gap: string | null };
@@ -286,16 +305,8 @@ export function outputsAndSteering({
   const { recipeId } = definition;
   const views = firingViewsOf({ attempts: firings });
   const actor = recipeActor({ recipeId });
-  const postings = new Map<string, PostingLookup>();
-  const postingFor = ({ slotIso }: { slotIso: string }): PostingLookup => {
-    const known = postings.get(slotIso);
-    if (known !== undefined) {
-      return known;
-    }
-    const looked = postingLookup({ home, recipeId, slotIso });
-    postings.set(slotIso, looked);
-    return looked;
-  };
+  const postingFor = ({ slotIso }: { slotIso: string }): PostingLookup =>
+    postingLookup({ postings, recipeId, slotIso });
   const outputGaps = [readings.gap, notes.gap].filter((gap): gap is string => gap !== null);
   const outputs = automationOutputs({
     findingFor: ({ firing }) => findingLookup({ firing, home, recipeId }),
@@ -306,10 +317,9 @@ export function outputsAndSteering({
     readings: rowsOf({ key: actor, store: readings }),
     storeGap: outputGaps.length === 0 ? null : outputGaps.join("; "),
   });
-  const dates = definitionFileDates({ file, home });
   const steering = automationSteering({
-    earliest: earliestTraceOf({ bornIso: dates.bornIso, oldest: views.at(-1) }),
-    editedIso: dates.editedIso,
+    earliest: earliestTraceOf({ bornIso: dates.createdAt.toISOString(), oldest: views.at(-1) }),
+    editedIso: dates.updatedAt.toISOString(),
     firings: views,
     nextFiringIso,
     postingFor,

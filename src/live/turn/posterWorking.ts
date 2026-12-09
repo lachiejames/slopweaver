@@ -18,6 +18,7 @@ import { renderAssistantMessage } from "../../outbound/assistant/answerMessage.j
 import type { ResolvedMentions } from "../../outbound/slack/render.js";
 import type { SlackCardChrome, SlackTurnPayload } from "../../outbound/slack/types.js";
 import type { AskIdentity } from "../ask/identity.js";
+import type { AskLifecyclePort } from "../ask/ports.js";
 import { cardStaysForAnotherAsk, mayWriteCardOnDisk } from "../ask/sharedCard.js";
 import type { TurnAnswerCard } from "./answer.js";
 import { deleteWorkingImpl } from "./posterChecklistDelete.js";
@@ -38,6 +39,7 @@ import { TurnRefusedError } from "./run.js";
  * through the door" one fact rather than two implementations of it.
  *
  * @param askIdentity the ask both this turn and the card belong to
+ * @param asks the ask lifecycle port, read for another ask still holding the card
  * @param doorLedger where the door's decision is recorded
  * @param home the resolved state home
  * @param posted the earlier card
@@ -47,6 +49,7 @@ import { TurnRefusedError } from "./run.js";
  */
 export async function reapEarlierCardImpl({
   askIdentity,
+  asks,
   doorLedger,
   home,
   posted,
@@ -54,6 +57,7 @@ export async function reapEarlierCardImpl({
   turnId,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   doorLedger: DoorLedgerPort;
   home: string;
   posted: PostedRef;
@@ -61,7 +65,7 @@ export async function reapEarlierCardImpl({
   turnId: string;
 }): Promise<boolean> {
   try {
-    if (cardStaysForAnotherAsk({ askIdentity, home, what: "reap", workingTs: posted.ts })) {
+    if (await cardStaysForAnotherAsk({ askIdentity, asks, home, what: "reap", workingTs: posted.ts })) {
       return true;
     }
     return await routed({
@@ -80,6 +84,7 @@ export async function reapEarlierCardImpl({
  * `finalizeWorking`'s body. Best-effort: replace the undeleted checklist with one truthful terminal frame.
  *
  * @param askIdentity the exact ask this checklist belongs to
+ * @param asks the ask lifecycle port, read for another ask still holding the card
  * @param doorLedger where the door's decision is recorded
  * @param frame the frame renderer closed over by the poster that built this
  * @param home the resolved state home
@@ -93,6 +98,7 @@ export async function reapEarlierCardImpl({
  */
 export async function finalizeWorkingImpl({
   askIdentity,
+  asks,
   doorLedger,
   frame,
   home,
@@ -103,6 +109,7 @@ export async function finalizeWorkingImpl({
   turnId,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   doorLedger: DoorLedgerPort;
   frame: (input: { steps: Parameters<TurnPoster["postWorking"]>[0]["steps"]; task: string }) => SlackTurnPayload;
   home: string;
@@ -119,7 +126,7 @@ export async function finalizeWorkingImpl({
   // having failed — it is reported through the logger AND returned as `false` instead, so the checklist's
   // own stuck state is never merely implied by silence.
   try {
-    if (cardStaysForAnotherAsk({ askIdentity, home, what: "final frame", workingTs: posted.ts })) {
+    if (await cardStaysForAnotherAsk({ askIdentity, asks, home, what: "final frame", workingTs: posted.ts })) {
       return true;
     }
     await routed({
@@ -150,6 +157,7 @@ export async function finalizeWorkingImpl({
  * `advanceWorking`'s body — replace the whole current projection in the existing checklist message.
  *
  * @param askIdentity the exact ask this checklist belongs to
+ * @param asks the ask lifecycle port, read for a sub-ask that owns the card
  * @param doorLedger where the door's decision is recorded
  * @param home the resolved state home
  * @param posted the checklist message being advanced
@@ -161,6 +169,7 @@ export async function finalizeWorkingImpl({
  */
 export async function advanceWorkingImpl({
   askIdentity,
+  asks,
   doorLedger,
   home,
   posted,
@@ -171,6 +180,7 @@ export async function advanceWorkingImpl({
   turnId,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   doorLedger: DoorLedgerPort;
   home: string;
   posted: PostedRef;
@@ -181,7 +191,7 @@ export async function advanceWorkingImpl({
   turnId: string;
 }): Promise<void> {
   // A sub-ask that rode this card and is still working owns what it shows; skipped, never thrown.
-  if (!mayWriteCardOnDisk({ askIdentity, home, workingTs: posted.ts })) {
+  if (!(await mayWriteCardOnDisk({ askIdentity, asks, home, workingTs: posted.ts }))) {
     return;
   }
   await routed({
@@ -321,6 +331,7 @@ export function liveNoticePoster({
  * exactly what those methods close over there.
  *
  * @param askIdentity the exact ask these methods post to
+ * @param asks the ask lifecycle port, read for another ask holding the card
  * @param chrome the operator's full card chrome, for a notice
  * @param doorLedger where each write's door decision is recorded
  * @param frame the frame renderer closed over by the poster that built this
@@ -333,6 +344,7 @@ export function liveNoticePoster({
  */
 export function workingPosterMethods({
   askIdentity,
+  asks,
   chrome,
   doorLedger,
   frame,
@@ -342,6 +354,7 @@ export function workingPosterMethods({
   turnId,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   chrome: SlackCardChrome;
   doorLedger: DoorLedgerPort;
   frame: (input: { steps: Parameters<TurnPoster["postWorking"]>[0]["steps"]; task: string }) => SlackTurnPayload;
@@ -355,17 +368,18 @@ export function workingPosterMethods({
 > {
   return {
     advanceWorking: ({ posted, steps, task }) =>
-      advanceWorkingImpl({ askIdentity, doorLedger, frame, home, posted, steps, task, transport, turnId }),
+      advanceWorkingImpl({ askIdentity, asks, doorLedger, frame, home, posted, steps, task, transport, turnId }),
     deleteWorking: async ({ posted }) =>
-      cardStaysForAnotherAsk({ askIdentity, home, what: "delete", workingTs: posted.ts }) ||
+      (await cardStaysForAnotherAsk({ askIdentity, asks, home, what: "delete", workingTs: posted.ts })) ||
       deleteWorkingImpl({ posted, transport }),
     finalizeWorking: ({ posted, steps, task }) =>
-      finalizeWorkingImpl({ askIdentity, doorLedger, frame, home, posted, steps, task, transport, turnId }),
+      finalizeWorkingImpl({ askIdentity, asks, doorLedger, frame, home, posted, steps, task, transport, turnId }),
     postNotice: ({ card }) =>
       postNoticeImpl({ askIdentity, card, chrome, doorLedger, home, mentions: noticeMentions, transport, turnId }),
     postWorking: ({ steps, task }) =>
       postWorkingImpl({ askIdentity, doorLedger, frame, home, steps, task, transport, turnId }),
-    reapEarlierCard: ({ posted }) => reapEarlierCardImpl({ askIdentity, doorLedger, home, posted, transport, turnId }),
+    reapEarlierCard: ({ posted }) =>
+      reapEarlierCardImpl({ askIdentity, asks, doorLedger, home, posted, transport, turnId }),
   };
 }
 

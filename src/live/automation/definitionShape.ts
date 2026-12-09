@@ -49,7 +49,8 @@
  * The same row with `shots` set is not, because a capture is taken in THE OWNER'S OWN CHROME
  * (`docs/browser-route.md`) by a session that can see it — rule 2 is the whole reason, and no tick may drive
  * a browser unattended. So {@link runShapeForDefinition} reads the row and not only its kind, and the three
- * digest rows can be moved one at a time by editing a definition file rather than by shipping a build.
+ * digest rows can be moved one at a time by `slopweaver automation edit <recipeId> --set params.shots=true` rather
+ * than by shipping a build.
  */
 import { DATADOG_ALERT_DIGEST_KIND, planDatadogAlertDigest } from "./datadogAlertDigest.js";
 import type { RecipeDefinition } from "./definition.js";

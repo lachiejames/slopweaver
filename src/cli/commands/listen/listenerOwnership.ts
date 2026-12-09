@@ -22,23 +22,23 @@ export type ListenerOwnership =
  *
  * @param detection the visible-supervisor detector result
  * @param follow whether the listener stays connected
- * @param queuePath the durable JSONL destination, when supplied
+ * @param queue whether `--queue` was given: captured tags are recorded to the store's capture ledger
  * @returns the owned, capture-only, or refused mode
  */
 export function listenerOwnership({
   detection,
   follow,
-  queuePath,
+  queue,
 }: {
   detection: SupervisorSessionDetection;
   follow: boolean;
-  queuePath: string | undefined;
+  queue: boolean;
 }): ListenerOwnership {
   if (detection.kind === "active") {
     return { kind: "supervised", session: detection.session };
   }
   const reason = supervisorSessionProblem({ detection });
-  return detection.kind === "missing" && follow && queuePath !== undefined
+  return detection.kind === "missing" && follow && queue
     ? { kind: "capture-only", reason }
     : { kind: "refuse", reason };
 }
@@ -53,7 +53,7 @@ export function refuseUnownedListener({ reason }: { reason: string }): number {
   logger.error({
     msg:
       `listen: ${reason} A one-shot or non-durable listener needs one unambiguous visible ` +
-      "supervisor; only `--follow --queue <path>` may capture without one.",
+      "supervisor; only `--follow --queue` may capture without one.",
   });
   return EXIT_EXPECTED_EMPTY;
 }

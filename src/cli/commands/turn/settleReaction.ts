@@ -29,6 +29,7 @@ import type { Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { askLifecycleKey, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
 import type { AskLifecycleEvent } from "../../../live/ask/lifecycleEvents.js";
+import { type AskLifecyclePort, slackAskLedgers } from "../../../live/ask/ports.js";
 import { capturedAskFor, readAskLifecycleText } from "../../../live/ask/store.js";
 import type { TerminalReaction } from "../../../live/turn/indicators.js";
 import { settleLifecycleReaction, turnDoorRequest } from "../../../live/turn/poster.js";
@@ -194,6 +195,23 @@ export function settleReactionInputs({ values }: { values: Readonly<Record<strin
  * @returns the process exit code
  */
 export async function runTurnSettleReaction(argv: readonly string[]): Promise<number> {
+  return runTurnSettleReactionWith({ argv, asks: slackAskLedgers().asks });
+}
+
+/**
+ * Run the settle-reaction verb over an injected ask ledger, so a test reaches no store.
+ *
+ * @param argv the FULL process argv, as {@link runTurnSettleReaction} receives it
+ * @param asks the ask lifecycle port the capture and the judged ending are read through
+ * @returns the process exit code
+ */
+export async function runTurnSettleReactionWith({
+  argv,
+  asks,
+}: {
+  argv: readonly string[];
+  asks: AskLifecyclePort;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_SETTLE_REACTION_USAGE });
@@ -216,26 +234,34 @@ export async function runTurnSettleReaction(argv: readonly string[]): Promise<nu
     return EXIT_USAGE;
   }
   const home = resolveHome({ named: str({ key: "home", values: parsed.value.values }) });
-  return settle({ home, inputs });
+  return settle({ asks, home, inputs });
 }
 
 /**
  * Whether the log's judged ending forbids this settle: it refuses (and says so) unless the swap hatch is open,
- * and an admitted swap is logged as such.
+ * and an admitted swap is logged as such. A ledger that cannot be read refuses too: the judged ending cannot be
+ * checked, and swapping one is the harm this exists to stop.
  */
-function refusesJudgedEndingSwap({
+async function refusesJudgedEndingSwap({
   askIdentity,
+  asks,
   home,
   reaction,
   subject,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   home: string;
   reaction: TerminalReaction;
   /** The `channel/ts` the refusal names. */
   subject: string;
-}): boolean {
-  const { events } = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
+}): Promise<boolean> {
+  const text = await readAskLifecycleText({ asks, home });
+  if (text.isErr()) {
+    logger.error({ msg: `turn settle-reaction: ${subject} not settled — ${text.error.message}` });
+    return true;
+  }
+  const { events } = parseAskLifecycleLog({ text: text.value });
   const judged = judgedEndingContradicted({ askIdentity, events, reaction });
   if (judged === undefined) {
     return false;
@@ -250,28 +276,65 @@ function refusesJudgedEndingSwap({
 }
 
 /**
+ * The captured ask a settle acts on, or the exit code its refusal already printed: a ledger that will not read is
+ * an error, and an ask that was never captured raised no lifecycle reaction to settle, so none is invented.
+ *
+ * @param asks the ask lifecycle port
+ * @param channel the ask's channel
+ * @param home the resolved state home
+ * @param messageTs the ask's addressing message ts
+ * @returns the captured entry, or the refusal's exit code
+ */
+async function capturedEntryOrExit({
+  asks,
+  channel,
+  home,
+  messageTs,
+}: {
+  asks: AskLifecyclePort;
+  channel: string;
+  home: string;
+  messageTs: string;
+}): Promise<{ readonly entry: AskIdentity } | { readonly code: number }> {
+  const captured = await capturedAskFor({ asks, channel, home, messageTs });
+  if (captured.isErr()) {
+    logger.error({ msg: `turn settle-reaction: ${channel}/${messageTs} not settled — ${captured.error.message}` });
+    return { code: EXIT_ERROR };
+  }
+  const entry = captured.value;
+  if (entry === undefined) {
+    logger.error({
+      msg: `turn settle-reaction: ${channel}/${messageTs} was never captured, so the bot raised no lifecycle reaction on it — refusing rather than inventing one`,
+    });
+    return { code: EXIT_EXPECTED_EMPTY };
+  }
+  return { entry };
+}
+
+/**
  * Settle one ask's reaction, once every argument is known good.
  *
+ * @param asks the ask lifecycle port
  * @param home the resolved state home
  * @param inputs the channel, message ts and ending the caller named
  * @returns the process exit code
  */
 async function settle({
+  asks,
   home,
   inputs,
 }: {
+  asks: AskLifecyclePort;
   home: string;
   inputs: { readonly channel: string; readonly messageTs: string; readonly reaction: TerminalReaction };
 }): Promise<number> {
   const { channel, messageTs, reaction } = inputs;
-  const entry = capturedAskFor({ channel, home, messageTs });
-  if (entry === undefined) {
-    logger.error({
-      msg: `turn settle-reaction: ${channel}/${messageTs} was never captured, so the bot raised no lifecycle reaction on it — refusing rather than inventing one`,
-    });
-    return EXIT_EXPECTED_EMPTY;
+  const captured = await capturedEntryOrExit({ asks, channel, home, messageTs });
+  if ("code" in captured) {
+    return captured.code;
   }
-  if (refusesJudgedEndingSwap({ askIdentity: entry, home, reaction, subject: `${channel}/${messageTs}` })) {
+  const { entry } = captured;
+  if (await refusesJudgedEndingSwap({ askIdentity: entry, asks, home, reaction, subject: `${channel}/${messageTs}` })) {
     return EXIT_ERROR;
   }
   const botToken = slackBotToken({ home });

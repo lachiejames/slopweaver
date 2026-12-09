@@ -18,6 +18,8 @@ import type { MachineCapacityReport } from "../../../live/machine/capacity.js";
 import { briefCapacityJson } from "../../../live/machine/capacityBrief.js";
 import { machineCapacityJson } from "../../../live/machine/capacityRender.js";
 import { dispatchBlockFor } from "../../../live/machine/dispatchBlock.js";
+import type { MachineDispatchStoreError } from "../../../live/machine/dispatchErrors.js";
+import type { MachineDispatchPort } from "../../../live/machine/dispatchStore.js";
 import type { SpawnBackoffReport } from "../../../live/machine/spawnBackoff.js";
 import type { ReadingsError } from "../../../readings/errors.js";
 import { type PrintedReadingAppend, printedReadingOutputOf } from "../../../readings/printedReading.js";
@@ -90,17 +92,23 @@ export function capacityJsonOutputOf({
  * Build both `--json` documents off ONE reading, the dispatch register's standing read once beside it, and hand them
  * to {@link capacityJsonOutputOf}. The brief document is built only when `--brief` asked for it.
  *
+ * A register the store will not read is the refusal, and NO document is built: a document carrying zeros in the
+ * dispatch block would read as "nothing covering" while nobody looked, and one with no document at all is what makes
+ * the supervisor's load-dispatch gate block the tick as unreadable (`../../../live/machine/dispatchBlock.ts`).
+ *
  * @param spawnBackoff the fleet spawn backoff's phase at the reading
  * @param by the `--record-reading` value, or `undefined` when the flag was absent
+ * @param dispatches the dispatch register's port
  * @param nowIso the reading's instant, which is also the append instant and the dispatch register's clock
- * @returns the text to print and the append, if any
+ * @returns the text to print and the append, if any, or the register's refusal
  */
-export function capacityJsonOf({
+export async function capacityJsonOf({
   report,
   ceilings,
   spawnBackoff,
   brief,
   by,
+  dispatches,
   home,
   nowIso,
 }: {
@@ -109,19 +117,21 @@ export function capacityJsonOf({
   spawnBackoff: SpawnBackoffReport;
   brief: boolean;
   by: string | undefined;
+  dispatches: MachineDispatchPort;
   home: string;
   nowIso: string;
-}): CapacityJsonOutput {
-  const dispatch = dispatchBlockFor({ home, nowIso });
-  const documents = { ceilings, dispatch, report, spawnBackoff };
-  return capacityJsonOutputOf({
-    brief,
-    briefDocument: brief ? briefCapacityJson(documents) : undefined,
-    by,
-    fullDocument: machineCapacityJson(documents),
-    home,
-    observedAtIso: ceilings.observedAtIso,
-    recordedAtIso: nowIso,
+}): Promise<Result<CapacityJsonOutput, MachineDispatchStoreError>> {
+  return (await dispatchBlockFor({ dispatches, home, nowIso })).map((dispatch) => {
+    const documents = { ceilings, dispatch, report, spawnBackoff };
+    return capacityJsonOutputOf({
+      brief,
+      briefDocument: brief ? briefCapacityJson(documents) : undefined,
+      by,
+      fullDocument: machineCapacityJson(documents),
+      home,
+      observedAtIso: ceilings.observedAtIso,
+      recordedAtIso: nowIso,
+    });
   });
 }
 

@@ -1,15 +1,17 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+/**
+ * A supervisor stream cursor's name rule and stored-row decoder (`src/events/cursor.ts`), and the positions the store
+ * keeps under those names, read through the real port over the in-memory cursor register
+ * (`src/__tests__/supervisorEventFake.ts`).
+ */
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  readSupervisorEventCursor,
-  SupervisorCursorErrors,
-  supervisorEventCursorPath,
-  writeSupervisorEventCursor,
-} from "../../../events/cursor.js";
+import { decodeSupervisorEventCursor, usableCursorName } from "../../../events/cursor.js";
+import { SupervisorEventStoreErrors } from "../../../events/errors.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
+import { inMemorySupervisorEvents } from "../../supervisorEventFake.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -27,139 +29,132 @@ const home = (): string => {
 };
 
 describe("a cursor name", () => {
-  it("resolves a plain name to a file under the home", () => {
-    const dir = home();
-    expect(unwrap(supervisorEventCursorPath({ home: dir, name: "supervisor" }))).toBe(
-      join(dir, "live", "events", "cursors", "supervisor.json"),
+  it("takes a plain name as it is", () => {
+    expect(unwrap(usableCursorName({ name: "supervisor" }))).toBe("supervisor");
+  });
+
+  it("takes lowercase letters, digits and hyphens", () => {
+    expect(unwrap(usableCursorName({ name: "supervisor-2" }))).toBe("supervisor-2");
+  });
+
+  it("refuses a name that is not one, rather than rewriting it", () => {
+    expect(unwrapErr(usableCursorName({ name: "../etc/thing" }))).toStrictEqual(
+      SupervisorEventStoreErrors.nameUnusable({ name: "../etc/thing" }),
     );
   });
 
-  it("accepts hyphens and digits", () => {
-    expect(unwrap(supervisorEventCursorPath({ home: home(), name: "sweep-2" })).endsWith("sweep-2.json")).toBe(true);
-  });
-
-  it("refuses a traversal rather than sanitising it into a different cursor", () => {
-    const refusal = unwrapErr(supervisorEventCursorPath({ home: home(), name: "../../etc/thing" }));
-    expect(refusal.length).toBe(1);
-    expect(refusal[0]!.includes("not usable")).toBe(true);
-  });
-
-  it("refuses to read under an unusable name with its own code, apart from an untrusted file", () => {
-    expect(unwrapErr(readSupervisorEventCursor({ home: home(), name: "../oops" })).code).toBe("CURSOR_NAME_UNUSABLE");
+  it("refuses a name longer than 64", () => {
+    expect(unwrapErr(usableCursorName({ name: "a".repeat(65) })).code).toBe("CURSOR_NAME_UNUSABLE");
   });
 
   it("refuses an empty name", () => {
-    expect(unwrapErr(supervisorEventCursorPath({ home: home(), name: "" })).length).toBe(1);
+    expect(unwrapErr(usableCursorName({ name: "" })).code).toBe("CURSOR_NAME_UNUSABLE");
   });
 
   it("refuses uppercase, so two spellings can never become two cursors for one reader", () => {
-    expect(unwrapErr(supervisorEventCursorPath({ home: home(), name: "Supervisor" })).length).toBe(1);
+    expect(unwrapErr(usableCursorName({ name: "Supervisor" })).code).toBe("CURSOR_NAME_UNUSABLE");
+  });
+
+  it("refuses to read or write under an unusable name with its own code", async () => {
+    const { port } = inMemorySupervisorEvents();
+    const dir = home();
+    expect(unwrapErr(await port.readCursor({ home: dir, name: "../oops" })).code).toBe("CURSOR_NAME_UNUSABLE");
+    expect(
+      unwrapErr(await port.advanceCursor({ afterSeq: 1, expectedRevision: undefined, home: dir, name: "../oops" }))
+        .code,
+    ).toBe("CURSOR_NAME_UNUSABLE");
   });
 });
 
 describe("reading and writing", () => {
-  it("reads undefined before anything has been recorded", () => {
-    expect(unwrap(readSupervisorEventCursor({ home: home(), name: "supervisor" }))).toBe(undefined);
+  it("reads undefined before anything has been recorded", async () => {
+    const { port } = inMemorySupervisorEvents();
+    expect(unwrap(await port.readCursor({ home: home(), name: "supervisor" }))).toBe(undefined);
   });
 
-  it("round-trips an offset and its stamp", () => {
+  it("keeps two names as two independent positions", async () => {
+    const { port } = inMemorySupervisorEvents();
     const dir = home();
-    unwrap(
-      writeSupervisorEventCursor({ home: dir, name: "supervisor", nowIso: "2026-08-23T04:00:00.000Z", offset: 512 }),
-    );
-    expect(unwrap(readSupervisorEventCursor({ home: dir, name: "supervisor" }))).toStrictEqual({
-      offset: 512,
-      recordedAtIso: "2026-08-23T04:00:00.000Z",
+    unwrap(await port.advanceCursor({ afterSeq: 9, expectedRevision: undefined, home: dir, name: "supervisor" }));
+    unwrap(await port.advanceCursor({ afterSeq: 400, expectedRevision: undefined, home: dir, name: "ad-hoc" }));
+    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({
+      afterSeq: 9,
+      revision: 1,
     });
+    expect(unwrap(await port.readCursor({ home: dir, name: "ad-hoc" }))).toStrictEqual({ afterSeq: 400, revision: 1 });
   });
 
-  it("keeps two names as two independent positions", () => {
+  it("moves a name's previous position rather than keeping a second one", async () => {
+    const { port } = inMemorySupervisorEvents();
     const dir = home();
-    unwrap(
-      writeSupervisorEventCursor({ home: dir, name: "supervisor", nowIso: "2026-08-23T04:00:00.000Z", offset: 9 }),
-    );
-    unwrap(writeSupervisorEventCursor({ home: dir, name: "ad-hoc", nowIso: "2026-08-23T04:00:00.000Z", offset: 400 }));
-    expect(unwrap(readSupervisorEventCursor({ home: dir, name: "supervisor" }))?.offset).toBe(9);
-    expect(unwrap(readSupervisorEventCursor({ home: dir, name: "ad-hoc" }))?.offset).toBe(400);
-  });
-
-  it("overwrites a name's previous position rather than appending a second one", () => {
-    const dir = home();
-    unwrap(
-      writeSupervisorEventCursor({ home: dir, name: "supervisor", nowIso: "2026-08-23T04:00:00.000Z", offset: 9 }),
-    );
-    unwrap(
-      writeSupervisorEventCursor({ home: dir, name: "supervisor", nowIso: "2026-08-23T04:05:00.000Z", offset: 99 }),
-    );
-    expect(unwrap(readSupervisorEventCursor({ home: dir, name: "supervisor" }))?.offset).toBe(99);
-  });
-
-  it("refuses to write under an unusable name", () => {
-    const refusal = unwrapErr(
-      writeSupervisorEventCursor({ home: home(), name: "../oops", nowIso: "2026-08-23T04:00:00.000Z", offset: 1 }),
-    );
-    expect(refusal[0]!.includes("not usable")).toBe(true);
+    unwrap(await port.advanceCursor({ afterSeq: 9, expectedRevision: undefined, home: dir, name: "supervisor" }));
+    unwrap(await port.advanceCursor({ afterSeq: 99, expectedRevision: 1, home: dir, name: "supervisor" }));
+    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({
+      afterSeq: 99,
+      revision: 2,
+    });
   });
 });
 
-describe("a cursor that cannot be trusted", () => {
-  it("refuses a file that is not JSON rather than rewinding to offset 0", () => {
-    const dir = home();
-    const path = unwrap(supervisorEventCursorPath({ home: dir, name: "supervisor" }));
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, "{not json");
-    expect(unwrapErr(readSupervisorEventCursor({ home: dir, name: "supervisor" }))).toEqual(
-      SupervisorCursorErrors.untrusted({ detail: "it is not JSON", path }),
+describe("a stored cursor", () => {
+  it("decodes a position with its instant", () => {
+    expect(
+      unwrap(
+        decodeSupervisorEventCursor({
+          key: "supervisor",
+          value: { afterSeq: 4, recordedAtIso: "2026-12-09T00:00:00Z" },
+        }),
+      ),
+    ).toStrictEqual({ afterSeq: 4, recordedAtIso: "2026-12-09T00:00:00Z" });
+  });
+
+  it("decodes an imported position that carried no instant", () => {
+    expect(unwrap(decodeSupervisorEventCursor({ key: "supervisor", value: { afterSeq: 0 } }))).toStrictEqual({
+      afterSeq: 0,
+    });
+  });
+
+  it("refuses a negative or fractional position rather than rewinding to the start", () => {
+    const refusal = SupervisorEventStoreErrors.cursorInvalid({
+      detail: "afterSeq is not a non-negative whole number",
+      name: "supervisor",
+    });
+    expect(unwrapErr(decodeSupervisorEventCursor({ key: "supervisor", value: { afterSeq: -1 } }))).toStrictEqual(
+      refusal,
+    );
+    expect(unwrapErr(decodeSupervisorEventCursor({ key: "supervisor", value: { afterSeq: 1.5 } }))).toStrictEqual(
+      refusal,
     );
   });
 
-  it("refuses an offset that is not a number", () => {
-    const dir = home();
-    const path = unwrap(supervisorEventCursorPath({ home: dir, name: "supervisor" }));
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ offset: "512" }));
-    expect(unwrapErr(readSupervisorEventCursor({ home: dir, name: "supervisor" })).message).toContain(
-      "(its offset is not a non-negative integer)",
+  it("refuses a position that is not a number", () => {
+    expect(unwrapErr(decodeSupervisorEventCursor({ key: "supervisor", value: { afterSeq: "512" } }))).toStrictEqual(
+      SupervisorEventStoreErrors.cursorInvalid({
+        detail: "afterSeq is not a non-negative whole number",
+        name: "supervisor",
+      }),
     );
   });
 
-  it("refuses an instant that is there but not a string", () => {
-    const dir = home();
-    const path = unwrap(supervisorEventCursorPath({ home: dir, name: "supervisor" }));
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ offset: 9, recordedAtIso: 123 }));
-    expect(unwrapErr(readSupervisorEventCursor({ home: dir, name: "supervisor" })).message).toContain(
-      "(its recordedAtIso is not a string)",
+  it("refuses a document that is not an object", () => {
+    expect(unwrapErr(decodeSupervisorEventCursor({ key: "supervisor", value: [1] }))).toStrictEqual(
+      SupervisorEventStoreErrors.cursorInvalid({ detail: "the stored cursor is not an object", name: "supervisor" }),
+    );
+  });
+
+  it("refuses an instant that is not a string", () => {
+    expect(
+      unwrapErr(decodeSupervisorEventCursor({ key: "supervisor", value: { afterSeq: 1, recordedAtIso: 7 } })),
+    ).toStrictEqual(
+      SupervisorEventStoreErrors.cursorInvalid({ detail: "recordedAtIso is not a string", name: "supervisor" }),
     );
   });
 
   it("refuses an explicit null instant as a wrong-shaped record, since a writer omits one it does not have", () => {
-    const dir = home();
-    const path = unwrap(supervisorEventCursorPath({ home: dir, name: "supervisor" }));
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ offset: 12, recordedAtIso: null }));
-    expect(unwrapErr(readSupervisorEventCursor({ home: dir, name: "supervisor" })).message).toContain(
-      "(its recordedAtIso is not a string)",
+    expect(
+      unwrapErr(decodeSupervisorEventCursor({ key: "supervisor", value: { afterSeq: 12, recordedAtIso: null } })),
+    ).toStrictEqual(
+      SupervisorEventStoreErrors.cursorInvalid({ detail: "recordedAtIso is not a string", name: "supervisor" }),
     );
-  });
-
-  it("refuses a negative offset", () => {
-    const dir = home();
-    const path = unwrap(supervisorEventCursorPath({ home: dir, name: "supervisor" }));
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ offset: -1 }));
-    expect(unwrapErr(readSupervisorEventCursor({ home: dir, name: "supervisor" })).message).toContain(
-      "(its offset is not a non-negative integer)",
-    );
-  });
-
-  it("keeps an offset whose instant is missing, with no instant", () => {
-    const dir = home();
-    const path = unwrap(supervisorEventCursorPath({ home: dir, name: "supervisor" }));
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ offset: 12 }));
-    expect(unwrap(readSupervisorEventCursor({ home: dir, name: "supervisor" }))).toEqual({
-      offset: 12,
-    });
   });
 });

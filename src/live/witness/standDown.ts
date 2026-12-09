@@ -222,8 +222,12 @@ export function planThreadStandDown({
 
 /** The journal seams both stand-down forms run over. */
 export interface WitnessStandDownJournalDeps {
-  readonly readJournal: () => Result<readonly WitnessJournalEvent[], WitnessJournalError>;
-  readonly append: (args: { event: WitnessJournalEvent }) => Result<void, WitnessJournalError>;
+  readonly readJournal: () =>
+    | Promise<Result<readonly WitnessJournalEvent[], WitnessJournalError>>
+    | Result<readonly WitnessJournalEvent[], WitnessJournalError>;
+  readonly append: (args: {
+    event: WitnessJournalEvent;
+  }) => Promise<Result<void, WitnessJournalError>> | Result<void, WitnessJournalError>;
   readonly nowIso: () => string;
   /** The home's one witness lock — the same one `witness dispatch`, `settle` and `help` take. */
   readonly lock: () => Result<{ readonly release: () => void }, string>;
@@ -280,7 +284,7 @@ async function standDownHeld({
   deps: WitnessStandDownDeps;
   request: WitnessStandDownRequest;
 }): Promise<Result<WitnessStoodDown, WitnessStandDownError>> {
-  const events = deps.readJournal();
+  const events = await deps.readJournal();
   if (events.isErr()) {
     return err(WitnessStandDownErrors.journal({ cause: events.error }));
   }
@@ -306,7 +310,7 @@ async function standDownHeld({
   if (!reacted) {
     return err(WitnessStandDownErrors.reactionFailed({ emoji: deps.emoji, why: "Slack declined the reaction" }));
   }
-  const appended = deps.append({ event: plan.row });
+  const appended = await deps.append({ event: plan.row });
   if (appended.isErr()) {
     return err(WitnessStandDownErrors.journal({ cause: appended.error }));
   }
@@ -346,7 +350,7 @@ export async function standDownThread({
 }): Promise<Result<WitnessThreadStoodDown, WitnessStandDownError>> {
   return underLock({
     body: async () => {
-      const events = deps.readJournal();
+      const events = await deps.readJournal();
       if (events.isErr()) {
         return err(WitnessStandDownErrors.journal({ cause: events.error }));
       }
@@ -358,7 +362,7 @@ export async function standDownThread({
       if (plan.kind === "already") {
         return ok({ already: true, id: standDownRowId({ row: plan.row }) });
       }
-      const appended = deps.append({ event: plan.row });
+      const appended = await deps.append({ event: plan.row });
       if (appended.isErr()) {
         return err(WitnessStandDownErrors.journal({ cause: appended.error }));
       }

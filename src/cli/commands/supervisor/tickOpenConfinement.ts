@@ -5,6 +5,7 @@
  */
 import { quietLauncherEnv } from "#lib/launcherEnv.js";
 
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import {
   CONFINED_SEATING_LINE,
   type ConfinedReadingPlan,
@@ -34,21 +35,27 @@ export interface ConfinedOpen {
  * to it, so every child runs under it, a reading that would act on the world is withheld, and a monitor runs
  * without `--fire`.
  *
- * @param deps the ambient state home this process resolves from its environment, and the clock
+ * @param deps the ambient state home this process resolves from its environment, the clock, and the recipe registers
+ *   the bump-drive selection reads
  * @param home the `--home` the open was given, when it was given one
  * @returns the confinement, the readings to run under it, and their environment
  */
-export function confinedOpen({
+export async function confinedOpen({
   deps,
   home,
   seat,
 }: {
-  deps: { defaultHome: () => string; scratch: { now: () => string } };
+  deps: { defaultHome: () => string; scratch: { now: () => string }; recipe: RecipeStorePorts };
   home: string | undefined;
   seat: Pick<TickSeat, "landingRepos" | "loopSessionKey">;
-}): ConfinedOpen {
+}): Promise<ConfinedOpen> {
   const confinement = tickConfinement({ ambientHome: deps.defaultHome(), home });
-  const driven = tickOpenReadings({ home: confinement.home, nowIso: deps.scratch.now(), seat });
+  const driven = await tickOpenReadings({
+    home: confinement.home,
+    nowIso: deps.scratch.now(),
+    recipe: deps.recipe,
+    seat,
+  });
   return {
     confinement,
     drivenLines: driven.lines,

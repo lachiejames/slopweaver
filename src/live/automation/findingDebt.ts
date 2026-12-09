@@ -1,16 +1,18 @@
 /**
- * A finding a failed firing OWES the board: the exact `handover register` argv that did not land, kept on disk
- * until a row by that slug is on the board.
+ * A finding a failed firing OWES the board: the exact `handover register` argv that did not land, kept in the store's
+ * `recipe-finding-debts` register (`./findingDebtPort.ts`, one row per finding slug) until a row by that slug is on
+ * the board. The retired `$SLOPWEAVER_HOME/live/recipe/finding-debt/` directory is imported once
+ * (`./findingDebtHomeImport.ts`) and never read again.
  *
- * ## Why a file, and not a released hold or a diagnostic
+ * ## Why a durable record, and not a released hold or a diagnostic
  *
  * A held row whose finding never registered stands on a slug no board row carries, and no supervisor tick reads a
  * held recipe — so the breakage is invisible. Taking the hold back off instead lets a `write` or `read-write`
  * recipe run its effect again on a firing nobody has looked at, which the exactly-once contract forbids. And a
- * diagnostic is gone the moment the process exits. So the hold stays and the OBLIGATION persists: one
- * `<finding>.json` here per slug, which `automation run-due` retries on every tick and clears only once the
- * board holds a row by that slug (`../../cli/commands/automation/findingDebtRetry.ts`). The same file covers a
- * failure beneath the owner's own hold, which names no finding and so leaves nothing else behind.
+ * diagnostic is gone the moment the process exits. So the hold stays and the OBLIGATION persists: one row per slug,
+ * which `automation run-due` retries on every tick and clears only once the board holds a row by that slug
+ * (`../../cli/commands/automation/findingDebtRetry.ts`). The same record covers a failure beneath the owner's own
+ * hold, which names no finding and so leaves nothing else behind.
  *
  * ## The board, not the exit code, says whether the finding landed
  *
@@ -18,25 +20,25 @@
  * is already there. So every reader asks {@link findingOnBoard}, and a readable row clears the debt whatever any
  * exit code said. One that is there but will not read does NOT clear it: the hold reads the row the same way and
  * stands on it, so the debt keeps failing every tick, naming the slug, until somebody repairs the row.
+ *
+ * ## A row that will not read is named, never skipped
+ *
+ * The register stores each row as the JSON it was handed and decodes it here, so a row this build cannot read as a
+ * debt — a retired file that was torn, renamed or hand-edited, imported as-is — is named in `unread` beside the debts
+ * that did read, and can still be replaced or cleared by its revision.
  */
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
-
-import { errorMessage } from "#lib/errorMessage.js";
 import { isRecord } from "#lib/parsers.js";
-import { isAbsentError, nonBlockingFileBytes } from "#lib/presentFile.js";
-import { err, ok, type Result } from "#lib/result.js";
-import { safeJsonParse } from "#lib/safeJson.js";
-import { writeFileAtomic } from "#lib/writeAtomic.js";
+import type { Result } from "#lib/result.js";
 
 import { readDerivedRowState } from "../../handover/rowState.js";
 import { isSafeSlug } from "../../handover/runStore.js";
 import { stateHomePaths } from "../../stateHome.js";
-import { RecipeErrors, type RecipeFindingDebtError } from "./errors.js";
+import type { RecipeError } from "./errors.js";
+import type { FindingDebtPort } from "./findingDebtPort.js";
 
 /** One owed finding: the row it is for, and the argv that registers it. */
 export interface FindingDebt {
-  /** The finding's slug — also the file's name. */
+  /** The finding's slug — also the row's key. */
   readonly finding: string;
   /** The recipe whose failure owes it. */
   readonly recipeId: string;
@@ -46,23 +48,11 @@ export interface FindingDebt {
   readonly recordedIso: string;
 }
 
-/** What one read of the debt directory found. */
+/** What one read of the register found. */
 export interface FindingDebts {
   readonly debts: readonly FindingDebt[];
-  /** Files that would not read as a debt — named, never skipped silently. */
+  /** The keys of rows that would not read as a debt — named, never skipped silently. */
   readonly unread: readonly string[];
-  /** Why the directory itself would not list, so NOTHING owed is known; `null` when it listed or is absent. */
-  readonly unlisted: string | null;
-}
-
-/**
- * Where the owed findings live.
- *
- * @param home the state home
- * @returns `$home/live/recipe/finding-debt`
- */
-export function findingDebtDir({ home }: { readonly home: string }): string {
-  return join(stateHomePaths({ home }).live.recipe.root, "finding-debt");
 }
 
 /**
@@ -102,40 +92,71 @@ export function findingOnBoard({ home, finding }: { readonly home: string; reado
 }
 
 /**
- * Persist one owed finding, replacing any earlier record of the same slug.
+ * Record one owed finding, replacing any earlier record of the same slug.
  *
- * @param home the state home
+ * @param home the state home whose store holds the register
  * @param debt what is owed
+ * @param findingDebts the register's port
  * @returns nothing, or why it did not write
  */
-export function recordFindingDebt({
+export async function recordFindingDebt({
   home,
   debt,
+  findingDebts,
 }: {
   readonly home: string;
   readonly debt: FindingDebt;
-}): Result<void, RecipeFindingDebtError> {
-  const path = join(findingDebtDir({ home }), `${debt.finding}.json`);
-  if (!isSafeSlug({ slug: debt.finding })) {
-    return err(RecipeErrors.findingDebtNotWritten({ detail: "the finding is not a safe slug", path }));
-  }
-  try {
-    mkdirSync(findingDebtDir({ home }), { recursive: true });
-    writeFileAtomic({ contents: `${JSON.stringify(debt)}\n`, path });
-    return ok(undefined);
-  } catch (cause) {
-    return err(RecipeErrors.findingDebtNotWritten({ detail: errorMessage({ error: cause }), path }));
-  }
+  readonly findingDebts: FindingDebtPort;
+}): Promise<Result<void, RecipeError>> {
+  return findingDebts.record({ debt, home });
 }
 
-/** Decode one debt file's text, or `null` when it is not one. */
-function decodeDebt({ text, label }: { text: string; label: string }): FindingDebt | null {
-  let value: unknown;
-  try {
-    value = safeJsonParse({ label, text });
-  } catch {
-    return null;
-  }
+/**
+ * Every owed finding, in slug order, with the rows that would not read as one.
+ *
+ * @param home the state home whose store holds the register
+ * @param findingDebts the register's port
+ * @returns the debts and the unread keys, or why the register could not be read at all
+ */
+export async function readFindingDebts({
+  home,
+  findingDebts,
+}: {
+  readonly home: string;
+  readonly findingDebts: FindingDebtPort;
+}): Promise<Result<FindingDebts, RecipeError>> {
+  return findingDebts.readAll({ home });
+}
+
+/**
+ * Remove one owed finding, once the board holds its row.
+ *
+ * @param home the state home whose store holds the register
+ * @param finding the slug whose debt is paid
+ * @param findingDebts the register's port
+ * @returns nothing, or why it did not remove
+ */
+export async function clearFindingDebt({
+  home,
+  finding,
+  findingDebts,
+}: {
+  readonly home: string;
+  readonly finding: string;
+  readonly findingDebts: FindingDebtPort;
+}): Promise<Result<void, RecipeError>> {
+  return findingDebts.clear({ finding, home });
+}
+
+/**
+ * Decode one stored row as a debt filed under `key`, or `null` when it is not one — a field missing or mistyped, or a
+ * debt naming a finding other than its own key.
+ *
+ * @param key the row's key, the finding slug it was filed under
+ * @param value the stored JSON
+ * @returns the debt, or `null`
+ */
+export function decodeFindingDebt({ key, value }: { key: string; value: unknown }): FindingDebt | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -145,71 +166,8 @@ function decodeDebt({ text, label }: { text: string; label: string }): FindingDe
   }
   const args = argv.filter((arg): arg is string => typeof arg === "string");
   const fieldsOk = typeof finding === "string" && typeof recipeId === "string" && typeof recordedIso === "string";
-  if (args.length !== argv.length || !fieldsOk) {
+  if (args.length !== argv.length || !fieldsOk || finding !== key) {
     return null;
   }
   return { argv: args, finding, recipeId, recordedIso };
-}
-
-/**
- * Every owed finding, in file-name order. A missing directory owes nothing; one that will not list says why.
- *
- * @param home the state home
- * @returns the debts, the files that would not read as one, and why the directory would not list
- */
-export function readFindingDebts({ home }: { readonly home: string }): FindingDebts {
-  const dir = findingDebtDir({ home });
-  let names: string[];
-  try {
-    names = readdirSync(dir);
-  } catch (cause) {
-    // Only a directory genuinely not there owes nothing: `existsSync` answers false on EACCES too.
-    if (isAbsentError({ error: cause, path: dir })) {
-      return { debts: [], unlisted: null, unread: [] };
-    }
-    return { debts: [], unlisted: `${dir} would not list: ${errorMessage({ error: cause })}`, unread: [] };
-  }
-  const debts: FindingDebt[] = [];
-  const unread: string[] = [];
-  for (const name of names.filter((file) => file.endsWith(".json")).toSorted()) {
-    const path = join(dir, name);
-    let text: string;
-    try {
-      // Non-blocking, since a FIFO would hang the tick, and strict, since a repaired byte is a debt misread.
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(nonBlockingFileBytes({ path }));
-    } catch {
-      unread.push(name);
-      continue;
-    }
-    const debt = decodeDebt({ label: path, text });
-    if (debt === null || `${debt.finding}.json` !== name) {
-      unread.push(name);
-      continue;
-    }
-    debts.push(debt);
-  }
-  return { debts, unlisted: null, unread };
-}
-
-/**
- * Remove one owed finding, once the board holds its row.
- *
- * @param home the state home
- * @param finding the slug whose debt is paid
- * @returns nothing, or why it did not remove
- */
-export function clearFindingDebt({
-  home,
-  finding,
-}: {
-  readonly home: string;
-  readonly finding: string;
-}): Result<void, RecipeFindingDebtError> {
-  const path = join(findingDebtDir({ home }), `${finding}.json`);
-  try {
-    rmSync(path, { force: true });
-    return ok(undefined);
-  } catch (cause) {
-    return err(RecipeErrors.findingDebtNotWritten({ detail: errorMessage({ error: cause }), path }));
-  }
 }

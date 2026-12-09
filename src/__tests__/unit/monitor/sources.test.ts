@@ -25,10 +25,12 @@ import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort, unavailableCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryFleetHealthShownPort } from "../../handSingletonStoresFixture.js";
+import { memoryMonitorStorePorts } from "../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
+import { memoryRepairTakePort } from "../../recipeStore/repairTakeFake.js";
 
 import { firing, unmeasurable } from "./readings.js";
 
@@ -52,6 +54,7 @@ async function readAll({
 } = {}): Promise<readonly MonitorReading[]> {
   const observations = await readAllMonitors({
     inputs: {
+      ...memoryMonitorStorePorts({ now: () => new Date(0) }),
       claudeProjectsDir: join(home, "claude-projects"),
       fleetCapPort,
       orgHealthPort: memoryOrgHealthPort(),
@@ -106,6 +109,7 @@ describe("readAllMonitors", () => {
     const { calls, processes } = balloonedFseventsd();
     const observations = await readAllMonitors({
       inputs: {
+        ...memoryMonitorStorePorts({ now: () => new Date(0) }),
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
@@ -133,6 +137,7 @@ describe("readAllMonitors", () => {
   it("reads only the monitor --only names, and answers it unmeasurable on a home with no capacity reading", async () => {
     const observations = await readAllMonitors({
       inputs: {
+        ...memoryMonitorStorePorts({ now: () => new Date(0) }),
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
@@ -250,6 +255,7 @@ describe("readAllMonitors — secret-absent", () => {
   async function secretReading(): Promise<MonitorReading> {
     const [observation] = await readAllMonitors({
       inputs: {
+        ...memoryMonitorStorePorts({ now: () => new Date(0) }),
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
@@ -305,23 +311,25 @@ describe("readRepairs", () => {
     );
   }
 
-  it("names the live row repairing each stopped recipe, and reads no take for a recipe that is not stopped", () => {
+  it("names the live row repairing each stopped recipe, and reads no take for a recipe that is not stopped", async () => {
     liveRow({ row: "fix-a" });
-    unwrap(appendRepairTake({ home, take: { recipeId: "a", row: "fix-a", takenIso: NOW_ISO } }));
-    unwrap(appendRepairTake({ home, take: { recipeId: "b", row: "no-such-row", takenIso: NOW_ISO } }));
+    const repairs = memoryRepairTakePort();
+    unwrap(await appendRepairTake({ home, repairs, take: { recipeId: "a", row: "fix-a", takenIso: NOW_ISO } }));
+    unwrap(await appendRepairTake({ home, repairs, take: { recipeId: "b", row: "no-such-row", takenIso: NOW_ISO } }));
 
-    const reading = readRepairs({ home, stopped: new Set(["a"]) });
+    const reading = await readRepairs({ home, repairs, stopped: new Set(["a"]) });
 
     expect([[...reading.taken], reading.problem]).toEqual([[["a", "fix-a"]], undefined]);
   });
 
-  it("keeps every take that reads, and names the register line that did not", () => {
+  it("keeps every take that reads, and names the register line that did not", async () => {
     liveRow({ row: "fix-a" });
+    // A torn line reaches the register the one way it still can: the retired file's one-time import keeps it byte-exact.
     const path = stateHomePaths({ home }).live.recipe.repairsJsonl;
-    unwrap(appendRepairTake({ home, take: { recipeId: "a", row: "fix-a", takenIso: NOW_ISO } }));
-    writeFileSync(path, "{ not json\n", { flag: "a" });
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify({ recipeId: "a", row: "fix-a", takenIso: NOW_ISO })}\n{ not json\n`);
 
-    const reading = readRepairs({ home, stopped: new Set(["a"]) });
+    const reading = await readRepairs({ home, repairs: memoryRepairTakePort(), stopped: new Set(["a"]) });
 
     expect([[...reading.taken], reading.problem]).toEqual([
       [["a", "fix-a"]],

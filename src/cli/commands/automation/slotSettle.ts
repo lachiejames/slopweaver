@@ -31,7 +31,6 @@ import {
   slotIsRetired,
 } from "../../../live/automation/slotAttempt.js";
 import { settleSlotAttempt } from "../../../live/automation/slotSettlement.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { EXIT_DEFERRED, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../exitCodes.js";
 import { deadLetter, refusedLine, type SlotSettlement } from "./slotDeadLetter.js";
 import { holdOnFailure } from "./slotFailureHold.js";
@@ -47,9 +46,9 @@ import type { SlotRunDeps } from "./slotRun.js";
  * with a `deferred` outcome, which `../../../live/automation/slotAttempt.ts#judgeSlotAttempt` reads as `open` at
  * the SAME attempt number: the give-back is unchanged, and the firing now says why it did not run.
  *
- * It used to `releaseSlotAttempt`, which `rmSync`s the row. MEASURED: `vulnfix-digest-acme-admin`
+ * It used to `releaseSlotAttempt`, which deletes the row. MEASURED: `vulnfix-digest-acme-admin`
  * deferred every slot for two days on a top-up generation whose session had died, and the ONLY trace
- * anywhere was the tick's own stdout — `definition-runs.json` still read the last firing that actually ran,
+ * anywhere was the tick's own stdout — the definition-runs register still read the last firing that actually ran,
  * `exitCode: 0`, so "has posted nothing for two days" and "posted fine" were the same bytes to every reader
  * downstream. A deferral that deletes its own evidence is the silence, not the deferral.
  *
@@ -61,7 +60,7 @@ import type { SlotRunDeps } from "./slotRun.js";
  * @param nowIso the reference instant
  * @returns whether the give-back persisted, and the line to print
  */
-function giveTheAttemptBack({
+async function giveTheAttemptBack({
   attempt,
   definition,
   deps,
@@ -75,13 +74,14 @@ function giveTheAttemptBack({
   detail: string;
   home: string;
   nowIso: string;
-}): SlotSettlement {
-  const settled = settleSlotAttempt({
+}): Promise<SlotSettlement> {
+  const settled = await settleSlotAttempt({
     holderToken: attempt.holderToken,
     home,
     nowIso,
     outcome: { detail, kind: "deferred", settledAtIso: nowIso },
     recipeId: definition.recipeId,
+    slotAttempts: deps.recipe.slotAttempts,
     slotIso: attempt.slotIso,
   });
   if (settled.isErr()) {
@@ -186,7 +186,7 @@ async function settleFailure({
   readonly nowIso: string;
 }): Promise<SlotSettlement> {
   const retryNotBeforeIso = retryFloorIso({ attempt, definition, nowIso });
-  const settled = finishSettlement({
+  const settled = await finishSettlement({
     attempt,
     definition,
     deps,
@@ -233,7 +233,7 @@ function retryFloorIso({
  * The exit code a retired firing is stamped with: the verb's own on a success, and 1 on a death.
  *
  * A death has no exit code of its own — nothing returned one, which is the whole reason the firing died —
- * and `definition-runs.json` reports this field so a row failing every firing is visible without reading a
+ * and the definition-runs register reports this field so a row failing every firing is visible without reading a
  * log. A 1 says "this firing did not succeed", which is exactly true of both death reasons.
  */
 function retiredExitCode({ outcome }: { outcome: RecipeSlotOutcome }): number {
@@ -243,8 +243,8 @@ function retiredExitCode({ outcome }: { outcome: RecipeSlotOutcome }): number {
   return 1;
 }
 
-/** Write the outcome, stamp the watermark when the firing is retired, and compose the line. */
-function finishSettlement({
+/** Stamp a retired firing's run and watermark, saying each refusal on the diagnostic channel; true once it landed. */
+async function stampRetiredFiring({
   attempt,
   definition,
   deps,
@@ -258,14 +258,47 @@ function finishSettlement({
   home: string;
   nowIso: string;
   outcome: RecipeSlotOutcome;
-}): SlotSettlement {
+}): Promise<boolean> {
+  const stamped = await recordRecipeDefinitionRun({
+    definitionRuns: deps.recipe.definitionRuns,
+    home,
+    nowIso,
+    recipeId: definition.recipeId,
+    run: { exitCode: retiredExitCode({ outcome }), lastRunAtIso: nowIso, watermarkIso: attempt.slotIso },
+  });
+  if (stamped.isErr()) {
+    stamped.error.forEach((problem) => {
+      deps.writeDiagnostic(problem);
+    });
+    return false;
+  }
+  return true;
+}
+
+/** Write the outcome, stamp the watermark when the firing is retired, and compose the line. */
+async function finishSettlement({
+  attempt,
+  definition,
+  deps,
+  home,
+  nowIso,
+  outcome,
+}: {
+  attempt: RecipeSlotAttempt;
+  definition: RecipeDefinition;
+  deps: SlotRunDeps;
+  home: string;
+  nowIso: string;
+  outcome: RecipeSlotOutcome;
+}): Promise<SlotSettlement> {
   let failed = false;
-  const settled = settleSlotAttempt({
+  const settled = await settleSlotAttempt({
     holderToken: attempt.holderToken,
     home,
     nowIso,
     outcome,
     recipeId: definition.recipeId,
+    slotAttempts: deps.recipe.slotAttempts,
     slotIso: attempt.slotIso,
   });
   if (settled.isErr()) {
@@ -282,21 +315,9 @@ function finishSettlement({
       }),
     };
   }
-  const stamped = recordRecipeDefinitionRun({
-    home,
-    nowIso,
-    path: stateHomePaths({ home }).live.recipe.definitionRunsJson,
-    recipeId: definition.recipeId,
-    run: { exitCode: retiredExitCode({ outcome }), lastRunAtIso: nowIso, watermarkIso: attempt.slotIso },
-  });
-  if (stamped.isErr()) {
-    failed = true;
-    stamped.error.forEach((problem) => {
-      deps.writeDiagnostic(problem);
-    });
-  }
+  const stamped = await stampRetiredFiring({ attempt, definition, deps, home, nowIso, outcome });
   return {
-    failed,
+    failed: failed || !stamped,
     line: refusedLine({
       recipeId: definition.recipeId,
       slotIso: attempt.slotIso,

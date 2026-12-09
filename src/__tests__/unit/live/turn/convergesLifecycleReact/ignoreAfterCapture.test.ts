@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ignoredAskIndicatorPlan } from "../../../../../cli/commands/turn/ignoreIndicators.js";
-import { ok } from "../../../../../lib/result.js";
+import { ok, unwrap } from "../../../../../lib/result.js";
 import type { AskLifecycle } from "../../../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent, capturedAskFor } from "../../../../../live/ask/store.js";
 import { PENDING_ROUTE_STEPS, SUBAGENT_TURN_STEPS } from "../../../../../live/turn/answer.js";
@@ -16,6 +16,7 @@ import {
   type TerminalReaction,
 } from "../../../../../live/turn/indicators.js";
 import { liveIndicatorSeams } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import { reactingTransport } from "../../../../reactingTransportFake.js";
 import { CAPTURE, CHROME, PROVENANCE, STOPPED, tempHome, useTempHomes } from "./harness.js";
@@ -156,6 +157,7 @@ describe("convergesLifecycleReact — ignore, after capture", () => {
     const standing = new Map([[IGNORED.messageTs, reactions]]);
     const seams = liveIndicatorSeams({
       askIdentity: IGNORED,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home: tempHome(),
       provenance: PROVENANCE,
@@ -175,21 +177,28 @@ describe("convergesLifecycleReact — ignore, after capture", () => {
   });
 });
 
-/** The fold the ignore plan reads is a real on-disk round trip, not a hand-built entry. */
+/** The fold the ignore plan reads is a real ledger round trip, not a hand-built entry. */
 describe("convergesLifecycleReact — the fold the ignore plan reads", () => {
-  it("finds the captured ask a `turn ignore` is about", () => {
+  it("finds the captured ask a `turn ignore` is about", async () => {
     const home = tempHome();
-    appendAskLifecycleEvent({
-      event: { ...IGNORED, kind: "captured", surface: "dm", tsIso: "2026-08-24T14:20:00.000Z", userId: "U_OWNER" },
-      home,
-    });
+    const asks = inMemoryAskLedgers().ledgers.asks;
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: { ...IGNORED, kind: "captured", surface: "dm", tsIso: "2026-08-24T14:20:00.000Z", userId: "U_OWNER" },
+        home,
+      }),
+    );
 
-    const entry = capturedAskFor({ channel: IGNORED.channel, home, messageTs: IGNORED.messageTs });
+    const entry = unwrap(await capturedAskFor({ asks, channel: IGNORED.channel, home, messageTs: IGNORED.messageTs }));
 
-    expect(entry?.state).toBe("captured");
+    expect(entry!.state).toBe("captured");
   });
 
-  it("finds nothing for an ask that was never captured", () => {
-    expect(capturedAskFor({ channel: IGNORED.channel, home: tempHome(), messageTs: "1.1" })).toBeUndefined();
+  it("finds nothing for an ask that was never captured", async () => {
+    const asks = inMemoryAskLedgers().ledgers.asks;
+    expect(unwrap(await capturedAskFor({ asks, channel: IGNORED.channel, home: tempHome(), messageTs: "1.1" }))).toBe(
+      undefined,
+    );
   });
 });

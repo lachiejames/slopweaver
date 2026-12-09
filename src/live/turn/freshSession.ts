@@ -111,17 +111,19 @@ export async function launchFreshVisibleSession({
   harness: HarnessName;
   launcher: SessionLauncher;
   plan: VisibleSessionPlan;
-  beforeDelivery: (options: { readonly session: FreshVisibleSessionRef }) => Result<void, string>;
+  beforeDelivery: (options: { readonly session: FreshVisibleSessionRef }) => Promise<Result<void, string>>;
 }): Promise<Result<FreshSessionLaunched, FreshSessionLaunchFailure>> {
   const progress: { prepared: FreshVisibleSessionRef | undefined; recorded: boolean } = {
     prepared: undefined,
     recorded: false,
   };
   const launched = await launcher.open({
-    resolveInitialMessage: ({ address }) => {
+    // Async because the record it writes is a store row: the launcher awaits it before a single character of the
+    // pickup is sent.
+    resolveInitialMessage: async ({ address }) => {
       const session = freshSessionRefOf({ address, harness, plan });
       progress.prepared = session;
-      const written = beforeDelivery({ session });
+      const written = await beforeDelivery({ session });
       if (written.isErr()) {
         return err(written.error);
       }

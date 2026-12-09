@@ -47,7 +47,7 @@ This one has been misread as a regression twice, so it is worth stating flatly: 
 is computed from the durable watermark **as it stood before the sweep ran**, and the advance is written
 **after**. So within a single report, `window.oldestExclusiveTs` sitting at some old instant is not evidence
 of anything, however complete that same report says the sweep was. The advance is only observable in the
-state file (`live/slack/recovery-sweep.json`'s `completedThroughTs`) or in the NEXT sweep's window.
+state row (the store's `slack-recovery-sweep`, its `completedThroughTs`) or in the NEXT sweep's window.
 
 Measured: a fresh loop's first sweep reported `completeness: "complete"` with
 `oldestExclusiveTs 1787661513.652999` (about nineteen hours earlier) and was read as "the watermark has not advanced". It

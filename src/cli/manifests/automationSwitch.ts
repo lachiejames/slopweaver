@@ -20,7 +20,7 @@ export const automationSwitchManifest: Readonly<Record<string, VerbManifestEntry
       parseRejectIsIoFree: true,
       summary:
         "Turn ONE automation off on the owner's anchored words: writes only the row's `enabled` under the definition " +
-        "hold lock, prints the change first, and journals who asked in `live/recipe/switches.jsonl`, so `automation " +
+        "hold lock, prints the change first, and journals who asked in the store's `recipe-switches`, so `automation " +
         "due` reads it OFF · disabled. `--dry-run` prints the change and writes nothing",
       usage: RECIPE_DISABLE_USAGE,
     },
@@ -38,7 +38,7 @@ export const automationSwitchManifest: Readonly<Record<string, VerbManifestEntry
       parseRejectIsIoFree: true,
       summary:
         "Turn ONE automation on on the owner's anchored words: writes only the row's `enabled` under the definition " +
-        "hold lock, prints the change first, and journals who asked in `live/recipe/switches.jsonl`, so `automation " +
+        "hold lock, prints the change first, and journals who asked in the store's `recipe-switches`, so `automation " +
         "due` reads it on its cadence. Refused on a held row, whose hold outranks `enabled`. `--dry-run` writes nothing",
       usage: RECIPE_ENABLE_USAGE,
     },

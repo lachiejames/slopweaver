@@ -17,8 +17,10 @@ import { lateSignalLine, openRunDueSignalTrap } from "../../../../../cli/command
 import type { SlotRunDeps } from "../../../../../cli/commands/automation/slotRun.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../../live/automation/definition.js";
 import { RESYNC_KIND } from "../../../../../live/automation/kinds.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { beginSlotAttempt, readSlotAttempt } from "../../../../../live/automation/slotLedger.js";
 import { UNREACHED_FLEET_CEILING_SEAMS } from "../../../../fleetCeilingSeamsFake.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 import { fakeRunDueSignalProcess } from "../../../../runDueSignalFake.js";
 
 const SLOT = "2026-09-27T07:00:00.000Z";
@@ -48,10 +50,14 @@ const RESYNC: RecipeDefinition = {
 
 const homes: string[] = [];
 
+/** The ONE in-memory recipe store a test's edges share, fresh for each test. */
+let store: RecipeStorePorts = memoryRecipeStorePorts();
+
 afterEach(() => {
   homes.splice(0).forEach((home) => {
     rmSync(home, { force: true, recursive: true });
   });
+  store = memoryRecipeStorePorts();
 });
 
 /** A fresh throwaway home. */
@@ -76,7 +82,10 @@ function rowDeps({
     now: () => NOW,
     out,
     processAlive: () => true,
+    // No metrics-push row reaches these attempts, so a handoff that names a path and reads nothing back is enough.
+    metricsPushHandoff: { pathFor: () => ok("/handoff/unused.json"), read: () => ok({}) },
     promptChannel: () => undefined,
+    recipe: store,
     register: () => Promise.resolve(0),
     runAlertDigestRead: failedLeg,
     runAlertSummaryRead: failedLeg,
@@ -96,6 +105,7 @@ function slotDepsOf({ deps }: { deps: RecipeRunDueDeps }): SlotRunDeps {
     mintId: deps.mintId,
     now: deps.now,
     processAlive: deps.processAlive,
+    recipe: deps.recipe,
     register: deps.register,
     writeDiagnostic: deps.writeDiagnostic,
   };
@@ -121,7 +131,11 @@ describe("admitRunAndSettle", () => {
     expect(ran.started).toBe(true);
     expect(fake.installed).toEqual(["SIGHUP", "SIGINT", "SIGTERM"]);
     expect(fake.exits).toEqual([]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      )!.outcome,
+    ).toEqual({
       exitCode: 0,
       kind: "succeeded",
       settledAtIso: NOW,
@@ -131,7 +145,8 @@ describe("admitRunAndSettle", () => {
   it("takes no firing once a signal retirement is under way anywhere in the process", async () => {
     const outerHome = freshHome();
     const outer = unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
+        slotAttempts: store.slotAttempts,
         holder: "recipe run-due",
         holderPid: 4242,
         holderToken: "tok-outer",
@@ -140,7 +155,8 @@ describe("admitRunAndSettle", () => {
         nowIso: "2026-09-27T07:00:05.000Z",
         processAlive: () => true,
         recipeId: BACKUP.recipeId,
-        slotIso: SLOT,
+        // The test's one store holds both homes' rows, so the outer run holds another firing and SLOT stays free.
+        slotIso: "2026-09-27T08:00:00.000Z",
       }),
     );
     if (outer.kind !== "taken") {
@@ -165,14 +181,19 @@ describe("admitRunAndSettle", () => {
     });
 
     expect(ran).toEqual({ outcomes: [], stampFailed: false, started: false });
-    expect(unwrap(readSlotAttempt({ home, recipeId: BACKUP.recipeId, slotIso: SLOT }))).toBe(null);
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      ),
+    ).toBe(null);
     expect(fake.exits).toEqual([143]);
   });
 
   it("traps nothing for a SEATED row, whose attempt belongs to the seat rather than to this effect", async () => {
     const home = freshHome();
     unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
+        slotAttempts: store.slotAttempts,
         holder: "recipe seat",
         holderPid: null,
         holderToken: "seat-tok",
@@ -200,7 +221,9 @@ describe("admitRunAndSettle", () => {
 
     // Admitted through the SEAT's token — its run stamp is this call's — and still nothing was trapped.
     expect(ran.started).toBe(true);
-    const stored = unwrap(readSlotAttempt({ home, recipeId: RESYNC.recipeId, slotIso: SLOT }))!;
+    const stored = unwrap(
+      await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RESYNC.recipeId, slotIso: SLOT }),
+    )!;
     expect(stored.holderToken).toBe("seat-tok");
     expect(stored.runStartedAtIso).toBe(NOW);
     expect(fake.installed).toEqual([]);
@@ -209,7 +232,8 @@ describe("admitRunAndSettle", () => {
   it("never retires a SEATED row's attempt on a signal, even once a run-here row installed the handlers", async () => {
     const home = freshHome();
     unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
+        slotAttempts: store.slotAttempts,
         holder: "recipe seat",
         holderPid: null,
         holderToken: "seat-tok",
@@ -263,7 +287,11 @@ describe("admitRunAndSettle", () => {
     expect(fake.installed).toEqual(["SIGHUP", "SIGINT", "SIGTERM"]);
     expect(fake.exits).toEqual([143]);
     expect(fake.diag).toEqual([lateSignalLine({ signal: "SIGTERM" })]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: RESYNC.recipeId, slotIso: SLOT }))!.holderToken).toBe("seat-tok");
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RESYNC.recipeId, slotIso: SLOT }),
+      )!.holderToken,
+    ).toBe("seat-tok");
     expect(fired).toBe(true);
   });
 });

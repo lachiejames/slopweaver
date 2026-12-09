@@ -6,8 +6,6 @@
  * params beyond `{ producer }` (a row never names a command), the slot → UTC-day mapping (a local-time cadence
  * covers the UTC day its instant falls on), and the exact argv each leg gets — `--allow-late` is built in, never a
  * row's choice.
- *
- * deleted-with-code: BORROWED_SDLC_PRODUCER
  */
 import { describe, expect, it } from "vitest";
 
@@ -83,15 +81,15 @@ describe("slotUtcDay", () => {
 
 describe("the two legs", () => {
   const plan = unwrap(planMetricsPush({ definition: row() }));
+  const HANDOFF = "/run/slopweaver-501/home-key/metrics-push";
+  const PAYLOAD = `${HANDOFF}/delivery-metrics/2026-09-16.json`;
 
-  it("writes the payload under the state home, named for the row and the day", () => {
-    expect(metricsPushPayloadPath({ home: HOME, recipeId: "delivery-metrics", slotIso: SLOT })).toBe(
-      "/home/x/live/recipe/metrics-push/delivery-metrics/2026-09-16.json",
-    );
+  it("hands the payload over in the runtime handoff directory, named for the row and the day", () => {
+    expect(metricsPushPayloadPath({ handoffDir: HANDOFF, recipeId: "delivery-metrics", slotIso: SLOT })).toBe(PAYLOAD);
   });
 
   it("produces exactly the slot's day for the row's producer into that file", () => {
-    expect(metricsPushProduceArgv({ home: HOME, plan, slotIso: SLOT })).toEqual([
+    expect(metricsPushProduceArgv({ home: HOME, payloadPath: PAYLOAD, plan, slotIso: SLOT })).toEqual([
       "node",
       "slopweaver",
       "datadog",
@@ -101,24 +99,24 @@ describe("the two legs", () => {
       "--day",
       "2026-09-16",
       "--out",
-      "/home/x/live/recipe/metrics-push/delivery-metrics/2026-09-16.json",
+      PAYLOAD,
       "--home",
       HOME,
     ]);
   });
 
   it("submits that file with --allow-late built in, and --dry-run only when asked", () => {
-    expect(metricsPushSubmitArgv({ dryRun: false, home: HOME, plan, slotIso: SLOT })).toEqual([
+    expect(metricsPushSubmitArgv({ dryRun: false, home: HOME, payloadPath: PAYLOAD })).toEqual([
       "node",
       "slopweaver",
       "datadog",
       "submit",
       "--series",
-      "/home/x/live/recipe/metrics-push/delivery-metrics/2026-09-16.json",
+      PAYLOAD,
       "--allow-late",
       "--home",
       HOME,
     ]);
-    expect(metricsPushSubmitArgv({ dryRun: true, home: HOME, plan, slotIso: SLOT }).at(-1)).toBe("--dry-run");
+    expect(metricsPushSubmitArgv({ dryRun: true, home: HOME, payloadPath: PAYLOAD }).at(-1)).toBe("--dry-run");
   });
 });

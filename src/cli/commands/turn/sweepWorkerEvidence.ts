@@ -5,8 +5,12 @@
  * reads of the worker's own session, each consulted in exactly one narrow case, and neither decides a
  * finding on its own — `../../../live/turn/dispatch.ts`'s `sweepDecision` does.
  */
+import { err, ok, type Result } from "#lib/result.js";
+
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
 import type { AskLifecycle, DispatchedEvent } from "../../../live/ask/lifecycle.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import { type FreshDispatchRecord, unwitnessedPickupCorroboration } from "../../../live/turn/dispatch.js";
 import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
@@ -70,14 +74,18 @@ export async function readyWorkerAlivePastLease({
  * @param home the resolved state home
  * @param nowIso the current instant
  * @param record this generation's dispatch record, naming the workspace to ask about
+ * @param asks the ask lifecycle the witness is appended to
+ * @returns nothing, or the ask ledger's refusal of the append
  */
 export async function reconcileUnwitnessedDispatch({
+  asks,
   deps,
   entry,
   home,
   nowIso,
   record,
 }: {
+  asks: AskLifecyclePort;
   deps: {
     readonly latestSubmittedMessage: (input: { session: FreshVisibleSessionRef }) => Promise<string | undefined>;
     readonly writeLine: (input: { line: string }) => void;
@@ -86,20 +94,25 @@ export async function reconcileUnwitnessedDispatch({
   home: string;
   nowIso: string;
   record: FreshDispatchRecord | undefined;
-}): Promise<void> {
+}): Promise<Result<void, AskLedgerError>> {
   if (entry.state !== "dispatch-unwitnessed" || record === undefined) {
-    return;
+    return ok(undefined);
   }
   const reason = unwitnessedPickupCorroboration({
     askIdentity: entry,
     latestSubmittedMessage: await deps.latestSubmittedMessage({ session: record.session }),
   });
   if (reason === undefined) {
-    return;
+    return ok(undefined);
   }
-  appendAskLifecycleEvent({
+  const appended = await appendAskLifecycleEvent({
+    asks,
     event: { ...askIdentityOf({ source: entry }), kind: "dispatch-witnessed", reason, tsIso: nowIso },
     home,
   });
+  if (appended.isErr()) {
+    return err(appended.error);
+  }
   deps.writeLine({ line: `dispatch-witnessed (reconciled): ${entry.channel}/${entry.messageTs} — ${reason}` });
+  return ok(undefined);
 }

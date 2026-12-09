@@ -8,7 +8,7 @@ after the owner's priorities' own cards. The security-fix top-up once stood on t
 This is the other card; every monitor: [the monitors](the-monitors.md). It stands every day only while the owner has not
 answered it: once the owner answers one, it stays down until its hold is lifted or placed again (below).
 
-- **What it reads.** Every definition under `$SLOPWEAVER_HOME/live/recipe/definitions/`, through `standingHoldOf`
+- **What it reads.** Every row of the store's `recipe-definitions` register, through `standingHoldOf`
   (`src/automations/health.ts`). It fires on a hold answering `owner` — one with no finding, which only the owner's word
   clears — whatever `enabled` says. A row merely disabled with no hold is one the owner switched off for good, and a `fix`
   hold is a broken row a seat repairs: neither fires (`src/monitor/automationHeldOnYou.ts`).

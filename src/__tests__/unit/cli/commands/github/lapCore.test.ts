@@ -9,9 +9,9 @@ import {
   stepEnvironment,
 } from "../../../../../cli/commands/github/lapCore.js";
 import { lapLockState } from "../../../../../cli/commands/github/lapLockShape.js";
+import { readStandingHold } from "../../../../../cli/commands/github/lapPreflightReads.js";
 import { storeUrls } from "../../../../../cli/commands/github/lapStore.js";
 import {
-  differingPlanSources,
   type LapPreflightFacts,
   landOnlyFindings,
   landOnlyReceiptFindings,
@@ -19,12 +19,14 @@ import {
   lapPreflightVerdict,
   lapReceipt,
   lapStepKey,
-  presentUnderExactName,
+  type StandingHold,
   standingHolderOf,
-  standingHoldOf,
 } from "../../../../../cli/commands/github/lapVerdict.js";
 import { OFFLOADED_COMMANDS } from "../../../../../devLint/ciOffloadCommands.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { MergeHoldStoreErrors } from "../../../../../outbound/github/mergeHoldErrors.js";
+import { MERGE_HOLD_STORE_SOURCE } from "../../../../../outbound/github/mergeHoldStore.js";
+import { inMemoryMergeHolds } from "../../../../mergeHoldFake.js";
 
 const BASE = "4cf8df588ae4aaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const HEAD = "777de6d8be0fbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -414,42 +416,6 @@ describe("lapLockState", () => {
   });
 });
 
-describe("differingPlanSources", () => {
-  const bytes = ({ text }: { text: string }): Uint8Array => new TextEncoder().encode(text);
-  const files =
-    ({ tree }: { tree: Readonly<Record<string, string>> }): ((path: string) => Uint8Array | undefined) =>
-    (path) => {
-      const text = tree[path];
-      return text === undefined ? undefined : bytes({ text });
-    };
-  const sources = ["ci.yml", "lapCore.ts", "unitShards.ts"];
-
-  it("names a file whose bytes differ, whatever an index bit would tell git diff", () => {
-    expect(
-      differingPlanSources({
-        readAtHead: files({ tree: { "ci.yml": "a", "lapCore.ts": "x", "unitShards.ts": "s" } }),
-        readLocal: files({ tree: { "ci.yml": "a\n", "lapCore.ts": "x", "unitShards.ts": "s" } }),
-        sources,
-      }),
-    ).toEqual(["ci.yml"]);
-  });
-
-  it("names a path present on only one side, in sources order", () => {
-    expect(
-      differingPlanSources({
-        readAtHead: files({ tree: { "ci.yml": "a", "unitShards.ts": "s" } }),
-        readLocal: files({ tree: { "lapCore.ts": "x", "unitShards.ts": "s" } }),
-        sources,
-      }),
-    ).toEqual(["ci.yml", "lapCore.ts"]);
-  });
-
-  it("names nothing when every copy matches", () => {
-    const tree = { "ci.yml": "a", "lapCore.ts": "x", "unitShards.ts": "s" };
-    expect(differingPlanSources({ readAtHead: files({ tree }), readLocal: files({ tree }), sources })).toEqual([]);
-  });
-});
-
 describe("standingHolderOf", () => {
   const holds = [{ holder: "claude-code:other-session", repo: "Acme/Widget" }];
 
@@ -466,34 +432,9 @@ describe("standingHolderOf", () => {
   });
 });
 
-describe("presentUnderExactName", () => {
-  /** A checkout whose workflow directory holds only a case-renamed `CI.yml`. */
-  const listings: Readonly<Record<string, readonly string[]>> = {
-    "": [".github", "src"],
-    ".github": ["workflows"],
-    ".github/workflows": ["CI.yml"],
-  };
-  const entriesOf: (dir: string) => readonly string[] | undefined = (dir) => listings[dir];
-
-  it("reads a case-renamed CI.yml as ABSENT for ci.yml, never as the same path", () => {
-    expect(presentUnderExactName({ entriesOf, relative: ".github/workflows/ci.yml" })).toBe(false);
-  });
-
-  it("finds a path whose every component is listed verbatim", () => {
-    expect(presentUnderExactName({ entriesOf, relative: ".github/workflows/CI.yml" })).toBe(true);
-  });
-
-  it("answers false when a parent directory is absent", () => {
-    expect(presentUnderExactName({ entriesOf, relative: "src/testLanes/unitShards.ts" })).toBe(false);
-  });
-
-  it("answers false for a case-renamed DIRECTORY component too", () => {
-    expect(presentUnderExactName({ entriesOf, relative: ".GitHub/workflows/CI.yml" })).toBe(false);
-  });
-});
-
-describe("standingHoldOf", () => {
-  const path = "/h/live/github/merge-hold.json";
+describe("the standing hold a lap reads from the stored hold document", () => {
+  // Never read: every case seeds the row itself, so the register's one-time import finds its marker absent and no file.
+  const home = "/sw-lap-core-no-such-home";
   const hold = {
     atIso: "2026-11-11T00:00:00.000Z",
     holder: "claude-code:other-session",
@@ -502,31 +443,43 @@ describe("standingHoldOf", () => {
     why: "landing #99",
   };
 
-  it("names the holder of a decodable hold under another casing", () => {
-    expect(standingHoldOf({ path, raw: { holds: [hold], version: 1 }, slug: "acme/widget" })).toEqual({
+  /** The lap's read over one stored hold document. */
+  async function standingOver({ document, slug }: { document: unknown; slug: string }): Promise<StandingHold> {
+    const { port, store } = inMemoryMergeHolds();
+    store.rows.set(home, { document, revision: 1 });
+    return readStandingHold({ holds: port, home, slug });
+  }
+
+  /** The refusal a document the strict decoder will not read is answered with. */
+  const unreadable = ({ detail }: { detail: string }): StandingHold => ({
+    kind: "unreadable",
+    path: MERGE_HOLD_STORE_SOURCE,
+    why: MergeHoldStoreErrors.invalid({ detail, source: MERGE_HOLD_STORE_SOURCE }).message,
+  });
+
+  it("names the holder of a decodable hold under another casing", async () => {
+    expect(await standingOver({ document: { holds: [hold], version: 1 }, slug: "acme/widget" })).toEqual({
       holder: "claude-code:other-session",
       kind: "held",
     });
   });
 
-  it("answers clear for a decodable document holding nothing for that repository", () => {
-    expect(standingHoldOf({ path, raw: { holds: [hold], version: 1 }, slug: "acme/other" })).toEqual({
+  it("answers clear for a decodable document holding nothing for that repository", async () => {
+    expect(await standingOver({ document: { holds: [hold], version: 1 }, slug: "acme/other" })).toEqual({
       kind: "clear",
     });
   });
 
-  it("answers unreadable, never clear, for a document that is not a hold document", () => {
-    expect(standingHoldOf({ path, raw: "garbage", slug: "acme/widget" })).toEqual({
-      kind: "unreadable",
-      path,
-      why: "it is not a hold document",
-    });
+  it("answers unreadable, never clear, for a document that is not a hold document", async () => {
+    expect(await standingOver({ document: "garbage", slug: "acme/widget" })).toEqual(
+      unreadable({ detail: "it is not a hold document: no `holds` array" }),
+    );
   });
 
-  it("answers unreadable when any entry cannot be decoded, even another repository's", () => {
+  it("answers unreadable when any entry cannot be decoded, even another repository's", async () => {
     expect(
-      standingHoldOf({ path, raw: { holds: [hold, { repo: "acme/widget" }], version: 1 }, slug: "acme/other" }),
-    ).toEqual({ kind: "unreadable", path, why: "it carries an entry no hold verb can decode" });
+      await standingOver({ document: { holds: [hold, { repo: "acme/widget" }], version: 1 }, slug: "acme/other" }),
+    ).toEqual(unreadable({ detail: "it carries an entry no hold verb can decode (1 of 2)" }));
   });
 });
 

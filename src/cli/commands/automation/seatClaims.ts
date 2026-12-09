@@ -10,8 +10,8 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { loadLiftedRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { rowHeldNow } from "../../../live/automation/failureHoldStore.js";
+import type { RecipeSlotAttemptPort } from "../../../live/automation/slotAttemptPort.js";
 import { releaseSlotAttempt } from "../../../live/automation/slotLedger.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { productionRecipeClaimDeps, type RecipeClaimDeps, slotDepsOf, slotToLease } from "./claim.js";
 import type { RecipeSeatDeps } from "./seat.js";
 import type { SeatedRow } from "./seatAsk.js";
@@ -28,27 +28,30 @@ import { takeSlot } from "./slotRun.js";
  * Kept as a named function because `./seat.ts` releases every firing it took when the session it took them
  * for never opened, and that path must not settle anything: the run did not happen.
  *
- * @param home the state home the ledger lives under
+ * @param slotAttempts the slot ledger's port
+ * @param home the state home the ledger belongs to
  * @param nowIso the reference instant
  * @param recipeId the row whose lease is spent
  * @param slotIso the firing it leased
  * @param claimId the token the run was given
  * @returns `null` on success, or the reason the firing was not this caller's to give back
  */
-export function dropSpentClaim({
+export async function dropSpentClaim({
+  slotAttempts,
   home,
   nowIso,
   recipeId,
   slotIso,
   claimId,
 }: {
+  readonly slotAttempts: RecipeSlotAttemptPort;
   readonly home: string;
   readonly nowIso: string;
   readonly recipeId: string;
   readonly slotIso: string;
   readonly claimId: string;
-}): Result<null> {
-  const released = releaseSlotAttempt({ holderToken: claimId, home, nowIso, recipeId, slotIso });
+}): Promise<Result<null>> {
+  const released = await releaseSlotAttempt({ holderToken: claimId, home, nowIso, recipeId, slotAttempts, slotIso });
   if (released.isErr()) {
     return err([released.error.message]);
   }
@@ -86,8 +89,7 @@ export async function seatClaim({
   readonly claimedBy: string;
 }): Promise<Result<SeatedSlot>> {
   const nowIso = deps.now();
-  const runsPath = stateHomePaths({ home }).live.recipe.definitionRunsJson;
-  const slot = slotToLease({ definition, nowIso, runsPath });
+  const slot = await slotToLease({ definition, definitionRuns: deps.recipe.definitionRuns, home, nowIso });
   if (slot.isErr()) {
     return err(slot.error);
   }
@@ -103,6 +105,23 @@ export async function seatClaim({
     return err([taken.line]);
   }
   return ok({ claimId: taken.attempt.holderToken, slotIso: taken.attempt.slotIso });
+}
+
+/**
+ * The claim edges a seat takes its rows with: production's, bar the seat's own id minter, clock, liveness probe and
+ * registers, so the claim and the seat agree on every one of them.
+ *
+ * @param deps the seat's injected edges
+ * @returns the claim edges
+ */
+function seatClaimDepsOf({ deps }: { readonly deps: RecipeSeatDeps }): RecipeClaimDeps {
+  return {
+    ...productionRecipeClaimDeps(),
+    mintClaimId: deps.mintId,
+    now: deps.now,
+    processAlive: deps.processAlive,
+    recipe: deps.recipe,
+  };
 }
 
 /**
@@ -124,32 +143,36 @@ export async function claimPlannedRows({
 }): Promise<
   Result<readonly SeatedRow[], { readonly taken: readonly SeatedRow[]; readonly problems: readonly string[] }>
 > {
-  const definitionsDir = stateHomePaths({ home }).live.recipe.definitionsDir;
-  const roster = loadLiftedRecipeDefinitions({ home });
   const taken: SeatedRow[] = [];
+  const roster = await loadLiftedRecipeDefinitions({
+    definitions: deps.recipe.definitions,
+    home,
+    retirements: deps.recipe.retirements,
+  });
+  if (roster.isErr()) {
+    return err({ problems: [`the definitions could not be read — ${roster.error.message}`], taken });
+  }
   for (const row of plan.rows) {
-    const definition = roster.definitions.find((candidate) => candidate.recipeId === row.recipeId);
+    const definition = roster.value.definitions.find((candidate) => candidate.recipeId === row.recipeId);
     if (definition === undefined) {
-      return err({ problems: [`recipe ${row.recipeId} · no such definition in ${definitionsDir}`], taken });
+      return err({
+        problems: [`recipe ${row.recipeId} · no such definition in the store's recipe-definitions register`],
+        taken,
+      });
     }
     // A row a failure held after the plan was judged is SKIPPED, not a reason to abort the whole seat: the
     // hold is the store working, and every other planned row is still due.
-    const heldBecause = rowHeldNow({ home, recipeId: row.recipeId });
+    const heldBecause = await rowHeldNow({
+      definitions: deps.recipe.definitions,
+      home,
+      recipeId: row.recipeId,
+      retirements: deps.recipe.retirements,
+    });
     if (heldBecause !== null) {
       deps.writeOut(`recipe ${row.recipeId} · HELD since this seat was planned, so not seated — ${heldBecause}`);
       continue;
     }
-    const claimed = await seatClaim({
-      claimedBy: plan.slug,
-      definition,
-      deps: {
-        ...productionRecipeClaimDeps(),
-        mintClaimId: deps.mintId,
-        now: deps.now,
-        processAlive: deps.processAlive,
-      },
-      home,
-    });
+    const claimed = await seatClaim({ claimedBy: plan.slug, definition, deps: seatClaimDepsOf({ deps }), home });
     if (claimed.isErr()) {
       return err({ problems: claimed.error, taken });
     }
@@ -172,7 +195,7 @@ export async function claimPlannedRows({
  * @returns whether every claim was dropped — a claim left standing holds its row from the next pass, so a caller
  *   that would answer NOT YET answers a fault instead
  */
-export function releaseSeatedRows({
+export async function releaseSeatedRows({
   deps,
   home,
   taken,
@@ -180,14 +203,15 @@ export function releaseSeatedRows({
   readonly deps: RecipeSeatDeps;
   readonly home: string;
   readonly taken: readonly SeatedRow[];
-}): boolean {
+}): Promise<boolean> {
   let everyReleased = true;
   for (const row of taken) {
-    const dropped = dropSpentClaim({
+    const dropped = await dropSpentClaim({
       claimId: row.claimId,
       home,
       nowIso: deps.now(),
       recipeId: row.recipeId,
+      slotAttempts: deps.recipe.slotAttempts,
       slotIso: row.slotIso,
     });
     if (dropped.isErr()) {

@@ -34,9 +34,9 @@ import { lastRecipeRun, readRecipeDefinitionRuns } from "../../../live/automatio
 import { loadLiftedRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { composeDueAskReport, type DueAskReport } from "../../../live/automation/dueReport.js";
 import { type ProcessAlive, recipeHolderAlive } from "../../../live/automation/holderLiveness.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
 import { tickResyncRecipeIds } from "../../../live/resync/roster.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { runCmuxSpawn } from "../cmux/run.js";
@@ -63,6 +63,8 @@ export interface RecipeSeatDeps {
   readonly mintId: () => string;
   /** The hand-step register's door, read for the owner's sign-in cards — the store in production. */
   readonly handRegister: HandRegisterPort;
+  /** Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. */
+  readonly recipe: RecipeStorePorts;
   /** Writes the board row the seated session picks up. */
   readonly register: (args: { readonly argv: readonly string[] }) => Promise<number>;
   /** Opens the visible workspace on that row. */
@@ -113,6 +115,7 @@ export function productionRecipeSeatDeps(): RecipeSeatDeps {
     now: () => new Date().toISOString(),
     openSession: ({ argv }) => runCmuxSpawn(["node", "slopweaver", "cmux", "spawn", ...argv]),
     processAlive: recipeHolderAlive,
+    recipe: recipeStorePorts(),
     register: ({ argv }) => runHandoverRegister(["node", "slopweaver", "handover", "register", ...argv]),
     retireRow: (args) => retireSeatRow(args),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
@@ -136,9 +139,17 @@ export async function seatDueRows({
   readonly deps: RecipeSeatDeps;
   readonly options: RecipeSeatOptions;
 }): Promise<number> {
-  const paths = stateHomePaths({ home: options.home }).live.recipe;
-  const roster = loadLiftedRecipeDefinitions({ home: options.home });
-  const runs = readRecipeDefinitionRuns({ path: paths.definitionRunsJson });
+  const lifted = await loadLiftedRecipeDefinitions({
+    definitions: deps.recipe.definitions,
+    home: options.home,
+    retirements: deps.recipe.retirements,
+  });
+  if (lifted.isErr()) {
+    deps.writeDiagnostic(`automation seat · the definitions could not be read — ${lifted.error.message}`);
+    return EXIT_ERROR;
+  }
+  const roster = lifted.value;
+  const runs = await readRecipeDefinitionRuns({ definitionRuns: deps.recipe.definitionRuns, home: options.home });
   if (runs.isErr()) {
     runs.error.forEach((line) => {
       deps.writeDiagnostic(line);
@@ -153,10 +164,11 @@ export async function seatDueRows({
   });
   // Planned from the SLOT LEDGER, the same read `automation due` makes: nothing writes the old claims file any
   // more, so planning from it would put rows the ledger already holds into a seat.
-  const held = openAttempts({
+  const held = await openAttempts({
     definitions: roster.definitions,
     home: options.home,
     processAlive: deps.processAlive,
+    slotAttempts: deps.recipe.slotAttempts,
     verdicts,
     writeDiagnostic: (line) => {
       deps.writeDiagnostic(`automation seat · ${line}`);
@@ -207,6 +219,7 @@ async function planAndOpen({
     home: options.home,
     nowIso,
     processAlive: deps.processAlive,
+    recipe: deps.recipe,
     report,
   });
   if (unseatable.isErr()) {
@@ -315,7 +328,7 @@ async function openSeat({
     claimed.error.problems.forEach((problem) => {
       deps.writeDiagnostic(problem);
     });
-    releaseSeatedRows({ deps, home: options.home, taken: claimed.error.taken });
+    await releaseSeatedRows({ deps, home: options.home, taken: claimed.error.taken });
     return EXIT_ERROR;
   }
   if (claimed.value.length === 0) {

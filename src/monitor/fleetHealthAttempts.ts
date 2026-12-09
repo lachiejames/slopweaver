@@ -29,8 +29,9 @@ import type { FailingRow } from "./fleetHealthDelta.js";
  * How far back a pass looks — one day, so a recovered fleet's card clears at most a day after its last failure.
  *
  * Measured with the thresholds in `./fleetHealth.ts` over six days of this machine's ledger, one window per day
- * (failing counts failed, dead and died together), repro:
- * `jq -s '[.[] | select(.startedAtIso >= "<window start>") | (.outcome.kind // "open")] | group_by(.) | map({(.[0]): length}) | add' ~/.slopweaver/live/recipe/slot-attempts/*.json`
+ * (failing counts failed, dead and died together), measured over the ledger's files before it moved into the store's
+ * `recipe-slot-attempts` register; repro against the register now:
+ * `psql "$SLOPWEAVER_STORE_URL" -Atc "select coalesce(document->'outcome'->>'kind', 'open'), count(*) from keyed_register where register = 'recipe-slot-attempts' and document->>'startedAtIso' >= '<window start>' group by 1"`
  *
  * | window | failing / total | share | deaths |
  * | ------ | --------------- | ----- | ------ |

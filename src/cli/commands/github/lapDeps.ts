@@ -123,11 +123,11 @@ export interface GithubLapDeps {
   /** Every receipt this home keeps for the pull request that parses as one; an unreadable file is no evidence. */
   readonly readReceipts: (args: { home: string; args: GithubLapArgs }) => readonly LapReceiptEvidence[];
   /**
-   * Whether this pull request's repository is already held, read before `hold` and FAIL-CLOSED: a hold document
-   * that cannot be read or decoded is `unreadable`, never `clear`. `github hold` answers success for a hold on
+   * Whether this pull request's repository is already held, read before `hold` and FAIL-CLOSED: a hold register
+   * that cannot be reached or decoded is `unreadable`, never `clear`. `github hold` answers success for a hold on
    * the SAME pull request it did not place, so this is how the lap tells its own hold from somebody else's.
    */
-  readonly standingHold: (args: { args: GithubLapArgs; home: string }) => StandingHold;
+  readonly standingHold: (args: { args: GithubLapArgs; home: string }) => Promise<StandingHold>;
   /**
    * The lap seat's designation, whether its run has closed, and the run this session holds (`./lapSeatStore.ts`),
    * read FAIL-CLOSED before anything else so an off-seat lap never reaches the network.

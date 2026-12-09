@@ -4,9 +4,11 @@
  * purely to keep that file under the file-size ratchet's cap; the death-watch reasoning this verb exists for
  * is documented on `supervise.ts`'s own file header.
  */
+import type { SupervisorEventPort } from "../../../events/store.js";
 import { logger } from "../../../lib/logger.js";
 import { currentLiveness } from "../../../live/listen/supervise/currentLiveness.js";
 import type { ListenerLiveness } from "../../../live/listen/supervise/liveness.js";
+import { type ListenerArmPort, type ListenerPorts, listenerPorts } from "../../../live/listen/supervise/ports.js";
 import { type ListenerArmEvent, REARM_WINDOW_MS } from "../../../live/listen/supervise/rearm.js";
 import {
   deathLowerBoundIso,
@@ -14,16 +16,14 @@ import {
   reconciledDeaths,
 } from "../../../live/listen/supervise/reconcile.js";
 import {
-  appendListenerArmEvent,
   listenerLogPath,
   listenerLogsDir,
   readListenerArm,
-  readListenerArmEvents,
   readListenerHeartbeat,
   readListenerLogTail,
 } from "../../../live/listen/supervise/store.js";
 import { listenerDiedEvent } from "../../../live/listen/supervise/streamEvents.js";
-import { defineCommand } from "../../defineCommand.js";
+import { type CommandRun, defineCommand } from "../../defineCommand.js";
 import { EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../exitCodes.js";
 import { deathOf, livenessLine, parseListenReconcileArgs, publish, refuse, resolveTargets } from "./listenShared.js";
 import { LISTEN_RECONCILE_USAGE } from "./listenUsage.js";
@@ -88,66 +88,95 @@ function observedDeath({
  * One reconciliation pass: append every death the journal implies but does not record, and publish each onto
  * the supervisor stream.
  *
- * An arm journal that will not READ is reconciled as an EMPTY one, and an append that fails is still returned
- * in `appended`; neither is added to `problems`.
+ * An arm journal the store cannot give back is NOT reconciled as an empty one: the pass answers the refusal in
+ * `problems` and writes nothing, since a death judged against a journal nobody read would be journalled twice. An
+ * append that fails is named in `problems` too, and the death is still returned in `appended`: it was attempted.
  *
  * Deliberately does NOT escalate and does NOT hand back an arm command. `supervise` owns the bounded-retry
  * contract, and a verb any session may tick must not be able to leave the bot deliberately DOWN. Nothing is
  * published for a healthy listener either — MONITORS-ALERT-ONLY: alert on down, never a recovery ping.
  *
+ * @param arms the store's arm journal
  * @param home the Slopweaver home
  * @param nowMs the current instant, epoch milliseconds
  * @returns what it read and what it tried to write
  */
-export function reconcileTick({ home, nowMs }: { home: string; nowMs: number }): ReconcileOutcome {
+export async function reconcileTick({
+  arms,
+  events,
+  home,
+  nowMs,
+}: {
+  arms: ListenerArmPort;
+  events: SupervisorEventPort;
+  home: string;
+  nowMs: number;
+}): Promise<ReconcileOutcome> {
   const { liveness, problems } = currentLiveness({ home, nowMs });
-  const events = readListenerArmEvents({ home });
+  const journal = await arms.readAll({ home });
+  if (journal.isErr()) {
+    return { appended: [], liveness, problems: [...problems, journal.error.message] };
+  }
   const appended = reconciledDeaths({
-    events: events.isOk() ? events.value : [],
+    events: journal.value.events,
     observed: observedDeath({ home, liveness, nowMs }),
   });
+  const failed: string[] = [];
   for (const death of appended) {
-    appendListenerArmEvent({ event: death, home });
+    const written = await arms.append({ event: death, home });
+    if (written.isErr()) {
+      failed.push(written.error.message);
+    }
   }
-  publishReconciled({ appended, home, nowMs });
-  return { appended, liveness, problems };
+  await publishReconciled({ appended, arms, events, home, nowMs });
+  return { appended, liveness, problems: [...problems, ...failed] };
 }
 
 /** Publish one `died` event per reconciled death, so a supervisor sweep sees an outage it slept through. */
-function publishReconciled({
+async function publishReconciled({
   appended,
+  arms,
+  events,
   home,
   nowMs,
 }: {
   appended: readonly ListenerArmEvent[];
+  arms: ListenerArmPort;
+  events: SupervisorEventPort;
   home: string;
   nowMs: number;
-}): void {
+}): Promise<void> {
+  if (!appended.some((death) => death.kind === "died")) {
+    return;
+  }
+  // Read fresh, once, AFTER the appends: the count is of the journal as it now stands. A journal the store will not
+  // give back publishes nothing, because a `died` event carrying a made-up count is worse than a missing one.
+  const journal = await arms.readAll({ home });
+  if (journal.isErr()) {
+    logger.error({ msg: `listen reconcile: the deaths were not published — ${journal.error.message}` });
+    return;
+  }
+  const since = nowMs - REARM_WINDOW_MS;
+  const deathsInWindow = journal.value.events.filter(
+    (event) => event.kind === "died" && Date.parse(event.atIso) >= since && Date.parse(event.atIso) <= nowMs,
+  ).length;
   for (const death of appended) {
     if (death.kind !== "died") {
       continue;
     }
-    publish({
+    await publish({
       event: listenerDiedEvent({
         armId: death.armId,
         atIso: death.atIso,
-        deathsInWindow: deathsInWindowNow({ home, nowMs }),
+        deathsInWindow,
         lastLog: death.lastLog,
         pid: death.pid,
         reason: death.reason,
       }),
+      events,
       home,
     });
   }
-}
-
-/** How many deaths the journal now holds inside the re-arm window — read fresh, after the appends. */
-function deathsInWindowNow({ home, nowMs }: { home: string; nowMs: number }): number {
-  const events = readListenerArmEvents({ home });
-  const since = nowMs - REARM_WINDOW_MS;
-  return (events.isOk() ? events.value : []).filter(
-    (event) => event.kind === "died" && Date.parse(event.atIso) >= since && Date.parse(event.atIso) <= nowMs,
-  ).length;
 }
 
 /**
@@ -159,18 +188,28 @@ function deathsInWindowNow({ home, nowMs }: { home: string; nowMs: number }): nu
  * @param argv the full process argv
  * @returns the process exit code
  */
-export const listenReconcileCommand = defineCommand({
-  run: (argv) => {
-    const parsed = parseListenReconcileArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
-    if (parsed.isErr()) {
-      return refuse({ errors: parsed.error, usage: LISTEN_RECONCILE_USAGE });
-    }
-    const { home } = resolveTargets({ homeFlag: parsed.value.values["home"], queueFlag: undefined });
-    const outcome = reconcileTick({ home, nowMs: Date.now() });
-    printReconciled({ json: parsed.value.values["json"] === true, outcome });
-    return outcome.appended.length === 0 ? EXIT_OK : EXIT_EXPECTED_EMPTY;
-  },
-});
+export const listenReconcileCommand = listenReconcileCommandOver({ ports: listenerPorts() });
+
+/**
+ * `listen reconcile` over the ports it is handed.
+ *
+ * @param ports the store ports, built once at the composition root
+ * @returns the run function
+ */
+export function listenReconcileCommandOver({ ports }: { ports: ListenerPorts }): CommandRun {
+  return defineCommand({
+    run: async (argv) => {
+      const parsed = parseListenReconcileArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
+      if (parsed.isErr()) {
+        return refuse({ errors: parsed.error, usage: LISTEN_RECONCILE_USAGE });
+      }
+      const { home } = resolveTargets({ homeFlag: parsed.value.values["home"] });
+      const outcome = await reconcileTick({ arms: ports.arms, events: ports.events, home, nowMs: Date.now() });
+      printReconciled({ json: parsed.value.values["json"] === true, outcome });
+      return outcome.appended.length === 0 ? EXIT_OK : EXIT_EXPECTED_EMPTY;
+    },
+  });
+}
 
 /** Narrate a reconciliation pass. Silence on a complete journal is the point: a tick must be cheap to read. */
 function printReconciled({ json, outcome }: { json: boolean; outcome: ReconcileOutcome }): void {

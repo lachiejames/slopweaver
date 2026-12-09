@@ -9,7 +9,7 @@
  * the import itself wrote across those tables, so a marker claiming more than they hold is refused with both
  * numbers.
  */
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 
 import type { StoreClient, StoreReader, StoreWriter } from "./client.js";
@@ -49,6 +49,63 @@ export function importOnceRowsOver<T>({
           const anyRow = await client.db
             .select({ one: sql<number>`1` })
             .from(table)
+            .limit(1);
+          return { records, tableHasRows: anyRow.length > 0 };
+        },
+      }),
+  };
+}
+
+/**
+ * The marker operations for one register that SHARES its table with others (`keyed_register`, `ledger_line`):
+ * {@link importOnceRowsOver} with its "any row" probe scoped to this register's rows, since a shared table holding
+ * another register's rows says nothing about this one's.
+ *
+ * A register whose rows a later writer deletes (a keyed register's compare-and-delete) skips the probe: an emptied
+ * scope is its ordinary state there, not a lost import, so its marker is trusted on presence alone
+ * (`ImportMarker.rowsDeletable`). An append-only ledger keeps the probe.
+ *
+ * @param client the open store connection
+ * @param register which register's marker
+ * @param table the shared table the register's rows live in
+ * @param scope the predicate selecting this register's rows in it
+ * @param rowsDeletable whether a later writer deletes this register's rows, so an empty scope proves nothing
+ * @param insertRecords the register's own inserts, run inside the transaction only when it won the marker
+ * @returns the two operations
+ */
+export function importOnceScopedRowsOver<T>({
+  client,
+  register,
+  table,
+  scope,
+  rowsDeletable,
+  insertRecords,
+}: {
+  client: StoreClient;
+  register: HomeFileImportRegister;
+  table: PgTable;
+  scope: SQL;
+  rowsDeletable: boolean;
+  insertRecords: (request: { readonly tx: StoreWriter; readonly records: readonly T[] }) => Promise<void>;
+}): ImportOnceRows<T> {
+  return {
+    claim: claimOver({ client, insertRecords, register }),
+    marker: () =>
+      storeStep({
+        doing: `read whether the ${register} register was imported`,
+        statement: async (): Promise<ImportMarker | undefined> => {
+          const records = await markerRecords({ reader: client, register });
+          if (records === undefined) {
+            return undefined;
+          }
+          if (rowsDeletable) {
+            // Not probed: `rowsDeletable` tells every judge of this marker not to read `tableHasRows` at all.
+            return { records, rowsDeletable: true, tableHasRows: false };
+          }
+          const anyRow = await client.db
+            .select({ one: sql<number>`1` })
+            .from(table)
+            .where(scope)
             .limit(1);
           return { records, tableHasRows: anyRow.length > 0 };
         },

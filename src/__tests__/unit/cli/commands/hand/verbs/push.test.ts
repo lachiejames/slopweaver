@@ -16,6 +16,7 @@ import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { handRuntimePaths } from "../../../../../../stateRuntime.js";
+import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../../../../handSingletonStoresFixture.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness } from "./harness.js";
@@ -44,7 +45,9 @@ describe("hand push", () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
     out = [];
     commands = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(out[0]).toBe("hand push: 1 new of 1 outstanding — sending one notification");
     const notify = commands.find((command) => command.file === "osascript")!;
     expect(notify.args.slice(4)).toEqual([
@@ -55,7 +58,9 @@ describe("hand push", () => {
 
     out = [];
     commands = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(out[0]).toBe("hand push: 1 outstanding, none new — the owner already knows, so nothing is sent");
     expect(commands).toEqual([]);
   });
@@ -64,23 +69,39 @@ describe("hand push", () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
     await runHandSnooze({ deps: deps(), rest: ["gcloud-signin", "--for", "1h", "--home", home] });
     out = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home, "--dry-run"] })).toBe(EXIT_OK);
+    expect(
+      await runHandPush({
+        askLedgers: inMemoryAskLedgers().ledgers,
+        deps: deps(),
+        rest: ["--home", home, "--dry-run"],
+      }),
+    ).toBe(EXIT_OK);
     expect(out[0]).toBe("hand push: nothing is waiting on the owner");
     out = [];
     const lapsed = deps({ nowIso: "2026-09-19T06:01:07.803Z" });
-    expect(await runHandPush({ deps: lapsed, rest: ["--home", home, "--dry-run"] })).toBe(EXIT_OK);
+    expect(
+      await runHandPush({
+        askLedgers: inMemoryAskLedgers().ledgers,
+        deps: lapsed,
+        rest: ["--home", home, "--dry-run"],
+      }),
+    ).toBe(EXIT_OK);
     expect(out[0]).toBe("hand push: 1 new of 1 outstanding — sending one notification");
   });
 
   it("hears a step the owner was already pushed ARRIVE again when its snooze lapses with no pass in between", async () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     await runHandSnooze({ deps: deps(), rest: ["gcloud-signin", "--for", "1h", "--home", home] });
     const lapsed = deps({ nowIso: "2026-09-19T06:01:07.803Z" });
     expect(await runHandWake({ deps: lapsed, rest: ["--home", home] })).toBe(EXIT_OK);
     out = [];
     commands = [];
-    expect(await runHandPush({ deps: lapsed, rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: lapsed, rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(out[0]).toBe("hand push: 1 new of 1 outstanding — sending one notification");
     expect(commands.filter((command) => command.file === "osascript").length).toBe(1);
   });
@@ -94,7 +115,9 @@ describe("hand push", () => {
     diagnostics = [];
     commands = [];
     const down = deps({ ports: { snoozes: unavailableHandSingletonPorts().snoozes } });
-    expect(await runHandPush({ deps: down, rest: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: down, rest: ["--home", home] })).toBe(
+      EXIT_ERROR,
+    );
     expect(commands).toEqual([]);
     expect(out).toEqual([]);
     expect(diagnostics.at(-1)).toContain("the store could not be opened for the hand-snoozes register");
@@ -108,7 +131,9 @@ describe("hand push", () => {
     diagnostics = [];
     commands = [];
     const down = deps({ ports: { pushLedger: unavailableHandSingletonPorts().pushLedger } });
-    expect(await runHandPush({ deps: down, rest: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: down, rest: ["--home", home] })).toBe(
+      EXIT_ERROR,
+    );
     expect(commands).toEqual([]);
     expect(out).toEqual([]);
     expect(diagnostics.at(-1)).toContain("the store could not be opened for the hand-push-state register");
@@ -122,7 +147,9 @@ describe("hand push", () => {
     out = [];
     diagnostics = [];
     commands = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(out[0]).toBe("hand push: nothing is waiting on the owner");
     expect(commands).toEqual([]);
     expect(diagnostics.some((line) => line.includes("gcloud-signin.json"))).toBe(true);
@@ -132,16 +159,24 @@ describe("hand push", () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
     out = [];
     commands = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home, "--dry-run"] })).toBe(EXIT_OK);
+    expect(
+      await runHandPush({
+        askLedgers: inMemoryAskLedgers().ledgers,
+        deps: deps(),
+        rest: ["--home", home, "--dry-run"],
+      }),
+    ).toBe(EXIT_OK);
     expect(out[1]).toBe("  not sent (--dry-run)");
     expect(commands).toEqual([]);
     out = [];
-    await runHandPush({ deps: deps(), rest: ["--home", home, "--dry-run"] });
+    await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home, "--dry-run"] });
     expect(out[0]).toBe("hand push: 1 new of 1 outstanding — sending one notification");
   });
 
   it("says nothing is waiting on an install with an empty register", async () => {
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(out[0]).toBe("hand push: nothing is waiting on the owner");
     expect(commands).toEqual([]);
   });
@@ -150,7 +185,13 @@ describe("hand push", () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
     out = [];
     diagnostics = [];
-    expect(await runHandPush({ deps: deps({ throws: true }), rest: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(
+      await runHandPush({
+        askLedgers: inMemoryAskLedgers().ledgers,
+        deps: deps({ throws: true }),
+        rest: ["--home", home],
+      }),
+    ).toBe(EXIT_ERROR);
     expect(diagnostics[0]).toBe(
       "hand push: the banner did not go out, so nothing was recorded — the next pass retries it",
     );
@@ -158,7 +199,9 @@ describe("hand push", () => {
 
     out = [];
     commands = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(out[0]).toBe("hand push: 1 new of 1 outstanding — sending one notification");
     expect(commands.filter((command) => command.file === "osascript").length).toBe(1);
   });
@@ -166,7 +209,13 @@ describe("hand push", () => {
   it("records a machine that has no banners at all, and exits 0 rather than erroring", async () => {
     await runHandPost({ deps: deps({ platform: "linux" }), rest: post({ tail: ["--quiet"] }) });
     out = [];
-    expect(await runHandPush({ deps: deps({ platform: "linux" }), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(
+      await runHandPush({
+        askLedgers: inMemoryAskLedgers().ledgers,
+        deps: deps({ platform: "linux" }),
+        rest: ["--home", home],
+      }),
+    ).toBe(EXIT_OK);
     expect(out[1]).toContain("this is linux");
   });
 });

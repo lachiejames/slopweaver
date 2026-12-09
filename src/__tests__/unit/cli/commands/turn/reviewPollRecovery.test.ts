@@ -64,7 +64,7 @@ function fakes({
   return {
     calls,
     deps: {
-      archiveLate: (record: ReviewRecord): string | undefined => {
+      archiveLate: async (record: ReviewRecord): Promise<string | undefined> => {
         calls.push(`archive ${record.verdictPath}`);
         if (archiveThrows) {
           throw new Error("EACCES: permission denied");

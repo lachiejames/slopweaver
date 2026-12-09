@@ -6,7 +6,8 @@
  * explanation. A firing's own record is the verb's stderr tail (`./verbFailureWhy.ts`), which is evidence, not
  * an explanation. No console-side model may turn one into the other (AGENTS.md rule 2), so the explanation comes from
  * the session that already ran the row in front of the owner, through `slopweaver automation explain`, which appends
- * here. A firing no session watched — one the supervisor tick ran in-process — is explained by the next visible
+ * here — one line of the store's `recipe-failure-explanations` ledger (`./failureExplanationPort.ts`), into which the
+ * retired `live/recipe/failure-explanations.jsonl` was imported once. A firing no session watched — one the supervisor tick ran in-process — is explained by the next visible
  * session to pick its card up, which `automation repair` prompts with the exact command.
  *
  * **Keyed by the exact firing, never by the row**: a recipe id, a slot and the attempt number, because a retry
@@ -14,27 +15,17 @@
  * beside the slot ledger rather than inside it, so the exactly-once rows are never rewritten after they settle. The
  * line appended last for one firing wins, so a session correcting itself just writes again.
  *
- * **An unreadable register reads as no explanations**, said in the report's issues: the row then leads with its
+ * **An unreadable register (or a store outage) reads as no explanations**, said in the report's issues: the row then leads with its
  * generic sentence, which is true, rather than with nothing. **Only a failed or dead firing takes one**: the append
  * checks the slot ledger itself, so no caller can file a sentence for a firing that succeeded, deferred or is open.
  */
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-
-import { appendLines } from "#lib/appendSeparator.js";
 import { parseStrictIsoInstantMs } from "#lib/date.js";
 import { isRecord } from "#lib/parsers.js";
-import { isAbsentError } from "#lib/presentFile.js";
 import { err, ok, type Result } from "#lib/result.js";
-import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
-import { readJsonlLines } from "../../corpus/corpusStore.js";
-import { stateHomePaths } from "../../stateHome.js";
 import { type RecipeError, RecipeErrors } from "./errors.js";
 import type { RecipeExplanationWordsUnfitError } from "./explanationErrors.js";
-import { readSlotAttempt } from "./slotLedger.js";
-
-/** Owner-only, like every register beside it. */
-const DIR_MODE = 0o700;
+import type { FailureExplanationPort } from "./failureExplanationPort.js";
+import type { RecipeSlotAttemptPort } from "./slotAttemptPort.js";
 
 /**
  * The longest explanation the register takes. One short sentence above the fold is the whole contract (AGENTS.md rule
@@ -270,7 +261,7 @@ function isFilled(field: unknown): field is string {
  * @param value one decoded JSONL line
  * @returns the explanation, or `undefined` when a field is missing, the wrong shape, or not one plain sentence
  */
-function parseFailureExplanation({ value }: { value: unknown }): FailureExplanation | undefined {
+export function parseFailureExplanation({ value }: { value: unknown }): FailureExplanation | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -302,18 +293,27 @@ function parseFailureExplanation({ value }: { value: unknown }): FailureExplanat
  * What the slot ledger holds for the exact firing an explanation names, said as a word, or `null` when it holds that
  * firing as failed or dead — the only firings a plain sentence may describe.
  */
-function notAFailure({ home, explanation }: { home: string; explanation: FailureExplanation }): string | null {
-  const row = readSlotAttempt({ home, recipeId: explanation.recipeId, slotIso: explanation.slotIso });
+async function notAFailure({
+  home,
+  explanation,
+  slotAttempts,
+}: {
+  home: string;
+  explanation: FailureExplanation;
+  slotAttempts: Pick<RecipeSlotAttemptPort, "read">;
+}): Promise<string | null> {
+  const row = await slotAttempts.read({ home, recipeId: explanation.recipeId, slotIso: explanation.slotIso });
   if (row.isErr()) {
     return "unreadable in the slot ledger";
   }
-  if (row.value === null) {
+  if (row.value === undefined) {
     return "not recorded";
   }
-  if (row.value.attempt !== explanation.attempt) {
-    return `not the slot's recorded attempt (${String(row.value.attempt)})`;
+  const stored = row.value.document;
+  if (stored.attempt !== explanation.attempt) {
+    return `not the slot's recorded attempt (${String(stored.attempt)})`;
   }
-  const outcome = row.value.outcome;
+  const outcome = stored.outcome;
   if (outcome === null) {
     return "still open";
   }
@@ -328,17 +328,23 @@ function notAFailure({ home, explanation }: { home: string; explanation: Failure
  * failed or dead: a raw record would lead the row in the sentence's place, and a sentence about a failure that did not
  * happen would read as one that did, so the register itself refuses both, whoever the caller.
  *
- * @param home the Slopweaver home the register and the slot ledger live under
+ * @param home the Slopweaver home whose store holds the register and the slot ledger
  * @param explanation the explanation to write; its sentence is filed trimmed
+ * @param failureExplanations the register's port
+ * @param slotAttempts the slot ledger the firing is checked against
  * @returns ok, or why it was refused or the append failed
  */
-export function appendFailureExplanation({
+export async function appendFailureExplanation({
   home,
   explanation: offered,
+  failureExplanations,
+  slotAttempts,
 }: {
   home: string;
   explanation: FailureExplanation;
-}): Result<void, RecipeError> {
+  failureExplanations: FailureExplanationPort;
+  slotAttempts: Pick<RecipeSlotAttemptPort, "read">;
+}): Promise<Result<void, RecipeError>> {
   const words = checkExplanationWords({ why: offered.why });
   if (words.isErr()) {
     return err(RecipeErrors.explanationWordsRefused({ recipeId: offered.recipeId, why: words.error.message }));
@@ -349,74 +355,41 @@ export function appendFailureExplanation({
     );
   }
   const explanation: FailureExplanation = { ...offered, why: words.value };
-  const found = notAFailure({ explanation, home });
+  const found = await notAFailure({ explanation, home, slotAttempts });
   if (found !== null) {
     return err(RecipeErrors.explanationNotAFailure({ ...explanation, found }));
   }
-  const path = stateHomePaths({ home }).live.recipe.failureExplanationsJsonl;
-  try {
-    mkdirSync(dirname(path), { mode: DIR_MODE, recursive: true });
-    appendLines({
-      path,
-      text: `${safeJsonStringify({ label: "a failure explanation", value: explanation })}\n`,
-    });
-  } catch (error: unknown) {
-    return err(RecipeErrors.explanationsFileUnwritable({ detail: String(error), path }));
-  }
-  return ok(undefined);
+  return failureExplanations.append({ home, row: explanation });
 }
 
 /**
- * Every explanation in the register, oldest first, and the 1-based numbers of the lines that did not read as one.
- * A path with nothing on it is an empty register, a dangling link an unreadable one; a torn line is counted rather than failing the read.
+ * Every explanation in the register, oldest first, and the 1-based positions of the lines that did not read as one.
+ * A torn line — one that is not UTF-8, not JSON, or not one plain sentence — is counted rather than failing the read.
  *
- * @param home the Slopweaver home the register lives under
- * @returns the explanations and the unparsed line numbers, or why the file could not be read at all
+ * @param home the Slopweaver home whose store holds the register
+ * @param failureExplanations the register's port
+ * @returns the explanations and the unparsed positions, or why the register could not be read at all
  */
-export function readFailureExplanations({ home }: { home: string }): Result<
-  {
-    readonly explanations: readonly FailureExplanation[];
-    readonly unparsed: readonly number[];
-  },
-  RecipeError
+export async function readFailureExplanations({
+  home,
+  failureExplanations,
+}: {
+  home: string;
+  failureExplanations: FailureExplanationPort;
+}): Promise<
+  Result<
+    {
+      readonly explanations: readonly FailureExplanation[];
+      readonly unparsed: readonly number[];
+    },
+    RecipeError
+  >
 > {
-  const path = stateHomePaths({ home }).live.recipe.failureExplanationsJsonl;
-  const explanations: FailureExplanation[] = [];
-  const unparsed: number[] = [];
-  try {
-    readJsonlLines({
-      onLine: ({ line, index }) => {
-        if (line.trim().length === 0) {
-          return;
-        }
-        let value: unknown;
-        try {
-          value = safeJsonParse({ label: "a failure explanation", text: line });
-        } catch {
-          unparsed.push(index + 1);
-          return;
-        }
-        const explanation = parseFailureExplanation({ value });
-        if (explanation === undefined) {
-          unparsed.push(index + 1);
-          return;
-        }
-        explanations.push(explanation);
-      },
-      path,
-      // A line holding a byte that is not UTF-8 arrives as one lone U+FFFD and counts as unparsed, never as its
-      // silently repaired text, so a corrupt register never speaks.
-      strictUtf8: true,
-    });
-  } catch (error: unknown) {
-    // Only a path with nothing on it is an empty register. A dangling link answers ENOENT too, and reading that as
-    // absent named every failure unexplained over a register no read reached.
-    if (isAbsentError({ error, path })) {
-      return ok({ explanations: [], unparsed: [] });
-    }
-    return err(RecipeErrors.explanationsFileUnreadable({ detail: String(error), path }));
+  const read = await failureExplanations.read({ home });
+  if (read.isErr()) {
+    return err(read.error);
   }
-  return ok({ explanations, unparsed });
+  return ok({ explanations: read.value.rows, unparsed: read.value.unparsed });
 }
 
 /**

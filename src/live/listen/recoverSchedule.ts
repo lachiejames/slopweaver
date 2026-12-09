@@ -23,14 +23,14 @@
 import { isRecord } from "../../lib/parsers.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { slackTsFromEpochMs } from "../../lib/slackTs.js";
+import { tsToIso } from "./recover.js";
+import type { RecoveryThreadCheckpoints } from "./recoverThreads.js";
 import {
   type RecoverySweepStateError,
   RecoverySweepStateErrors,
   type RecoveryWindowError,
   RecoveryWindowErrors,
-} from "./errors.js";
-import { tsToIso } from "./recover.js";
-import type { RecoveryThreadCheckpoints } from "./recoverThreads.js";
+} from "./recoveryErrors.js";
 
 /** How often a scheduled sweep should run, in milliseconds. */
 export const RECOVERY_INTERVAL_MS = 300_000;

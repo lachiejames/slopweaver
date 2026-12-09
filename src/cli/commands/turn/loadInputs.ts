@@ -13,9 +13,10 @@ import { capturedAskFor } from "../../../live/ask/store.js";
 import type { Mention } from "../../../live/listen/mention.js";
 import { type AnswerableBrief, answerableProjectionOf } from "../../../live/turn/briefAnswerable.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
-import { askIdentityFromDispatchId } from "../../../live/turn/dispatch.js";
+import { askIdentityFromDispatchId, type FreshDispatchRecord } from "../../../live/turn/dispatch.js";
 import { currentGenerationDispatchRecord } from "../../../live/turn/dispatchStore.js";
 import { parseRoutingDecision } from "../../../live/turn/judgement.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import { answerDigestOf } from "../../../live/turn/poster.js";
 import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
 import type { FreshVisibleSessionRef, RespondDecision } from "../../../live/turn/tier.js";
@@ -129,15 +130,18 @@ function readAnswerFile({
  *
  * @param home the resolved state home
  * @param values the parsed flags
+ * @param stores the turn stores, whose ask lifecycle says whether the ask is blocked or re-dispatched
  * @returns the validated brief, answer and decision, or every rejection
  */
-export function loadDirectInputs({
+export async function loadDirectInputs({
   home,
   values,
+  stores,
 }: {
   home: string;
   values: Readonly<Record<string, string | boolean>>;
-}): Result<{ brief: AnswerableBrief; answer: AnswerFormAnswer; decision: RespondDecision }, TurnCommandError> {
+  stores: TurnStores;
+}): Promise<Result<{ brief: AnswerableBrief; answer: AnswerFormAnswer; decision: RespondDecision }, TurnCommandError>> {
   const briefPath = str({ key: "brief", values });
   const answerPath = str({ key: "answer", values });
   const decisionPath = str({ key: "decision", values });
@@ -156,7 +160,12 @@ export function loadDirectInputs({
   if (briefResult.isErr()) {
     return err(TurnCommandErrors.upstreamRefused({ reasons: [briefResult.error.message] }));
   }
-  const waiting = refusalForBlockedOnHuman({ askIdentity: askIdentityOf({ source: briefResult.value }), home });
+  const asks = stores.askLedgers.asks;
+  const waiting = await refusalForBlockedOnHuman({
+    askIdentity: askIdentityOf({ source: briefResult.value }),
+    asks,
+    home,
+  });
   if (waiting !== undefined) {
     return err(waiting);
   }
@@ -168,8 +177,9 @@ export function loadDirectInputs({
   if (decision.isErr()) {
     return err(decision.error);
   }
-  const staleness = refusalForStaleDecision({
+  const staleness = await refusalForStaleDecision({
     askIdentity: askIdentityOf({ source: briefResult.value }),
+    asks,
     home,
     supplied: decision.value,
   });
@@ -184,7 +194,7 @@ export function loadDirectInputs({
 }
 
 /**
- * What the fresh workspace must say before `--dispatch` mode may proceed — the durable turn-marker file
+ * What the fresh workspace must say before `--dispatch` mode may proceed — the durable turn-marker record
  * checked FIRST (see `liveScreenRead.ts`'s own header), falling back to the live screen scrape.
  *
  * @param askIdentity the ask this dispatch is for — resolves the durable marker file
@@ -193,6 +203,7 @@ export function loadDirectInputs({
  * @param session the recorded worker, read on its own harness when no durable marker is found
  * @param readSurface the cmux surface reader, defaulting to a real cmux client
  * @param checkTruth the session truth check, defaulting to the real one on the session's own harness
+ * @param stores the turn stores the marker, the dispatch record and the ask lifecycle are read from
  * @returns the ready answer's path, or every reason it is not ready yet
  */
 export async function readyAnswerPathFromLiveScreen({
@@ -202,6 +213,7 @@ export async function readyAnswerPathFromLiveScreen({
   session,
   readSurface,
   checkTruth,
+  stores,
 }: {
   askIdentity: AskIdentity;
   dispatchId: string;
@@ -209,17 +221,31 @@ export async function readyAnswerPathFromLiveScreen({
   session: FreshVisibleSessionRef;
   readSurface?: SurfaceReader;
   checkTruth?: VisibleSessionTruthCheck;
+  stores: TurnStores;
 }): Promise<Result<string, TurnCommandError>> {
-  const { truth } = await liveScreenRead({
+  const captured = await capturedAskFor({
+    asks: stores.askLedgers.asks,
+    channel: askIdentity.channel,
+    home,
+    messageTs: askIdentity.messageTs,
+  });
+  if (captured.isErr()) {
+    return err(TurnCommandErrors.upstreamRefused({ reasons: [captured.error.message] }));
+  }
+  const read = await liveScreenRead({
     askIdentity,
     dispatchId,
     home,
-    notBeforeIso: capturedAskFor({ channel: askIdentity.channel, home, messageTs: askIdentity.messageTs })?.firstAnswer
-      ?.tsIso,
+    notBeforeIso: captured.value?.firstAnswer?.tsIso,
+    stores,
     ...(readSurface === undefined ? {} : { readSurface }),
     ...(checkTruth === undefined ? {} : { checkTruth }),
     session,
   });
+  if (read.isErr()) {
+    return err(TurnCommandErrors.upstreamRefused({ reasons: [read.error.message] }));
+  }
+  const { truth } = read.value;
   if (truth.kind === "ready") {
     return ok(truth.answerPath);
   }
@@ -255,9 +281,18 @@ export interface DispatchedWorker {
  *
  * @param dispatchId the dispatch token `turn dispatch` minted
  * @param home the resolved state home
+ * @param stores the turn stores the dispatch record is read from
  * @returns the validated brief, answer, decision and worker, or every rejection
  */
-export async function loadDispatchInputs({ dispatchId, home }: { dispatchId: string; home: string }): Promise<
+export async function loadDispatchInputs({
+  dispatchId,
+  home,
+  stores,
+}: {
+  dispatchId: string;
+  home: string;
+  stores: TurnStores;
+}): Promise<
   Result<
     {
       brief: AnswerableBrief;
@@ -272,7 +307,11 @@ export async function loadDispatchInputs({ dispatchId, home }: { dispatchId: str
   if (askIdentity === undefined) {
     return err(TurnCommandErrors.dispatchTokenInvalid({ dispatchId }));
   }
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
+  const current = await currentGenerationDispatchRecord({ askIdentity, home, stores });
+  if (current.isErr()) {
+    return err(TurnCommandErrors.upstreamRefused({ reasons: [current.error.message] }));
+  }
+  const record = current.value;
   if (record === undefined) {
     return err(TurnCommandErrors.dispatchRecordMissing({ dispatchId }));
   }
@@ -285,6 +324,7 @@ export async function loadDispatchInputs({ dispatchId, home }: { dispatchId: str
     dispatchId,
     home,
     session: record.session,
+    stores,
   });
   if (answerPath.isErr()) {
     return err(answerPath.error);
@@ -297,16 +337,23 @@ export async function loadDispatchInputs({ dispatchId, home }: { dispatchId: str
     answer: answer.value,
     brief: answerableProjectionOf({ brief: briefResult.value }),
     decision: record.decision,
-    worker: {
-      host: record.session.host,
-      sessionKey: dispatchSessionName({
-        askChannel: record.channel,
-        askMessageTs: record.messageTs,
-        role: "ask",
-      }),
-      session: record.session,
-    },
+    worker: dispatchedWorkerOf({ record }),
   });
+}
+
+/**
+ * The {@link DispatchedWorker} a dispatch record names: its host, its session-ledger key and its locator, all read
+ * off the record rather than the current process's environment. Pure.
+ *
+ * @param record the current-generation dispatch record
+ * @returns the worker that composed the dispatched answer
+ */
+function dispatchedWorkerOf({ record }: { record: FreshDispatchRecord }): DispatchedWorker {
+  return {
+    host: record.session.host,
+    sessionKey: dispatchSessionName({ askChannel: record.channel, askMessageTs: record.messageTs, role: "ask" }),
+    session: record.session,
+  };
 }
 
 /**

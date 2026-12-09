@@ -89,7 +89,7 @@ export async function standDownForFseventsdBalloon({
  *   prune goes on
  */
 export async function standDownIfBallooned({ home }: { home: string }): Promise<number | undefined> {
-  const holdLine = readFseventsdBalloonHold({ home });
+  const holdLine = readFseventsdBalloonHold();
   if (holdLine === null) {
     return undefined;
   }

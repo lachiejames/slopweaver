@@ -288,6 +288,7 @@ describe("mineSubstrates and readCoverage", () => {
     const paths = reflectPaths({ claudeHome: "/claude", home: "/state", reader: fakeReader({ files: {} }) });
     const readings = mineSubstrates({
       doorFriction: ok([]),
+      reviews: ok([]),
       ownerJudgement: { directives: [], kind: "loaded" },
       paths,
       reader: fakeReader({ files: {} }),

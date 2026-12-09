@@ -221,8 +221,8 @@ enough hourly passes it scrolls out and the next reading launches again. That is
 timer, and a held hourly row writes no passes to push it out.
 
 **A slot that stops firing is still read off `automation due`.** `automation due` reports every row and how
-late it is against its own cadence, plus `live/recipe/resync-state/<recipeId>.json` for whether the last
-attempt actually achieved anything; a held row or a machine nobody is using shows there.
+late it is against its own cadence, plus the target's resync record (the store's `recipe-resync-state` row) for
+whether the last attempt actually achieved anything; a held row or a machine nobody is using shows there.
 
 ## The hole that left, and the declaration that closes it
 

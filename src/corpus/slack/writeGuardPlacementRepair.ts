@@ -76,7 +76,7 @@ export async function move<A>({
   detail: string;
   self: PostingIdentity | undefined;
 }): Promise<PostedMessage> {
-  const intentFailure = intend({ act: "delete-and-repost", detail, engagement: [], posted, settling });
+  const intentFailure = await intend({ act: "delete-and-repost", detail, engagement: [], posted, settling });
   if (intentFailure !== undefined) {
     return repairFailed({
       detail: `${detail}; ${intentFailure}`,
@@ -247,7 +247,7 @@ export async function crossLink<A>({
   engagement: readonly string[];
   detail: string;
 }): Promise<PostedMessage> {
-  const intentFailure = intend({ act: "cross-link", detail, engagement, posted, settling });
+  const intentFailure = await intend({ act: "cross-link", detail, engagement, posted, settling });
   if (intentFailure !== undefined) {
     return repairFailed({
       detail: `${detail}; ${intentFailure}`,
@@ -257,13 +257,13 @@ export async function crossLink<A>({
       standing: posted,
     });
   }
-  const failed = ({ why }: { why: string }): PostedMessage =>
+  const failed = ({ why }: { why: string }): Promise<PostedMessage> =>
     repairFailed({ detail: `${detail}; ${why}`, read, reason: "cross-link-failed", settling, standing: posted });
   let link: PostedMessage;
   try {
     const self = await settling.transport.whoAmI();
     if (self.workspaceUrl === undefined) {
-      return failed({ why: "auth.test named no workspace to link from" });
+      return await failed({ why: "auth.test named no workspace to link from" });
     }
     link = await postLink({ posted, read, settling, workspaceUrl: self.workspaceUrl });
   } catch (cause) {

@@ -4,15 +4,12 @@
  *
  * The fold is the live one (`../../../live/ask/lifecycle.ts`), so this reads the same ledger the listener,
  * `listen recover` and the dispatch sweep read, and "stranded" is `../../../live/listen/stranded.ts`'s own set.
- * No I/O: `./slackAsksRun.ts` fetches the bytes from the store.
+ * No I/O: `./slackAsksRun.ts` reads the `slack-asks` ledger's text from the store.
  */
 import { err, ok, type Result } from "#lib/result.js";
 import { type AskLifecycleState, foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
 import { STRANDED_STATES } from "../../../live/listen/stranded.js";
 import { parseFlagTail } from "../../optionParsers.js";
-
-/** Where the ledger sits under the home — the path the store keyed its rows on. */
-export const SLACK_ASKS_RELATIVE_PATH = "live/slack/asks.jsonl";
 
 /** `slack-asks`'s flag tail; `helpTruth.test.ts` holds it to the usage line through the parser. */
 const SLACK_ASKS_FLAG_SPEC = { boolean: ["json", "stranded"], value: ["home"] } as const satisfies {

@@ -56,20 +56,11 @@ import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { clampVisible } from "../../../live/turn/answer.js";
-import { checkpointCardLine } from "../../../live/turn/checkpointStore.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { liveChecklistAdvancer } from "../../../live/turn/poster.js";
-import {
-  activityWindowStart,
-  CARD_LINE_CAP,
-  nowLine,
-  progressChecklistSteps,
-  stillWorkingLead,
-} from "../../../live/turn/progressCard.js";
-import { appendProgressLogEvent, type ProgressTimelineEvent, readProgressLog } from "../../../live/turn/progressLog.js";
-import { turnTaskLabel } from "../../../live/turn/taskLabel.js";
-import type { ExecutionTier } from "../../../live/turn/tier.js";
+import { CARD_LINE_CAP, nowLine, stillWorkingLead } from "../../../live/turn/progressCard.js";
+import { appendProgressLogEvent, type ProgressTimelineEvent } from "../../../live/turn/progressLog.js";
 import { turnErrorLines } from "../../../live/turn/turnErrors.js";
-import { latestWorkerActivity } from "../../../live/turn/workerLog.js";
 import { announceThisSession } from "../../../live/turn/workerSessionStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -77,14 +68,14 @@ import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { chromeFromProfile, turnChromeFrom } from "../slack/wiring.js";
 import {
   botTokenOrRefusal,
-  cardAuthorLabel,
+  type cardAuthorLabel,
   cardEditContext,
   cardEditSupervisor,
   recordCardWrite,
   refuseWith,
 } from "./cardGates.js";
 import { str, TURN_STATUS_FLAG_SPEC } from "./core.js";
-import { budgetWarned, workerBudgetLines } from "./dispatchBudget.js";
+import { workerBudgetLines } from "./dispatchBudget.js";
 import { turnCommandErrorLines } from "./errors.js";
 import {
   declarationSummary,
@@ -93,14 +84,12 @@ import {
   statusPushEvents,
   writtenDetail,
 } from "./statusDeclaration.js";
+import { pushActivity, statusStoreFacts, turnStatusPlan, turnStatusTierFromFlag } from "./statusFrame.js";
 import { attemptChecklistAdvance, type LiveChecklistUpdatePlan } from "./sweepCard.js";
 import { TURN_STATUS_USAGE } from "./usage.js";
 
 /** Where this verb's own arguments start in `process.argv`: `[node, cli, turn, status, …]`, so FOUR. */
 const VERB_ARG_OFFSET = 4;
-
-/** The tiers `turn status` may advance a checklist for — every tier, since every tier has a session in it. */
-export type TurnStatusTier = ExecutionTier;
 
 /**
  * Parse the verb's argv tail. Pure — no filesystem, no network, so a bad flag is refused before any effect.
@@ -116,113 +105,28 @@ export function parseTurnStatusArgs({ rest }: { rest: readonly string[] }): Resu
 }
 
 /**
- * Validate the `--tier` flag. Defaults to `inline` — the common case, an inline turn pushing its own update.
- *
- * @param raw the flag's raw string value, or `undefined` when it was not given
- * @returns the accepted tier, or the exact reason an unrecognised or unsupported value was refused
- */
-export function turnStatusTierFromFlag({
-  raw,
-}: {
-  raw: string | undefined;
-}): { readonly tier: TurnStatusTier } | { readonly error: string } {
-  if (raw === undefined) {
-    return { tier: "inline" };
-  }
-  if (raw === "inline" || raw === "read-only-subagent" || raw === "fresh-visible-session") {
-    return { tier: raw };
-  }
-  return {
-    error: `--tier must be \`inline\`, \`read-only-subagent\` or \`fresh-visible-session\`, but got \`${raw}\``,
-  };
-}
-
-/**
- * The exact checklist advance one self-reported status push makes. Pure and total — given the same inputs
- * this emits the same frame forever, which is what makes it assertable without a Slack transport anywhere
- * near it.
- *
- * Renders the WHOLE loop, not one replaced line: the meter, the question, the declared plan with only the
- * live step expanded, and every phase below the fold (`progressChecklistSteps`). Every finding stays on the
- * card, so one told "thread read (47 msgs, 12 PRs named)" three minutes earlier still shows it.
- *
- * `tier` does not pick a step LIST — the plan and stages come from the worker rather than from a fixed
- * per-tier vocabulary. It is still taken and still validated because it is the flag a
- * dispatched worker passes to say which lane it is in, and silently ignoring a flag a caller typed is worse
- * than reading it.
- *
- * @param askIdentity the exact ask whose checklist this advances
- * @param nowDetail the mechanical `now:` line for the running step, when one could be derived
- * @param question the ask's own question, from its brief — what {@link turnTaskLabel} labels the task with
- * @param timeline every stage, plan and review round so far, in order, INCLUDING what this push declares
- * @param started the capture-time checklist's own `turnId`/`workingTs`
- * @param resuming the checkpoint sentence, when this turn is picking up an earlier generation's work
- * @param warned whether the loop's sweep has raised a budget warn on this dispatch
- * @returns the exact `advanceWorking` call to make
- */
-export function turnStatusPlan({
-  askIdentity,
-  nowDetail,
-  question,
-  resuming,
-  started,
-  timeline,
-  warned = false,
-}: {
-  askIdentity: { readonly channel: string };
-  nowDetail: string | undefined;
-  question: string;
-  resuming?: string | undefined;
-  started: { readonly workingTs: string };
-  timeline: readonly ProgressTimelineEvent[];
-  warned?: boolean;
-}): LiveChecklistUpdatePlan {
-  return {
-    posted: { channel: askIdentity.channel, ts: started.workingTs },
-    steps: progressChecklistSteps({ finished: false, nowDetail, question, resuming, timeline, warned }),
-    task: turnTaskLabel({ question }),
-  };
-}
-
-/**
- * What the worker is doing this minute, counted from the SAME window `turn watch` and the sweep read — the
- * first stage, else the ask's own instant (`activityWindowStart`). A plan is not that start: counting from it
- * here while the ticker counts from the first stage made one card's tool-call count jump between writers.
- *
- * A worker session's transcript is append-only from boot, so counting from the session instead would fold in
- * whatever it did before this ask arrived.
- *
- * @param askTs the asking message's Slack timestamp, the window when no stage has been declared
- * @param nowIso the push's instant
- * @param sessionId this process's own visible-session id — `turn status` runs INSIDE the worker, so its own
- *   session names the command log to read; the dispatch record cannot supply it, holding cmux locators only
- * @param timeline the turn's timeline, including this push
- * @returns the worker's current activity
- */
-function pushActivity({
-  askTs,
-  nowIso,
-  sessionId,
-  timeline,
-}: {
-  askTs: string;
-  nowIso: string;
-  sessionId: string;
-  timeline: readonly ProgressTimelineEvent[];
-}): ReturnType<typeof latestWorkerActivity> {
-  const firstStageIso = timeline.find((event) => event.kind === "stage")?.tsIso;
-  const sinceIso = activityWindowStart({ askTs, firstStageIso, nowIso });
-  return latestWorkerActivity({ cwd: process.cwd(), sessionId, sinceIso });
-}
-
-/**
- * Print the worker's own budget readback for this dispatch, one line each.
+ * Print the worker's own budget readback for this dispatch, one line each — or, when the store cannot be read,
+ * one line saying so, because a readback that silently printed nothing would read as "no warn stands".
  *
  * @param askIdentity the ask whose dispatch budget is read
  * @param home the resolved state home
+ * @param stores the turn stores
  */
-function printBudgetReadback({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): void {
-  for (const line of workerBudgetLines({ askIdentity, home, nowIso: new Date().toISOString() })) {
+async function printBudgetReadback({
+  askIdentity,
+  home,
+  stores,
+}: {
+  askIdentity: AskIdentity;
+  home: string;
+  stores: TurnStores;
+}): Promise<void> {
+  const lines = await workerBudgetLines({ askIdentity, home, nowIso: new Date().toISOString(), stores });
+  if (lines.isErr()) {
+    logger.error({ msg: `turn status: the budget could not be read back — ${lines.error.message}` });
+    return;
+  }
+  for (const line of lines.value) {
     logger.out({ line });
   }
 }
@@ -247,35 +151,36 @@ interface ReadyPush {
  *
  * @param askIdentity the ask whose card this edits
  * @param home the resolved state home
+ * @param modelId the author label `cardAuthorLabel` resolved for this card
+ * @param stores the turn stores the advancer's lifecycle reads go through
  * @param supervisor the visible session making this push
  * @param token the Slack bot token
  * @param turnId the id correlating this edit with its turn
- * @param values the parsed flag values, which may carry an explicit `--model` label
  * @returns the advancer
  */
 function statusAdvancer({
   askIdentity,
   home,
+  modelId,
+  stores,
   supervisor,
   token,
   turnId,
-  values,
 }: {
   askIdentity: AskIdentity;
   home: string;
+  modelId: string;
+  stores: TurnStores;
   supervisor: Parameters<typeof cardAuthorLabel>[0]["supervisor"];
   token: string;
   turnId: string;
-  values: Readonly<Record<string, string | boolean>>;
 }): ReturnType<typeof liveChecklistAdvancer> {
   return liveChecklistAdvancer({
     askIdentity,
+    asks: stores.askLedgers.asks,
     doorLedger: doorLedgerPort(),
     home,
-    provenance: {
-      modelId: cardAuthorLabel({ askIdentity, home, modelOverride: str({ key: "model", values }), supervisor }),
-      supervisor,
-    },
+    provenance: { modelId, supervisor },
     transport: makeSlackWriteTransport({ home, token }),
     turnChrome: turnChromeFrom({ chrome: chromeFromProfile({ home }) }),
     turnId,
@@ -289,23 +194,26 @@ function statusAdvancer({
  * this file's own `postAnswer` sibling in `./run.ts` was split apart to avoid.
  *
  * @param declaration the plan, status and step this push declares, already validated as non-empty
+ * @param stores the turn stores, built once by the verb's composition root
  * @param values the parsed flag values
  * @returns everything needed to actually push, or the exact exit code a refusal already reported
  */
-function readyPush({
+async function readyPush({
   declaration,
+  stores,
   values,
 }: {
   declaration: StatusDeclaration;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
-}): ReadyPush | { readonly code: number } {
-  const gated = cardEditContext({ usage: TURN_STATUS_USAGE, values, verb: "turn status" });
+}): Promise<ReadyPush | { readonly code: number }> {
+  const gated = await cardEditContext({ stores, usage: TURN_STATUS_USAGE, values, verb: "turn status" });
   if ("code" in gated) {
     return gated;
   }
   const { askIdentity, brief, home, started } = gated;
   // Before anything that needs Slack: the worker's budget readback must survive a card edit that cannot land.
-  printBudgetReadback({ askIdentity, home });
+  await printBudgetReadback({ askIdentity, home, stores });
   const token = botTokenOrRefusal({ home });
   if (typeof token !== "string") {
     return token;
@@ -317,48 +225,110 @@ function readyPush({
   const supervisor = resolved.value;
   // Re-announced on EVERY push, not only at pickup: a re-seated session would otherwise leave the sweep
   // reading a transcript that stopped growing. Cheap, idempotent, a no-op on an inline turn.
-  announceThisSession({ askIdentity, home });
+  await announceThisSession({ askIdentity, home, stores });
   const nowIso = new Date().toISOString();
-  const log = readProgressLog({ askIdentity, home });
-  const events = statusPushEvents({ declaration, log, nowIso, worker: supervisor.id });
+  const modelOverride = str({ key: "model", values });
+  const facts = await statusStoreFacts({ askIdentity, home, modelOverride, nowIso, stores, supervisor });
+  if (facts.isErr()) {
+    return { code: refuseWith({ code: EXIT_ERROR, errors: [`turn status: ${facts.error.message}`] }) };
+  }
+  const events = statusPushEvents({ declaration, log: facts.value.log, nowIso, worker: supervisor.id });
   if (events.isErr()) {
     return { code: refuseWith({ code: EXIT_USAGE, errors: turnErrorLines({ error: events.error }) }) };
   }
-  const timeline = [...log.timeline, ...events.value];
+  const timeline = [...facts.value.log.timeline, ...events.value];
   const activity = pushActivity({ askTs: askIdentity.messageTs, nowIso, sessionId: supervisor.id, timeline });
+  const nowDetail = nowLine({
+    callsSoFar: activity.callsSoFar,
+    latest: activity.latest,
+    nowIso,
+    turnClock: stillWorkingLead({ askTs: askIdentity.messageTs, nowIso }),
+  });
+  const { modelId, resuming, warned } = facts.value;
   return {
-    advancer: statusAdvancer({ askIdentity, home, supervisor, token, turnId: started.turnId, values }),
+    advancer: statusAdvancer({ askIdentity, home, modelId, stores, supervisor, token, turnId: started.turnId }),
     askIdentity,
     events: events.value,
     home,
-    plan: turnStatusPlan({
-      askIdentity,
-      nowDetail: nowLine({
-        callsSoFar: activity.callsSoFar,
-        latest: activity.latest,
-        nowIso,
-        turnClock: stillWorkingLead({ askTs: askIdentity.messageTs, nowIso }),
-      }),
-      question: brief.question,
-      // Asked here rather than once at dispatch, for the same reason the warn is: this verb runs many times
-      // across one turn, and a session that inherited a dead one's draft must say so on every write.
-      resuming: checkpointCardLine({ askIdentity, home }),
-      started,
-      timeline,
-      warned: budgetWarned({ askIdentity, home, nowIso }),
-    }),
+    plan: turnStatusPlan({ askIdentity, nowDetail, question: brief.question, resuming, started, timeline, warned }),
     stageCount: timeline.filter((event) => event.kind === "stage").length,
     started,
   };
 }
 
 /**
- * Run the status verb.
+ * Record what an edit that LANDED wrote — AFTER it landed, never before: a stage written ahead of a failed
+ * `chat.update` would put a line on the trail the reader never saw, and the staleness probe reads these same writes.
+ *
+ * @param declaration what the caller declared, rendered into the recorded card-write detail
+ * @param ready the push that landed
+ * @param stores the turn stores the stages and the write are recorded in
+ * @returns the refusal's exit code, or `undefined` once everything is recorded
+ */
+async function recordLanded({
+  declaration,
+  ready,
+  stores,
+}: {
+  declaration: Parameters<typeof writtenDetail>[0]["declaration"];
+  ready: ReadyPush;
+  stores: TurnStores;
+}): Promise<number | undefined> {
+  for (const event of ready.events) {
+    const turnRecords = stores.turnRecords;
+    const appended = await appendProgressLogEvent({
+      askIdentity: ready.askIdentity,
+      event,
+      home: ready.home,
+      turnRecords,
+    });
+    if (appended.isErr()) {
+      return refuseWith({
+        code: EXIT_ERROR,
+        errors: [`turn status: the card advanced but its stage was not recorded — ${appended.error.message}`],
+      });
+    }
+  }
+  const written = await recordCardWrite({
+    askIdentity: ready.askIdentity,
+    detail: clampVisible({ cap: CARD_LINE_CAP, text: writtenDetail({ declaration }) }),
+    home: ready.home,
+    stageCount: ready.stageCount,
+    stores,
+  });
+  if (written.isErr()) {
+    return refuseWith({
+      code: EXIT_ERROR,
+      errors: [`turn status: the card advanced but its write was not recorded — ${written.error.message}`],
+    });
+  }
+  return undefined;
+}
+
+/**
+ * Run the status verb — the composition root: the turn records and the ask ledgers, built once for this push.
  *
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
 export async function runTurnStatus(argv: readonly string[]): Promise<number> {
+  return runTurnStatusWith({ argv, stores: turnStores() });
+}
+
+/**
+ * Run the status verb over the stores it is handed — production's, or a unit test's in-memory fakes.
+ *
+ * @param argv the FULL process argv, the tail starting at {@link VERB_ARG_OFFSET}
+ * @param stores the turn records and the ask ledgers
+ * @returns the process exit code
+ */
+export async function runTurnStatusWith({
+  argv,
+  stores,
+}: {
+  argv: readonly string[];
+  stores: TurnStores;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_STATUS_USAGE });
@@ -378,7 +348,7 @@ export async function runTurnStatus(argv: readonly string[]): Promise<number> {
   if ("error" in tierOutcome) {
     return refuseWith({ code: EXIT_USAGE, errors: [tierOutcome.error], usage: TURN_STATUS_USAGE });
   }
-  const ready = readyPush({ declaration, values });
+  const ready = await readyPush({ declaration, stores, values });
   if ("code" in ready) {
     return ready.code;
   }
@@ -400,17 +370,10 @@ export async function runTurnStatus(argv: readonly string[]): Promise<number> {
       errors: [`turn status: could not advance the checklist — ${outcome.reason}`],
     });
   }
-  // Recorded AFTER the edit landed, never before: a stage written ahead of a failed `chat.update` would put
-  // a line on the trail the reader never saw, and the staleness probe reads these same writes.
-  for (const event of ready.events) {
-    appendProgressLogEvent({ askIdentity: ready.askIdentity, event, home: ready.home });
+  const refused = await recordLanded({ declaration, ready, stores });
+  if (refused !== undefined) {
+    return refused;
   }
-  recordCardWrite({
-    askIdentity: ready.askIdentity,
-    detail: clampVisible({ cap: CARD_LINE_CAP, text: writtenDetail({ declaration }) }),
-    home: ready.home,
-    stageCount: ready.stageCount,
-  });
   logger.out({
     line: `turn status: advanced ${ready.askIdentity.channel} (ts ${ready.started.workingTs}) — ${said}`,
   });

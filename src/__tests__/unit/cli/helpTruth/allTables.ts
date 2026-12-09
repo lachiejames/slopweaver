@@ -7,6 +7,7 @@
 
 import { atlasHexAndNotionSlice } from "./atlasHexAndNotion.js";
 import { automationAndSweepSlice } from "./automationAndSweep.js";
+import { automationEditSlice } from "./automationEdit.js";
 import { automationSwitchSlice } from "./automationSwitch.js";
 import { briefingAndReflectSlice } from "./briefingAndReflect.js";
 import { browserSlice } from "./browser.js";
@@ -69,6 +70,7 @@ import { workspaceSlice } from "./workspace.js";
 const SLICES: readonly HelpTruthSlice[] = [
   atlasHexAndNotionSlice,
   automationAndSweepSlice,
+  automationEditSlice,
   automationSwitchSlice,
   briefingAndReflectSlice,
   browserSlice,

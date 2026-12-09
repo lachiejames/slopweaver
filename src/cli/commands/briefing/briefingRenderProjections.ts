@@ -15,6 +15,7 @@ import { openPageUrls, projectOpenPageCards } from "../../../briefing/openPageCa
 import { cardPrRefs } from "../../../briefing/prPremise.js";
 import { judgeSnapshotAge, OPEN_PAGES_LABEL, type StaleSnapshot } from "../../../briefing/snapshotAge.js";
 import { err, ok, type Result } from "../../../lib/result.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
 import type { PrPremise } from "../../../live/github/prPremise.js";
 import type { BriefingAutonomy, BriefingOpenArtifact } from "../../../outbound/briefing/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
@@ -296,7 +297,12 @@ export async function buildForm({
   stale: readonly StaleSnapshot[];
 }): Promise<Result<ParsedBriefingForm, BriefingCommandError>> {
   const projection = gathered.narrative;
-  const nothingStale = nothingStaleSection({ home, nowIso: readyIso, wanted: args.nothingStale });
+  const nothingStale = await nothingStaleSection({
+    home,
+    nowIso: readyIso,
+    recipe: recipeStorePorts(),
+    wanted: args.nothingStale,
+  });
   if (nothingStale.isErr()) {
     return err(nothingStale.error);
   }

@@ -9,8 +9,11 @@ went out twice; a run failed and never came back.
 
 **A cadence firing is an EVENT, and an event has an id.** `slotAttemptKey = sha256([recipeId, slotIso])` —
 derived, never minted, so every dispatcher on the machine computes the same id for the same firing with
-nothing to agree about. `$SLOPWEAVER_HOME/live/recipe/slot-attempts/<key>.json` holds that firing's whole
-story: who took it, under what lease, on which attempt, and how it ended. Everything below follows from that.
+nothing to agree about. The store's `recipe-slot-attempts` row keyed `<key>` holds that firing's whole story: who
+took it, under what lease, on which attempt, and how it ended. Every take, retake, start, settle and give-back is ONE
+insert-if-absent, compare-and-set or compare-and-delete on that row's revision, under the ledger mutex and never
+retried, so a write that lost to another dispatcher refuses (`SLOT_REVISION_CONFLICT`) rather than running the
+firing twice. Everything below follows from that.
 
 ## The three acts, and their order is the guarantee
 
@@ -35,8 +38,9 @@ seat` opens the attempt, and the seated session's `startSeatedRun` stamps when t
   github and linear once read DEFERRED after a long slack run, sat open to their lease, and read as deaths.
 - **Settle after it**, quoting the token the take minted. A run that finishes after its lease expired and a
   successor took the firing settles NOTHING.
-- **The stamp is a CONSEQUENCE of settling**, never a separate act. `definition-runs.json`'s watermark moves
-  if and only if the firing is retired.
+- **The stamp is a CONSEQUENCE of settling**, never a separate act. The watermark in the store's
+  `recipe-definition-runs` register moves if and only if the firing is retired — one compare-and-set under the
+  runs lock, never retried (`live/automation/definitionRunPort.ts`).
 
 ## What each ending means
 
@@ -55,7 +59,7 @@ card and its withdrawal) writes its reason to stderr, and `automation run-due` k
 child's included (`cli/commands/automation/runDueVerbProcess.ts`), ending a failed step's line, which IS the record's `detail` and the finding's ask, with `· why: <its last
 three stderr lines>` (`live/automation/verbFailureWhy.ts`, `cli/commands/automation/collectLeg.ts`); only the
 FAILED step's own stderr, never an earlier leg's progress. A firing retired dead keeps its cause on the run stamp
-too (`failureCause` and its `failureSlotIso` in `definition-runs.json`, cleared by the next STAMPED run that is not itself dead; a deferral stamps nothing, so the stamp and its cause stand), so the Automations
+too (`failureCause` and its `failureSlotIso` in the `recipe-definition-runs` register, cleared by the next STAMPED run that is not itself dead; a deferral stamps nothing, so the stamp and its cause stand), so the Automations
 page still folds it once the slot record is gone. MEASURED: `store-restore-rehearsal-monthly` failed with a detail of `… · exit 1` alone, a passing hand run overwrote the verb's own `last.json`, and the
 cause was gone (`grep -h '"detail"' …/slot-attempts/*.json`). A verb doing more work after a failing step restates
 it LAST: `refresh` ends on `refresh failed: …`.
@@ -73,7 +77,7 @@ The only thing the record adds to the schedule is a FLOOR: attempt _n_ of 3 wait
 it, `judgeSlotAttempt` reads that as `open` at the same attempt number, and `live/automation/silentRows.ts`
 reports it where the owner reads. An erased deferral leaves no trace but the tick's stdout: MEASURED,
 `vulnfix-digest-acme-admin` deferred every slot for two days on a top-up generation whose session had
-died, and `definition-runs.json` went on reading `exitCode: 0` from the last firing that did run — so "has
+died, and the row's run stamp went on reading `exitCode: 0` from the last firing that did run — so "has
 posted nothing for two days" and "posted fine" were the same bytes to every reader downstream.
 
 **A verb that returns 1 for a not-yet holds its row on a finding for nothing.** A daily row reading an atlas

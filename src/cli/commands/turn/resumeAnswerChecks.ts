@@ -3,7 +3,7 @@
  * passes before the READY marker is written.
  *
  * Split out of `./resume.ts`, which owns the three modes and the marker. Every refusal here is "not yet",
- * never "not at all": it is decidable from the answer's own bytes, the decision and the review on disk, it
+ * never "not at all": it is decidable from the answer's own bytes, the decision and the stored review, it
  * writes no durable marker, and the SAME session can fix the SAME file and re-run the same command.
  */
 import { err, ok, type Result } from "../../../lib/result.js";
@@ -12,8 +12,8 @@ import { answerEditGate, answerEditRefusalLines } from "../../../live/turn/answe
 import { answerableProjectionOf, validateAnswerForDispatch } from "../../../live/turn/briefAnswerable.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
 import type { FreshDispatchRecord } from "../../../live/turn/dispatch.js";
-import { readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
-import { appendTurnJournalRow } from "../../../live/turn/turnJournalStore.js";
+import { type ReviewStores, readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
+import { appendTurnJournalRow, type TurnJournalPort } from "../../../live/turn/turnJournalStore.js";
 import { type AnswerFormAnswer, parseAnswerArm } from "../../../outbound/assistant/answerForm.js";
 import { botAnswerBareRefContext } from "../../bareRefContext.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
@@ -74,7 +74,7 @@ export function refuseComposeTime({
  * terminal".
  *
  * A permitted edit is JOURNALLED rather than merely allowed: the reason an answer moved after a reviewer had
- * read it is the one fact nothing else on disk keeps, and the terminal it was typed into is gone by the time
+ * read it is the one fact nothing else in the store keeps, and the terminal it was typed into is gone by the time
  * anybody asks.
  *
  * @param answerDigest the digest of the bytes just validated
@@ -83,15 +83,18 @@ export function refuseComposeTime({
  * @param home the resolved state home
  * @param leaseExpiresAt the dispatch's effective lease — the clock that decides once no review holds it
  * @param postedDigest the digest of the first answer this dispatch already posted, whose verdict was spent
- * @returns the refusal lines when this edit needs a reason and has none, or `undefined` when it may proceed
+ * @param turnRecords the review and journal ports
+ * @returns the refusal lines when this edit needs a reason and has none, or the store refused the read or the
+ *   journal row; `undefined` when it may proceed
  */
-export function answerFreezeRefusal({
+export async function answerFreezeRefusal({
   answerDigest,
   askIdentity,
   editReason,
   home,
   leaseExpiresAt,
   postedDigest,
+  turnRecords,
 }: {
   answerDigest: string;
   askIdentity: AskIdentity;
@@ -99,13 +102,18 @@ export function answerFreezeRefusal({
   home: string;
   leaseExpiresAt: string;
   postedDigest: string | undefined;
-}): readonly string[] | undefined {
-  const record = readReviewRecord({ askIdentity, home });
+  turnRecords: ReviewStores & { readonly journal: TurnJournalPort };
+}): Promise<readonly string[] | undefined> {
+  const stored = await readReviewRecord({ askIdentity, home, turnRecords });
+  if (stored.isErr()) {
+    return [stored.error.message];
+  }
+  const record = stored.value;
   const gate = answerEditGate({
     answerDigest,
     postedDigest,
     record,
-    verdictRead: record === undefined ? undefined : readVerdictFile({ record }),
+    verdictRead: record === undefined ? undefined : await readVerdictFile({ home, record, turnRecords }),
   });
   if (gate.kind === "free") {
     return undefined;
@@ -114,7 +122,7 @@ export function answerFreezeRefusal({
   if (trimmed === undefined || trimmed.length === 0) {
     return answerEditRefusalLines({ editReasonFlag: "--edit-reason", gate, leaseExpiresAt });
   }
-  appendTurnJournalRow({
+  const journalled = await appendTurnJournalRow({
     askIdentity,
     home,
     row: {
@@ -127,8 +135,9 @@ export function answerFreezeRefusal({
       reason: trimmed,
       toDigest: answerDigest,
     },
+    turnRecords,
   });
-  return undefined;
+  return journalled.isErr() ? [journalled.error.message] : undefined;
 }
 
 /**

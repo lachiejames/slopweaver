@@ -8,7 +8,7 @@ import {
   settleTriagedAskIndicators,
   triagedAskIndicatorPlan,
 } from "../../../../../cli/commands/turn/triagedIndicators.js";
-import { ok } from "../../../../../lib/result.js";
+import { ok, unwrap } from "../../../../../lib/result.js";
 import type { AskLifecycle } from "../../../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent } from "../../../../../live/ask/store.js";
 import { PENDING_ROUTE_STEPS, SUBAGENT_TURN_STEPS } from "../../../../../live/turn/answer.js";
@@ -18,6 +18,7 @@ import {
   type TerminalReaction,
 } from "../../../../../live/turn/indicators.js";
 import { liveIndicatorSeams } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import { reactingTransport } from "../../../../reactingTransportFake.js";
 import { ACKNOWLEDGED, CAPTURE, CHROME, COMPLETION, PROVENANCE, tempHome, useTempHomes } from "./harness.js";
@@ -145,6 +146,7 @@ describe("convergesLifecycleReact — triaged, no reply owed", () => {
     const standing = new Map([[TRIAGED_OWN.messageTs, reactions]]);
     const seams = liveIndicatorSeams({
       askIdentity: TRIAGED_OWN,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home: tempHome(),
       provenance: PROVENANCE,
@@ -172,6 +174,7 @@ describe("convergesLifecycleReact — triaged, no reply owed", () => {
     const standing = new Map([[TRIAGED_CROSS.messageTs, reactions]]);
     const seams = liveIndicatorSeams({
       askIdentity: TRIAGED_CROSS,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home: tempHome(),
       provenance: PROVENANCE,
@@ -195,6 +198,7 @@ describe("convergesLifecycleReact — triaged, no reply owed", () => {
     const standing = new Map([[TRIAGED_OWN.messageTs, reactions]]);
     const seams = liveIndicatorSeams({
       askIdentity: TRIAGED_OWN,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home: tempHome(),
       provenance: PROVENANCE,
@@ -213,19 +217,24 @@ describe("convergesLifecycleReact — triaged, no reply owed", () => {
 
   it("reports the unsettled reaction, rather than throwing, when the home has no bot token", async () => {
     const home = tempHome();
-    appendAskLifecycleEvent({
-      event: {
-        ...TRIAGED_OWN,
-        kind: "captured",
-        surface: "dm",
-        tsIso: "2026-08-25T12:30:24.000Z",
-        userId: "U_ASKER",
-      },
-      home,
-    });
+    const asks = inMemoryAskLedgers().ledgers.asks;
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: {
+          ...TRIAGED_OWN,
+          kind: "captured",
+          surface: "dm",
+          tsIso: "2026-08-25T12:30:24.000Z",
+          userId: "U_ASKER",
+        },
+        home,
+      }),
+    );
     const reported: string[] = [];
 
     await settleTriagedAskIndicators({
+      asks,
       channel: TRIAGED_OWN.channel,
       ending: "triaged",
       home,
@@ -242,6 +251,7 @@ describe("convergesLifecycleReact — triaged, no reply owed", () => {
     const reported: string[] = [];
 
     await settleTriagedAskIndicators({
+      asks: inMemoryAskLedgers().ledgers.asks,
       channel: TRIAGED_OWN.channel,
       ending: "triaged",
       home: tempHome(),
@@ -258,6 +268,7 @@ describe("convergesLifecycleReact — triaged, no reply owed", () => {
     const standing = new Map([[TRIAGED_OWN.messageTs, reactions]]);
     const seams = liveIndicatorSeams({
       askIdentity: TRIAGED_OWN,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home: tempHome(),
       provenance: PROVENANCE,
