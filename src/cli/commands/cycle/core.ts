@@ -40,7 +40,7 @@ export interface ReconcileOptions {
   /** Read live, through the door, the pull requests the local corpus cannot resolve. */
   readonly verify: boolean;
   /**
-   * Also publish the `--json` report to `$SLOPWEAVER_HOME/live/hygiene/cycle-reconcile.json`, whatever
+   * Also publish the `--json` report to `<cache>/homes/<key>/hygiene/cycle-reconcile.json`, whatever
    * stdout carries. A LOCAL document only: nothing reaches Linear, GitHub or Slack.
    */
   readonly write: boolean;

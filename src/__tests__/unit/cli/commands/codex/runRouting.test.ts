@@ -25,7 +25,7 @@ import type { DeadlineRuntime } from "../../../../../codex/runPass.js";
 import type { ReviewProperty } from "../../../../../codex/types.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import type { PlanRegisterPort } from "../../../../../plans/port.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { homeRuntimeDir, liveRuntimePaths } from "../../../../../stateRuntime.js";
 import {
   loggingReservationPort,
   type ReservationRow,
@@ -335,7 +335,8 @@ describe("a review reserves and routes each property when its own slot opens", (
     expect(invocations.map((invocation) => invocation.kind).toSorted()).toEqual(["completed", "completed", "unrouted"]);
     expect(log.filter((line) => line.startsWith("run:"))).toHaveLength(2);
     expect(log.filter((line) => line === "release")).toHaveLength(2);
-    const path = stateHomePaths({ home }).live.codexPassReservationsJson;
+    roots.push(unwrap(homeRuntimeDir({ home })));
+    const path = unwrap(liveRuntimePaths({ home })).codexPassReservationsJson;
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ reservations: [], schemaVersion: 1 });
   });
 });

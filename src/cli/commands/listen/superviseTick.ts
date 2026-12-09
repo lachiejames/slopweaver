@@ -22,6 +22,7 @@ import { listenerGrade } from "../../../live/listen/supervise/report.js";
 import {
   appendListenerArmEvent,
   clearListenerArm,
+  listenerLogsDir,
   readListenerArm,
   readListenerArmEvents,
 } from "../../../live/listen/supervise/store.js";
@@ -148,12 +149,17 @@ function livingOutcome({
   if (standing.isOk() && escalationStanding({ events: standing.value })) {
     return { action: "held", liveness };
   }
+  const logsDir = listenerLogsDir({ home });
+  if (logsDir.isErr()) {
+    // No runtime directory, so no arm's log could be written: say so rather than hand back a command that cannot run.
+    return { action: "escalate", liveness, why: logsDir.error.message };
+  }
   // Unarmed means no record, so there is no scope to inherit: this is the unscoped arm, and a session proving
   // the bot privately runs `listen arm --dm-only` itself rather than taking this line.
   return {
     action: "arm",
     liveness,
-    plan: armPlan({ armId: randomUUID().slice(0, 8), home, queuePath, scope: UNSCOPED }),
+    plan: armPlan({ armId: randomUUID().slice(0, 8), home, logsDir: logsDir.value, queuePath, scope: UNSCOPED }),
   };
 }
 
@@ -209,6 +215,11 @@ function deathOutcome({
   scope: ListenScope;
   threadReplyChannels: readonly string[];
 }): SuperviseOutcome {
+  const logsDir = listenerLogsDir({ home });
+  if (logsDir.isErr()) {
+    // The same directory holds the arm record this would clear, so nothing below could be carried out either.
+    return { action: "escalate", liveness, why: logsDir.error.message };
+  }
   const atIso = new Date(nowMs).toISOString();
   const decision = decideAfterDeath({ death, home, nowMs });
   const escalatedWhy = decision.action === "escalate" ? decision.why : undefined;
@@ -225,7 +236,14 @@ function deathOutcome({
     action: "rearm",
     deathsInWindow: decision.deathsInWindow,
     liveness,
-    plan: armPlan({ armId: randomUUID().slice(0, 8), home, queuePath, scope, threadReplyChannels }),
+    plan: armPlan({
+      armId: randomUUID().slice(0, 8),
+      home,
+      logsDir: logsDir.value,
+      queuePath,
+      scope,
+      threadReplyChannels,
+    }),
   };
 }
 

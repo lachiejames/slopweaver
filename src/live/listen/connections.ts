@@ -108,7 +108,7 @@ export async function handleHello({
  *
  * `num_connections` is what Slack still HOLDS for the app, and a socket this process just lost keeps counting
  * until Slack notices it is gone. MEASURED (repro: `grep <arm-id>
- * ~/.slopweaver/ledgers/loop-breakage.jsonl`, then the arm's own log under `~/.slopweaver/live/listener/logs/`):
+ * ~/.slopweaver/ledgers/loop-breakage.jsonl`, then the arm's own log under `<runtime>/listener/logs/`):
  * an arm's socket errored, its reconnect 4s later was told `2` with no other listener on the host, and
  * the supervisor's re-arm about 25s later was told `1`. Two minutes is several times that drain, and on the
  * reconnect schedule it buys a ninth authoritative `hello` that ninety seconds would not. A count still above

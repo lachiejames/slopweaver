@@ -69,7 +69,7 @@ function harness({
     filesRoot: () => {
       const dir = mkdtempSync(join(tmpdir(), "slopweaver-read-file-"));
       fixtureDirs.push(dir);
-      return dir;
+      return ok(dir);
     },
     readFile: async ({ reference, followTranscript, token }) => {
       asked.push({ followTranscript, reference, token });

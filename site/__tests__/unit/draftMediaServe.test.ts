@@ -171,40 +171,30 @@ describe("serveDraftMedia", () => {
   });
 
   it("refuses a blob in a deeper store reached through a linked directory nearer the home", async () => {
-    // `<home>/live` linked elsewhere, with the channel-media store's three own hops all real beyond it.
+    // `<cache>/homes/<key>` linked elsewhere, with the channel-media store's own hops all real beyond it.
     const name = sha({ bytes: PNG });
-    const home = join(store, "home");
+    const homes = join(store, "homes");
     const outside = join(store, "outside");
     mkdirSync(join(outside, "slack", "channel-media", name.slice(0, 2)), { recursive: true });
     writeFileSync(join(outside, "slack", "channel-media", name.slice(0, 2), name), PNG);
-    mkdirSync(home);
-    symlinkSync(outside, join(home, "live"));
-    const before = process.env["SLOPWEAVER_HOME"];
-    process.env["SLOPWEAVER_HOME"] = home;
-    try {
-      const statuses = await Promise.all(
-        [join(home, "live", "slack", "channel-media"), join(outside, "slack", "channel-media")].map(
-          async (storeDir) => (await serveDraftMedia({ sha256: name, storeDir })).status,
-        ),
-      );
-      expect(statuses).toEqual([404, 200]);
-    } finally {
-      if (before === undefined) {
-        delete process.env["SLOPWEAVER_HOME"];
-      } else {
-        process.env["SLOPWEAVER_HOME"] = before;
-      }
-    }
+    mkdirSync(homes);
+    symlinkSync(outside, join(homes, "key"));
+    const statuses = await Promise.all(
+      [join(homes, "key", "slack", "channel-media"), join(outside, "slack", "channel-media")].map(
+        async (storeDir) => (await serveDraftMedia({ sha256: name, storeDir, top: homes })).status,
+      ),
+    );
+    expect(statuses).toEqual([404, 200]);
   });
 });
 
 describe("directoriesBelow", () => {
   it("names every directory under the home on the way to the shard, nearest the home first", () => {
-    expect(directoriesBelow({ dir: "/h/live/slack/channel-media/ab", top: "/h" })).toEqual([
-      "/h/live",
-      "/h/live/slack",
-      "/h/live/slack/channel-media",
-      "/h/live/slack/channel-media/ab",
+    expect(directoriesBelow({ dir: "/h/key/slack/channel-media/ab", top: "/h" })).toEqual([
+      "/h/key",
+      "/h/key/slack",
+      "/h/key/slack/channel-media",
+      "/h/key/slack/channel-media/ab",
     ]);
   });
 

@@ -2,7 +2,7 @@
  * The `chatgpt` shell: argv parsing, and `conversation` driven end to end over an injected edge into a
  * throwaway home — the files it writes, their mode, and the refusal before any request when no session exists.
  */
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,6 +24,7 @@ import {
   withholdHeaderValues,
 } from "../../../../../cli/commands/chatgpt/web.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
+import { homeCachePaths } from "../../../../../homeCache.js";
 import { ok, type Result, unwrap, unwrapErr } from "../../../../../lib/result.js";
 
 const ID = "6aba18a1-5280-83ec-9115-b16ac7e6a181";
@@ -165,7 +166,8 @@ describe("runChatgptConversation", () => {
     expect(await runChatgptConversation({ deps, rest: [ID, "--home", home] })).toBe(EXIT_OK);
     expect(asked).toEqual([newestPagePath({ id: ID })]);
     expect(sent.map((headers) => headers.cookie)).toEqual(["c=1"]);
-    const directory = join(home, "live", "chatgpt", "conversations", ID);
+    const directory = join(unwrap(homeCachePaths({ home })).chatgptConversations, ID);
+    expect(existsSync(join(home, "live"))).toBe(false);
     const lines = readFileSync(join(directory, "messages.jsonl"), "utf8").trim().split("\n");
     expect(lines.length).toBe(1);
     expect(readFileSync(join(directory, "transcript.md"), "utf8")).toContain(

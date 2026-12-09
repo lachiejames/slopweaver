@@ -9,11 +9,12 @@
 import { slackBotToken, slackUserToken } from "../../../config.js";
 import { makeSlackApi } from "../../../corpus/slack/api.js";
 import { resolveSlackReadToken } from "../../../corpus/slack/fetch.js";
+import { homeCachePathsFor } from "../../../homeCache.js";
 import { logger } from "../../../lib/logger.js";
+import type { Result } from "../../../lib/result.js";
 import { renderThreadJson, renderThreadText, type SlackThreadReadDocument } from "../../../live/slack/document.js";
 import { downloadSlackFile } from "../../../live/slack/download.js";
 import { type ReadPrincipal, readSlackThread } from "../../../live/slack/readThread.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { slackReadErrorLines } from "./readErrors.js";
@@ -27,7 +28,7 @@ const VERB_ARG_OFFSET = 4;
 export interface SlackReadThreadDeps {
   readonly userToken: (args: { home?: string }) => string | undefined;
   readonly botToken: (args: { home?: string }) => string | undefined;
-  readonly filesRoot: (args: { home?: string }) => string;
+  readonly filesRoot: (args: { home?: string }) => Result<string, { message: string }>;
   readonly readThread: typeof readSlackThread;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
@@ -99,6 +100,11 @@ export async function runSlackReadThread({
   // Bound to a local before the closures below: narrowing on a property does not survive into a callback.
   const token = chosen.token;
   const principal: ReadPrincipal = chosen.warning === undefined ? "user" : "bot";
+  const filesRoot = deps.filesRoot(homeArgs);
+  if (filesRoot.isErr()) {
+    deps.writeDiagnostic(filesRoot.error.message);
+    return EXIT_ERROR;
+  }
   const document = await deps.readThread({
     deps: {
       api: makeSlackApi({ token }),
@@ -106,7 +112,7 @@ export async function runSlackReadThread({
       nowIso: () => new Date().toISOString(),
       onProgress: progressSink({ json, writeDiagnostic: deps.writeDiagnostic }),
     },
-    filesRoot: deps.filesRoot(homeArgs),
+    filesRoot: filesRoot.value,
     permalink,
     principal,
     token,
@@ -131,7 +137,7 @@ export async function runSlackReadThread({
 export function productionSlackReadThreadDeps(): SlackReadThreadDeps {
   return {
     botToken: ({ home }) => slackBotToken(home !== undefined ? { home } : {}),
-    filesRoot: ({ home }) => stateHomePaths(home !== undefined ? { home } : {}).live.slack.threadFiles,
+    filesRoot: ({ home }) => homeCachePathsFor({ home }).map((cache) => cache.slack.threadFiles),
     readThread: readSlackThread,
     userToken: ({ home }) => slackUserToken(home !== undefined ? { home } : {}),
     writeDiagnostic: (line) => {

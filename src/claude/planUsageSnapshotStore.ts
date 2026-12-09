@@ -1,7 +1,8 @@
 /**
  * Reading and recording the per-plan usage snapshot — the effectful half of `./planUsageSnapshot.ts`.
  *
- * One owner-only file per plan, `$home/live/claude-usage/<alias>.json`, replaced whole through `writeFileAtomic`.
+ * One owner-only file per plan, `<runtime>/claude-usage/<alias>.json` in the home's runtime directory
+ * (`../stateRuntime.ts`), replaced whole through `writeFileAtomic`.
  * Two writers can race (`claude gauge` beside a `claude watch` tick), and an atomic rename alone does not stop the
  * older of them landing last: it can read, pause, and replace a newer reading after that one landed. So the read,
  * the comparison and the write sit under one per-plan operation lock, and a reading no newer than the recorded one is
@@ -22,7 +23,7 @@ import { writeFileAtomic } from "#lib/writeAtomic.js";
 
 import { acquireOperationLock } from "../admit/operationLock.js";
 import { DEFAULT_STALE_AFTER_MS } from "../admit/operationLockHeld.js";
-import { stateHomePaths } from "../stateHome.js";
+import { liveRuntimePaths } from "../stateRuntime.js";
 import type { ClaudeAccountGauge } from "./contracts.js";
 import {
   type ClaudePlanUsageSnapshot,
@@ -50,11 +51,12 @@ const WRITE_DEADLINE_MS = DEFAULT_STALE_AFTER_MS - 60 * 1000;
 export type PlanUsageSnapshotRecordOutcome = "recorded" | "kept-newer";
 
 /**
- * Where one plan's snapshot lives.
+ * Where one plan's snapshot lives: `<runtime>/claude-usage/<alias>.json`, in the home's runtime directory.
  *
  * @param alias the plan, refused unless it is the register's own alias class
  * @param home the state home
- * @returns the file path, or why the alias cannot key one
+ * @returns the file path, or why the alias cannot key one or the runtime directory is unavailable — the latter
+ *   UNREADABLE, so the usage gate reads that plan as not measured rather than as absent
  */
 export function claudePlanUsageSnapshotPath({
   alias,
@@ -63,8 +65,10 @@ export function claudePlanUsageSnapshotPath({
   alias: string;
   home: string;
 }): Result<string, ClaudePlanUsageSnapshotError> {
-  return snapshotAlias({ alias }).map((safe) =>
-    join(stateHomePaths({ home }).live.claudeUsageSnapshotsDir, `${safe}.json`),
+  return snapshotAlias({ alias }).andThen((safe) =>
+    liveRuntimePaths({ home })
+      .map(({ claudeUsageSnapshotsDir }) => join(claudeUsageSnapshotsDir, `${safe}.json`))
+      .mapErr((error) => ClaudePlanUsageSnapshotErrors.unreadable({ path: home, why: error.message })),
   );
 }
 
@@ -289,7 +293,8 @@ function publishSnapshot({
     // date this newer reading under it, and once the clock caught up the pass would stand over it. A second past the newest, since bash's `-nt` compares whole seconds. Markers that cannot be listed
     // date it a day past its publication rather than leaving the staged date, which a writer suspended a day before
     // its rename would publish already past; every limited pass misses it.
-    const newestPass = newestSeatPassMs({ dir: stateHomePaths({ home }).live.seatPassDir });
+    // An unavailable runtime directory is markers that cannot be listed.
+    const newestPass = liveRuntimePaths({ home }).andThen(({ seatPassDir }) => newestSeatPassMs({ dir: seatPassDir }));
     const published = newestPass.isOk()
       ? new Date(Math.max(Date.now(), passFloorMs({ newestPassMs: newestPass.value })))
       : new Date(Date.now() + STAGED_AHEAD_MS);

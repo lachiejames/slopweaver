@@ -10,6 +10,7 @@ import {
 } from "../../../../../cli/commands/briefing/nothingStaleProjection.js";
 import { CYCLE_STANDING_BOUNDS } from "../../../../../cycle/types.js";
 import { appendRunEvent } from "../../../../../handover/runStore.js";
+import { homeCachePaths } from "../../../../../homeCache.js";
 import { unwrap } from "../../../../../lib/result.js";
 import type { RecipeDefinition } from "../../../../../live/automation/definition.js";
 import { GENERIC_STANDING_ROWS } from "../../../../../live/automation/standingRows.js";
@@ -74,7 +75,7 @@ const seededHome = ({
 } = {}): string => {
   const home = freshHome();
   const homePaths = stateHomePaths({ home });
-  const paths = homePaths.live.hygiene;
+  const paths = unwrap(homeCachePaths({ home })).hygiene;
   mkdirSync(paths.root, { recursive: true });
   mkdirSync(homePaths.live.recipe.definitionsDir, { recursive: true });
   PRODUCING_ROWS.forEach((definition) => {

@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runSlackAwaiting } from "../../../../../cli/commands/slack/awaitingRun.js";
 import type { SlackSnapshotDeps } from "../../../../../cli/commands/slack/snapshotRun.js";
 import { SLACK_AWAITING_USAGE } from "../../../../../cli/commands/slack/verbUsage.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { homeCachePaths } from "../../../../../homeCache.js";
+import { unwrap } from "../../../../../lib/result.js";
 
 /** A Tuesday morning in Melbourne — 25 business hours after the owner's question below, inside the chase wait. */
 const TUESDAY = "2026-09-29T01:00:00.000Z";
@@ -110,7 +111,7 @@ describe("runSlackAwaiting", () => {
         row.people.map((one) => [one.id, one.tagged]),
       ]),
     ).toStrictEqual([["C0SYNCHANNEL1:1790500000.000100", 49, [[HUMAN, true]]]]);
-    expect(existsSync(stateHomePaths({ home }).live.slack.awaitingJson)).toBe(false);
+    expect(existsSync(unwrap(homeCachePaths({ home })).slack.awaitingJson)).toBe(false);
   });
 
   it("holds an ask 25 business hours old out of the worklist, counted as inside the chase wait", () => {
@@ -128,11 +129,12 @@ describe("runSlackAwaiting", () => {
     const home = homeWithQuietAsk({});
     const run = edges();
     expect(runSlackAwaiting({ deps: run.deps, rest: ["--write", "--home", home] })).toBe(1);
-    const written = JSON.parse(readFileSync(stateHomePaths({ home }).live.slack.awaitingJson, "utf8")) as {
+    const written = JSON.parse(readFileSync(unwrap(homeCachePaths({ home })).slack.awaitingJson, "utf8")) as {
       status: string;
       threads: unknown[];
     };
     expect([written.status, written.threads]).toStrictEqual(["unavailable", []]);
-    expect(run.out.at(-1)).toBe(`written: ${stateHomePaths({ home }).live.slack.awaitingJson}`);
+    expect(run.out.at(-1)).toBe(`written: ${unwrap(homeCachePaths({ home })).slack.awaitingJson}`);
+    expect(existsSync(join(home, "live"))).toBe(false);
   });
 });

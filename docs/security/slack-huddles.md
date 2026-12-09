@@ -22,7 +22,7 @@ bound it, and both are stated here rather than left to be inferred from the code
 
 **`slack read-file` output is UNREDACTED**, exactly as `slack read-thread` and `gmail read` are, and for the
 same reason: redacting a document you asked to read makes it useless. It downloads bytes under
-`$SLOPWEAVER_HOME/live/slack/file-reads/`, mode 0600, and it can only ever read — there is no write verb in
+`<cache>/homes/<key>/slack/file-reads/` in the OS cache directory (not `$SLOPWEAVER_HOME`), mode 0600, and it can only ever read — there is no write verb in
 this family.
 
 **What Slack will actually give a token, measured on the owner's own account.** `files.info`

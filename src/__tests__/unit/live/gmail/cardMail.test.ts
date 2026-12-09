@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-
+import { homeCachePaths } from "../../../../homeCache.js";
 import { err, ok, unwrap, unwrapErr } from "../../../../lib/result.js";
 import type { GmailApi } from "../../../../live/gmail/api.js";
 import {
@@ -33,7 +33,6 @@ import {
 import { GmailErrors } from "../../../../live/gmail/errors.js";
 import type { GmailMessage, GmailPart } from "../../../../live/gmail/parse.js";
 import type { GmailTriageCard } from "../../../../live/gmail/triageCards.js";
-import { stateHomePaths } from "../../../../stateHome.js";
 
 const NOW = "2026-10-04T01:00:00.000Z";
 
@@ -191,10 +190,10 @@ describe("captureCardMail and the store", () => {
     const card = pin({ ids: ["m1", "m2"] });
     const captured = unwrap(await captureCardMail({ api, card, home, nowIso: () => NOW }));
     expect(calls).toEqual(["message:m1", "message:m2"]);
-    expect(captured.path).toBe(join(stateHomePaths({ home }).live.gmail.cardMail, `${card.slug}.json`));
+    expect(captured.path).toBe(join(unwrap(homeCachePaths({ home })).gmail.cardMail, `${card.slug}.json`));
     expect([
       statSync(captured.path).mode & 0o777,
-      statSync(stateHomePaths({ home }).live.gmail.cardMail).mode & 0o777,
+      statSync(unwrap(homeCachePaths({ home })).gmail.cardMail).mode & 0o777,
     ]).toEqual([0o600, 0o700]);
     const store = unwrap(readCardMailStore({ home, pin: card }));
     expect(store.mails[0]).toEqual({

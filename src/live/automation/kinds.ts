@@ -103,7 +103,7 @@ export const RESYNC_KIND = "resync";
  * what follows it — pressing a ready pull request, drafting a first review ask or, with no agreed
  * discussion behind it and no obvious bug, a discussion opener instead, finishing or carding a close — is
  * judgement, and judgement happens in a session the owner can see and interrupt. So the executor
- * (`../../cli/commands/automation/hygieneRowRunner.ts`) reads, publishes `live/hygiene/github-landing.json` and
+ * (`../../cli/commands/automation/hygieneRowRunner.ts`) reads, publishes `<cache>/homes/<key>/hygiene/github-landing.json` and
  * prints the packet into that session's transcript; it sends nothing, comments on nothing, closes nothing.
  * `./hygieneSweep.ts` plans the read, and `skills/automation/SKILL.md` § A hygiene-sweep row is what
  * the seated session does with it.

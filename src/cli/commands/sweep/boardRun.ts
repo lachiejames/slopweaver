@@ -11,7 +11,7 @@
  * opinion about them, and the two would drift; this verb's whole subject is drift.
  *
  * `--write` is its one write, and it is local: the `--json` lines are also published whole to
- * `$SLOPWEAVER_HOME/live/hygiene/sweep-board.jsonl` (`skills/automation/reference/hygiene-documents.md`),
+ * `sweep-board.jsonl` in the home's cache directory (`<cache>/homes/<key>/hygiene/`) (`skills/automation/reference/hygiene-documents.md`),
  * with the pass's verdict census beside them as `sweep-board-census.json`, which is what the
  * `sweep-board-daily` standing row leaves for a reader. It still deletes nothing.
  *
@@ -32,9 +32,6 @@ import { resolve } from "node:path";
 import { handRegisterPort } from "../../../hand/registerStore.js";
 import { logger } from "../../../lib/logger.js";
 import type { FetchPrClosure } from "../../../live/github/prClosure.js";
-import { writeHygieneDocument } from "../../../live/hygiene/reportStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
-import { renderSweepBoardCensusJson, sweepBoardCensus } from "../../../sweep/census.js";
 import { type SweepCandidate } from "../../../sweep/classify.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
@@ -45,7 +42,8 @@ import { homePageReachReaders, type PageReachReaders } from "../handover/uncarde
 import type { AutomaticActDeps } from "./automaticActs.js";
 import { type BoardValues, boardArgs } from "./boardArgs.js";
 import { classifyPass } from "./boardClassify.js";
-import { emit, selectCandidates, sweepBoardJsonLines } from "./boardEmit.js";
+import { emit, selectCandidates } from "./boardEmit.js";
+import { publishSweepBoard } from "./boardPublish.js";
 import { productionCardRetireDeps, queueDailyCard } from "./boardQueue.js";
 import { flag, VERB_ARG_OFFSET } from "./core.js";
 import { productionFetchPrClosure, rememberedFetch } from "./endedRead.js";
@@ -145,7 +143,15 @@ export async function runSweepBoard({
     return exitCode;
   }
   const partial = pass.partial();
-  const published = publishSweepBoard({ candidates, deps, exitCode, home, partial, scanned: docs.length, shown });
+  const published = publishSweepBoard({
+    candidates,
+    exitCode,
+    home,
+    partial,
+    scanned: docs.length,
+    shown,
+    writeDiagnostic: deps.writeDiagnostic,
+  });
   if (published !== EXIT_OK || values["queue"] !== true) {
     return stopped ? EXIT_ERROR : published;
   }
@@ -156,76 +162,6 @@ export async function runSweepBoard({
     home: resolve(home),
   });
   return stopped ? EXIT_ERROR : queued;
-}
-
-/**
- * Publish the shown candidates to `$SLOPWEAVER_HOME/live/hygiene/sweep-board.jsonl`, replacing the previous
- * document whole — after stdout was already written, so the terminal output is the same with or without it —
- * and the whole pass's verdict census beside it, as `sweep-board-census.json` (`../../../sweep/census.ts`).
- *
- * An empty selection writes a ZERO-BYTE document, which is the clean pass rather than an absence: a reader
- * tells "nothing to act on" from "never ran" by the file being there and fresh. A failed write is a failed
- * run — the previous document stands and the exit code says so, and so is a read `partialReadReasons`
- * (`./boardPartialRead.ts`) found partial, which writes NEITHER document: a census counted over part of the board would read as the
- * whole board's unproven count.
- *
- * @param candidates every classified live row, which the census counts
- * @param deps the output channels; the confirmation goes to the diagnostic one so `--json` stays clean
- * @param exitCode what printing the selection answered
- * @param home the state home whose hygiene documents are replaced
- * @param partial why this read is not the whole board, empty when it is
- * @param scanned how many handover docs the scan read, carried on the census
- * @param shown the candidates the selection shows
- * @returns `exitCode` once both documents are written, else the error exit
- */
-function publishSweepBoard({
-  candidates,
-  deps,
-  exitCode,
-  home,
-  partial,
-  scanned,
-  shown,
-}: {
-  candidates: readonly SweepCandidate[];
-  deps: SweepBoardDeps;
-  exitCode: number;
-  home: string;
-  partial: readonly string[];
-  scanned: number;
-  shown: readonly SweepCandidate[];
-}): number {
-  if (partial.length > 0) {
-    partial.forEach((reason) => {
-      deps.writeDiagnostic(`sweep board: --write left the previous document standing because ${reason}`);
-    });
-    return EXIT_ERROR;
-  }
-  const paths = stateHomePaths({ home }).live.hygiene;
-  const findingLines = sweepBoardJsonLines({ candidates: shown });
-  // The census FIRST: whatever tears between the two writes, the census describes the newest pass, and its
-  // digest matches the findings beside it only when those are byte-for-byte what this pass wrote.
-  const census = writeHygieneDocument({
-    chunks: [`${renderSweepBoardCensusJson({ census: sweepBoardCensus({ candidates, findingLines, scanned }) })}\n`],
-    path: paths.sweepBoardCensus,
-  });
-  const written = census.andThen(() =>
-    writeHygieneDocument({
-      chunks: findingLines.map((line) => `${line}\n`),
-      path: paths.sweepBoard,
-    }),
-  );
-  if (written.isErr()) {
-    written.error.forEach((line) => {
-      deps.writeDiagnostic(`sweep board: ${line}`);
-    });
-    return EXIT_ERROR;
-  }
-  deps.writeDiagnostic(`sweep board: wrote ${String(shown.length)} finding(s) to ${paths.sweepBoard}`);
-  deps.writeDiagnostic(
-    `sweep board: wrote the census of ${String(candidates.length)} row(s) to ${paths.sweepBoardCensus}`,
-  );
-  return exitCode;
 }
 
 /**

@@ -3,8 +3,9 @@
  * Airwallex task reminder and each expense's invoice (`../../../spend/tasks/read.ts`), and print one act per expense.
  *
  * A read of their mailbox that also WRITES locally — a matched receipt's PDFs land owner-only under
- * `live/gmail/attachments/`, exactly where `gmail attachment` puts them — and never a write to Airwallex.
+ * the home's cache directory (`<cache>/homes/<key>/gmail/attachments/`), exactly where `gmail attachment` puts them — and never a write to Airwallex.
  */
+import { homeCachePaths } from "../../../homeCache.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
@@ -17,7 +18,6 @@ import { parseGmailMessage } from "../../../live/gmail/parse.js";
 import { readGmailListing } from "../../../live/gmail/read.js";
 import { readTasks, type TaskReading, type TasksMailbox } from "../../../spend/tasks/read.js";
 import { renderTaskReading } from "../../../spend/tasks/render.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseSpendTasksArgs } from "./core.js";
@@ -132,13 +132,17 @@ export function productionMailbox({ home }: { home: string }): Result<TasksMailb
       return ok({ message: parsed, parts: attachmentParts({ part: message.value.payload }) });
     },
     savePart: async ({ messageId, partId }) => {
+      const cache = homeCachePaths({ home });
+      if (cache.isErr()) {
+        return err({ message: cache.error.message });
+      }
       const fetched = await fetchGmailAttachment({
         account,
         api,
         maxBytes: DEFAULT_MAX_ATTACHMENT_BYTES,
         messageId,
         nowIso,
-        root: stateHomePaths({ home }).live.gmail.attachments,
+        root: cache.value.gmail.attachments,
         selector: { name: undefined, partId },
         writeBytes: ({ bytes, path }) => {
           writeFileAtomicBytes({ bytes, dirMode: 0o700, fileMode: 0o600, path });

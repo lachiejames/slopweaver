@@ -25,6 +25,7 @@ import {
 } from "../../../plans/store.js";
 import type { PlanMutation, PlanRegisterDocument } from "../../../plans/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { homeRuntimeDir, liveRuntimePaths } from "../../../stateRuntime.js";
 import {
   type MemoryPlanRegisterStore,
   memoryPlanRegisterPort,
@@ -78,6 +79,7 @@ describe("the plan register's file edge, through the store-backed port", () => {
   });
 
   afterEach(() => {
+    rmSync(unwrap(homeRuntimeDir({ home })), { force: true, recursive: true });
     rmSync(home, { force: true, recursive: true });
   });
 
@@ -357,6 +359,7 @@ describe("the legacy read and the projection writer, called directly", () => {
   });
 
   afterEach(() => {
+    rmSync(unwrap(homeRuntimeDir({ home })), { force: true, recursive: true });
     rmSync(home, { force: true, recursive: true });
   });
 
@@ -389,8 +392,9 @@ describe("the legacy read and the projection writer, called directly", () => {
 
   it("clears every cached seat pass even when the projections then fail, so no seat keeps a pass the row revoked", () => {
     const paths = stateHomePaths({ home });
-    const marker = join(paths.live.seatPassDir, "71e77a67-7fb6-4cd8-8b77-df5a0b3cf615");
-    mkdirSync(paths.live.seatPassDir, { recursive: true });
+    const passes = unwrap(liveRuntimePaths({ home })).seatPassDir;
+    const marker = join(passes, "71e77a67-7fb6-4cd8-8b77-df5a0b3cf615");
+    mkdirSync(passes, { recursive: true });
     writeFileSync(marker, "91903\tTue Oct  6 04:17:25 2026\t-\n");
     mkdirSync(paths.claudeAccountsJson, { recursive: true });
     const document: PlanRegisterDocument = {
@@ -399,30 +403,39 @@ describe("the legacy read and the projection writer, called directly", () => {
     };
     const error = unwrapErr(writePlanRegisterProjections({ committedRevision: 8, document, home }));
     expect(error.paths).toStrictEqual([paths.claudeAccountsJson]);
-    expect(existsSync(paths.live.seatPassDir)).toBe(false);
+    expect(existsSync(passes)).toBe(false);
   });
 
-  it("clears every cached seat pass before a change commits", () => {
-    const paths = stateHomePaths({ home });
-    mkdirSync(paths.live.seatPassDir, { recursive: true });
-    writeFileSync(join(paths.live.seatPassDir, "71e77a67-7fb6-4cd8-8b77-df5a0b3cf615"), "91903\tstart\t-\n");
+  it("clears every cached seat pass in the home's runtime directory before a change commits", () => {
+    const passes = unwrap(liveRuntimePaths({ home })).seatPassDir;
+    expect(passes).toBe(join(unwrap(homeRuntimeDir({ home })), "seat-pass"));
+    mkdirSync(passes, { recursive: true });
+    writeFileSync(join(passes, "71e77a67-7fb6-4cd8-8b77-df5a0b3cf615"), "91903\tstart\t-\n");
     unwrap(clearSeatPassesBeforeCommit({ home }));
-    expect(existsSync(paths.live.seatPassDir)).toBe(false);
+    expect(existsSync(passes)).toBe(false);
+    expect(existsSync(join(home, "live"))).toBe(false);
   });
 
   it("refuses, naming the directory, when the passes cannot be cleared, so the change is not committed", () => {
-    const paths = stateHomePaths({ home });
-    const marker = join(paths.live.seatPassDir, "71e77a67-7fb6-4cd8-8b77-df5a0b3cf615");
-    mkdirSync(paths.live.seatPassDir, { recursive: true });
+    const passes = unwrap(liveRuntimePaths({ home })).seatPassDir;
+    const marker = join(passes, "71e77a67-7fb6-4cd8-8b77-df5a0b3cf615");
+    mkdirSync(passes, { recursive: true });
     writeFileSync(marker, "91903\tstart\t-\n");
-    chmodSync(paths.live.seatPassDir, 0o500);
+    chmodSync(passes, 0o500);
     try {
       const error = unwrapErr(clearSeatPassesBeforeCommit({ home }));
       expect(error.code).toBe("SEAT_PASSES_NOT_CLEARED");
-      expect(error.path).toBe(paths.live.seatPassDir);
+      expect(error.path).toBe(passes);
       expect(existsSync(marker)).toBe(true);
     } finally {
-      chmodSync(paths.live.seatPassDir, 0o700);
+      chmodSync(passes, 0o700);
     }
+  });
+
+  it("refuses, naming the home, when its runtime directory cannot be resolved, so the change is not committed", () => {
+    const absent = join(home, "absent");
+    const error = unwrapErr(clearSeatPassesBeforeCommit({ home: absent }));
+    expect(error.code).toBe("SEAT_PASSES_NOT_CLEARED");
+    expect(error.path).toBe(absent);
   });
 });

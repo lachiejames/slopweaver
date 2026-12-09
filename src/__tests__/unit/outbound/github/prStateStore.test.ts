@@ -2,7 +2,7 @@
  * The snapshot store's round trip, against a real throwaway home — the filesystem is the thing under test,
  * so a fake of it would test nothing.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -80,6 +80,7 @@ describe("readPrState", () => {
 
     expect(read!.entries).toEqual(written.entries);
     expect(read!.header.generationId).toBe("2026-09-09T16-00-00-000Z-abcd1234");
+    expect(existsSync(join(home, "live"))).toBe(false);
   });
 
   it("REPLACES the previous snapshot, so a pull request that merged is simply gone", () => {
@@ -106,8 +107,8 @@ describe("readPrState", () => {
 
     expect(a!.entries.map((row) => row.number)).toEqual([1]);
     expect(b!.entries.map((row) => row.number)).toEqual([2]);
-    expect(prStatePath({ gitCommonDir: "/clone-a/.git", home, repo: "lachiejames/slopweaver" })).not.toBe(
-      prStatePath({ gitCommonDir: "/clone-b/.git", home, repo: "lachiejames/slopweaver" }),
+    expect(unwrap(prStatePath({ gitCommonDir: "/clone-a/.git", home, repo: "lachiejames/slopweaver" }))).not.toBe(
+      unwrap(prStatePath({ gitCommonDir: "/clone-b/.git", home, repo: "lachiejames/slopweaver" })),
     );
   });
 
@@ -122,7 +123,7 @@ describe("readPrState", () => {
 
   it("refuses a file whose lines are not JSON rather than reading part of it", () => {
     const home = freshHome();
-    const path = prStatePath({ gitCommonDir: "/repo/.git", home, repo: "lachiejames/slopweaver" });
+    const path = unwrap(prStatePath({ gitCommonDir: "/repo/.git", home, repo: "lachiejames/slopweaver" }));
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "not json at all\n");
 
@@ -134,7 +135,7 @@ describe("readPrState", () => {
 
   it("refuses a file at this key whose header names another repository", () => {
     const home = freshHome();
-    const path = prStatePath({ gitCommonDir: "/repo/.git", home, repo: "lachiejames/slopweaver" });
+    const path = unwrap(prStatePath({ gitCommonDir: "/repo/.git", home, repo: "lachiejames/slopweaver" }));
     mkdirSync(dirname(path), { recursive: true });
     const foreign = state({ entries: [entry({ number: 1 })], repo: "acme/acme-admin" });
     writeFileSync(path, `${JSON.stringify(foreign.header)}\n${JSON.stringify(foreign.entries[0])}\n`);

@@ -18,7 +18,7 @@ export const CHATGPT_CONVERSATION_USAGE =
   "  --max-pages  refuse, writing nothing, past this many pages of ten turns (default 200)\n" +
   "  --json       emit one machine-readable document on stdout\n" +
   "  Read-only GETs of that one conversation through the imported session. Writes messages.jsonl and\n" +
-  "  transcript.md under $SLOPWEAVER_HOME/live/chatgpt/conversations/<id>/.";
+  "  transcript.md under the home's cache directory, <cache>/homes/<key>/chatgpt-conversations/<id>/.";
 
 /** The caveats every verb reading the web backend prints, so the owner never mistakes it for an official API. */
 export const CHATGPT_WEB_CAVEATS: readonly string[] = [

@@ -26,10 +26,10 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import { readJsonlLines } from "../../corpus/corpusStore.js";
+import { type HomeCacheError, homeCachePaths } from "../../homeCache.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
 import { writeFileAtomicStream } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
 import { assemblePrState, type PrState, prStateRows } from "./prStateCore.js";
 import { type PrStateError, PrStateErrors } from "./prStateErrors.js";
 
@@ -38,7 +38,8 @@ import { type PrStateError, PrStateErrors } from "./prStateErrors.js";
  *
  * @param gitCommonDir the clone's own `git rev-parse --git-common-dir`, so worktrees of one clone share a
  *   snapshot while two clones of the same repository keep their own
- * @returns the absolute path of the snapshot file
+ * @returns the absolute path of the snapshot file, in the home's cache directory (`<cache>/homes/<key>/github-pr-state`),
+ *   or why that directory is unavailable
  */
 export function prStatePath({
   gitCommonDir,
@@ -48,9 +49,9 @@ export function prStatePath({
   gitCommonDir: string;
   home: string;
   repo: string;
-}): string {
+}): Result<string, HomeCacheError> {
   const digest = createHash("sha256").update(`${repo.toLowerCase()}\u0000${gitCommonDir}`, "utf8").digest("hex");
-  return join(stateHomePaths({ home }).live.github.prStateDir, `${digest.slice(0, 32)}.jsonl`);
+  return homeCachePaths({ home }).map((paths) => join(paths.githubPrStateDir, `${digest.slice(0, 32)}.jsonl`));
 }
 
 /**
@@ -68,7 +69,11 @@ export function readPrState({
   home: string;
   repo: string;
 }): Result<PrState | undefined, PrStateError> {
-  const path = prStatePath({ gitCommonDir, home, repo });
+  const resolved = prStatePath({ gitCommonDir, home, repo });
+  if (resolved.isErr()) {
+    return err(PrStateErrors.unreadable({ cause: resolved.error.message, path: home }));
+  }
+  const path = resolved.value;
   const rows: unknown[] = [];
   let refusal: PrStateError | undefined;
   try {
@@ -118,7 +123,11 @@ export function writePrState({
   home: string;
   state: PrState;
 }): Result<void, PrStateError> {
-  const path = prStatePath({ gitCommonDir, home, repo: state.header.repo });
+  const resolved = prStatePath({ gitCommonDir, home, repo: state.header.repo });
+  if (resolved.isErr()) {
+    return err(PrStateErrors.unwritable({ cause: resolved.error.message, path: home }));
+  }
+  const path = resolved.value;
   try {
     writeFileAtomicStream({
       dirMode: 0o700,

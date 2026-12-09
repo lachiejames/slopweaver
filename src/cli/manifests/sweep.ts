@@ -4,7 +4,7 @@
  *
  * `apply` and `board` are `effect: "external-read"`: both read GitHub
  * for each pull request a live ask's question names (the `PR_ENDED` verdict), and every
- * write is local — `board --write` replaces `$SLOPWEAVER_HOME/live/hygiene/sweep-board.jsonl` and the census beside
+ * write is local — `board --write` replaces `<cache>/homes/<key>/hygiene/sweep-board.jsonl` and the census beside
  * it, `--queue` registers one local board row a day and settles its own earlier ones, `--settle-ended`,
  * `--close-shipped` and `apply` run the register's own `handover close` / `handover settle` and append to
  * `$SLOPWEAVER_HOME/ledgers/sweep.jsonl`. `list` only reads that

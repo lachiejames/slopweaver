@@ -59,6 +59,10 @@ export async function lookAtHandUrl({
   const url = lookAddress({ url: stepUrl });
   const id = randomUUID();
   const nowIso = new Date().toISOString();
+  const directory = interactionSessionDir({ home, id });
+  if (directory.isErr()) {
+    return { kind: "unlooked", why: directory.error.message };
+  }
   const session: InteractionSession = {
     clientSession: `slopweaver-${id.slice(0, 8)}`,
     id,
@@ -68,7 +72,7 @@ export async function lookAtHandUrl({
     ownerSessionId: ownerSessionId(),
     placement: placementFromEnv({ env: process.env }),
     touchedAtIso: nowIso,
-    workspace: join(interactionSessionDir({ home, id }), "client"),
+    workspace: join(directory.value, "client"),
   };
   makeInteractionWorkspace({ workspace: session.workspace });
   const prepared = prepareClientWorkspace({ workspace: session.workspace });

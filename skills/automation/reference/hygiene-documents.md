@@ -1,11 +1,11 @@
 # Hygiene documents — what the hygiene rows publish, for a reader that never re-runs them
 
 Three standing rows (the [morning two](declared-rows.md#the-two-morning-hygiene-rows) and `linear-briefing-daily`) publish four documents
-under `$SLOPWEAVER_HOME/live/hygiene/` — one each, and the board row a second beside its first. A reader — a briefing, a supervisor pass, the seated
+under the home's cache directory (`<cache>/homes/<key>/hygiene/`, rebuilt by the next run, never part of the home) — one each, and the board row a second beside its first. A reader — a briefing, a supervisor pass, the seated
 session — opens the file. It never scrapes a transcript, and never reads the generic readings ledger that
 `--record-reading` appends to: that ledger is audit history, and its newest entry is not this document.
 
-Paths resolve through `stateHomePaths({ home }).live.hygiene` (`src/live/hygiene/paths.ts`); never join them
+Paths resolve through `homeCachePaths({ home }).hygiene` (`src/homeCache.ts`, `src/live/hygiene/paths.ts`); never join them
 by hand.
 
 ## The four documents
@@ -71,7 +71,7 @@ morning, and `automation due` names which firing and why.
 `slopweaver briefing render --nothing-stale` is the one reader in code (`src/briefing/nothingStale.ts`, its shell
 `src/cli/commands/briefing/nothingStaleProjection.ts`), and `supervisor tick close` passes it on every render. It
 REPORTS and never acts — no send, close, settle, enqueue or provider call is on its path — and it reads these four
-files plus `live/slack/owed.json` ([owed](../../slack/reference/owed.md)), each validated through a narrow view,
+files plus `slack/owed.json` in the home's cache directory ([owed](../../slack/reference/owed.md)), each validated through a narrow view,
 never cast, plus the run journal of each pull request's landing registration.
 
 The rule it reports against: everything the owner owns is MOVING, WAITING ON A NAMED PERSON, or ASKING THE OWNER ONE WORD.

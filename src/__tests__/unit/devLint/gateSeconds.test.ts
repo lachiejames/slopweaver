@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -18,8 +18,10 @@ describe("gate seconds", () => {
     rmSync(home, { force: true, recursive: true });
   });
 
+  const recordPath = (): string => unwrap(gateSecondsPath({ home }));
+
   const plant = ({ text }: { text: string }) => {
-    const path = gateSecondsPath({ home });
+    const path = recordPath();
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   };
@@ -64,14 +66,22 @@ describe("gate seconds", () => {
   it("writes a versioned record a reader can diff", () => {
     recordGateSeconds({ home, previous: new Map(), results: [{ elapsedMs: 1_000, name: "knip" }] });
 
-    expect(readFileSync(gateSecondsPath({ home }), "utf8")).toBe(
-      '{\n  "seconds": {\n    "knip": 1\n  },\n  "version": 1\n}\n',
-    );
+    expect(readFileSync(recordPath(), "utf8")).toBe('{\n  "seconds": {\n    "knip": 1\n  },\n  "version": 1\n}\n');
+    expect(existsSync(join(home, "live"))).toBe(false);
+  });
+
+  it("answers a home with no real path as an unavailable cache directory, never a throw", () => {
+    const missing = join(home, "no-such-home");
+
+    const error = unwrapErr(readGateSeconds({ home: missing }));
+
+    expect(error.code).toBe("GATE_SECONDS_CACHE_UNAVAILABLE");
+    expect(error.message).toContain("the home cache directory is unavailable");
   });
 
   it("never throws when the record cannot be written, so a finished lap keeps its verdict", () => {
     // A directory where the record goes: the atomic rename onto it fails, exactly as an unwritable home would.
-    mkdirSync(join(gateSecondsPath({ home }), "occupied"), { recursive: true });
+    mkdirSync(join(recordPath(), "occupied"), { recursive: true });
 
     expect(() =>
       recordGateSeconds({ home, previous: new Map(), results: [{ elapsedMs: 1_000, name: "knip" }] }),
@@ -80,17 +90,17 @@ describe("gate seconds", () => {
   });
 
   it("refuses a record that is not a regular file before reading it, so a FIFO can never block the lap", () => {
-    mkdirSync(gateSecondsPath({ home }), { recursive: true });
+    mkdirSync(recordPath(), { recursive: true });
 
     const error = unwrapErr(readGateSeconds({ home }));
 
     expect(error.code).toBe("GATE_SECONDS_MALFORMED");
-    expect(error.message).toBe(`${gateSecondsPath({ home })} is not a gate-seconds record: not a regular file`);
+    expect(error.message).toBe(`${recordPath()} is not a gate-seconds record: not a regular file`);
   });
 
   it("answers a record whose directory denies access as unreadable, never a throw", () => {
     plant({ text: JSON.stringify({ seconds: { knip: 1 }, version: 1 }) });
-    const directory = dirname(gateSecondsPath({ home }));
+    const directory = dirname(recordPath());
     chmodSync(directory, 0o000);
     try {
       const error = unwrapErr(readGateSeconds({ home }));
@@ -108,8 +118,8 @@ describe("gate seconds", () => {
     const error = unwrapErr(readGateSeconds({ home }));
 
     expect(error.code).toBe("GATE_SECONDS_NOT_JSON");
-    expect(error.path).toBe(gateSecondsPath({ home }));
-    expect(error.message).toContain(`${gateSecondsPath({ home })} is not JSON`);
+    expect(error.path).toBe(recordPath());
+    expect(error.message).toContain(`${recordPath()} is not JSON`);
   });
 
   it("refuses a record of the wrong shape rather than ordering by it", () => {

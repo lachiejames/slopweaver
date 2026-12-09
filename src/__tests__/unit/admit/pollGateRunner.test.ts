@@ -53,9 +53,13 @@ async function run({
       return token;
     },
     nowMs: NOW,
-    readLastSeen: ({ target }) => seen.get(target),
     readStdin: async () => payload,
-    recordSeen: (entry) => recorded.push(entry),
+    record: {
+      readLastSeen: ({ target }) => seen.get(target),
+      recordSeen: (entry) => {
+        recorded.push(entry);
+      },
+    },
     writeError: (line) => errors.push(line),
   });
   return { asked, code, errors, recorded };
@@ -201,10 +205,12 @@ describe("judging a poll on the change token", () => {
         runPollGate({
           env: {},
           nowMs,
-          readLastSeen: ({ target }) => store.get(target),
           readStdin: async () => preToolUsePayload({ cwd: dir, toolInput: { command }, toolName: "Bash" }),
-          recordSeen: ({ target, fingerprint }) => {
-            store.set(target, fingerprint === undefined ? { atMs: nowMs } : { atMs: nowMs, fingerprint });
+          record: {
+            readLastSeen: ({ target }) => store.get(target),
+            recordSeen: ({ target, fingerprint }) => {
+              store.set(target, fingerprint === undefined ? { atMs: nowMs } : { atMs: nowMs, fingerprint });
+            },
           },
           writeError: () => undefined,
         });

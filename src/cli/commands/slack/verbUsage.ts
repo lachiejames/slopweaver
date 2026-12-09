@@ -215,7 +215,7 @@ export const SLACK_WHEN_USAGE =
 export const SLACK_OWED_USAGE =
   "usage: slopweaver slack owed [--json] [--write] [--now <iso>] [--home <dir>]\n" +
   "  --json          emit exactly one machine-readable document on stdout\n" +
-  "  --write         atomically replace $SLOPWEAVER_HOME/live/slack/owed.json with the same document;\n" +
+  "  --write         atomically replace slack/owed.json in the home's cache directory with the same document;\n" +
   "                  without it the verb writes nothing at all\n" +
   "  --now <iso>     freeze the instant the 14-day window ends at (default: the clock)\n" +
   "  --home <dir>    the state home to read the corpus from and write into\n" +
@@ -228,7 +228,7 @@ export const SLACK_OWED_USAGE =
 export const SLACK_AWAITING_USAGE =
   "usage: slopweaver slack awaiting [--json] [--write] [--now <iso>] [--home <dir>]\n" +
   "  --json          emit exactly one machine-readable document on stdout\n" +
-  "  --write         atomically replace $SLOPWEAVER_HOME/live/slack/awaiting.json with the same document;\n" +
+  "  --write         atomically replace slack/awaiting.json in the home's cache directory with the same document;\n" +
   "                  without it the verb writes nothing at all\n" +
   "  --now <iso>     freeze the instant the 14-day window and the business-day clock end at (default: the clock)\n" +
   "  --home <dir>    the state home to read the corpus from and write into\n" +
@@ -243,7 +243,7 @@ export const SLACK_AWAITING_USAGE =
 export const SLACK_FINDING_FOLLOWUPS_USAGE =
   "usage: slopweaver slack finding-followups [--json] [--write] [--now <iso>] [--home <dir>]\n" +
   "  --json          emit exactly one machine-readable document on stdout\n" +
-  "  --write         atomically replace $SLOPWEAVER_HOME/live/slack/finding-followups.json with the same\n" +
+  "  --write         atomically replace slack/finding-followups.json in the home's cache directory with the same\n" +
   "                  document; without it the verb writes nothing at all\n" +
   "  --now <iso>     freeze the instant the 14-day window and the business-day clock end at (default: the clock)\n" +
   "  --home <dir>    the state home to read the draft register and the corpus from and write into\n" +

@@ -2,7 +2,8 @@
  * `slopweaver slack channel-view <channel-id>` — the effectful shell behind the console's channel hover window.
  *
  * One live `conversations.history` page, the channel's name off `conversations.info`, each Block Kit file reference
- * resolved through `files.info`, and each picture's preview fetched into the private channel-media store
+ * resolved through `files.info`, and each picture's preview fetched into the private channel-media store, in the
+ * home's cache directory
  * (`../../../live/slack/channelMedia.ts`). Read on the owner's user token when there is one, since the owner is the reader the window
  * shows Slack as; the bot's otherwise. Data to STDOUT, diagnostics to STDERR, and in `--json` mode stdout carries
  * exactly one document — the same separation `./readFileRun.ts` keeps.
@@ -15,6 +16,7 @@ import { readAllMembers } from "../../../corpus/members/store.js";
 import { makeSlackApi } from "../../../corpus/slack/api.js";
 import { resolveSlackReadToken } from "../../../corpus/slack/fetch.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
+import { homeCachePaths } from "../../../homeCache.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { slackTsFromEpochMs } from "../../../lib/slackTs.js";
@@ -29,7 +31,6 @@ import { type ChannelViewError, ChannelViewErrors } from "../../../live/slack/ch
 import { channelViewTextLines } from "../../../live/slack/channelViewText.js";
 import { downloadSlackFile } from "../../../live/slack/download.js";
 import { draftContextMemberIds } from "../../../live/slack/draftContext.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseSlackChannelViewArgs } from "./channelViewCore.js";
@@ -249,12 +250,18 @@ const readChannelLive: SlackChannelViewDeps["readChannel"] = async ({ channel, h
 export function productionSlackChannelViewDeps(): SlackChannelViewDeps {
   return {
     botToken: ({ home }) => slackBotToken({ home }),
-    fetchPicture: ({ home, token }) =>
-      livePictureFetch({
+    fetchPicture: ({ home, token }) => {
+      const cache = homeCachePaths({ home });
+      if (cache.isErr()) {
+        const why = cache.error.message;
+        return async ({ fileId }) => err(ChannelViewErrors.pictureUnstored({ fileId, why }));
+      }
+      return livePictureFetch({
         download: downloadSlackFile,
-        root: stateHomePaths({ home }).live.slack.channelMedia,
+        root: cache.value.slack.channelMedia,
         token,
-      }),
+      });
+    },
     lookupFile: ({ token }) => slackFileLookup({ api: makeSlackApi({ token }) }),
     nowIso: () => new Date().toISOString(),
     people: ({ home, ids }) => {

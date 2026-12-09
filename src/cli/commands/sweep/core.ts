@@ -135,7 +135,7 @@ export const BOARD_USAGE =
   "  --verdict  only rows with this verdict\n" +
   "  --priority only rows at this priority — `--priority p0` selects the p0 cohort\n" +
   "  --json     one JSON object per line, in the same order\n" +
-  "  --write    also replace $SLOPWEAVER_HOME/live/hygiene/sweep-board.jsonl with exactly the --json lines\n" +
+  "  --write    also replace <cache>/homes/<key>/hygiene/sweep-board.jsonl with exactly the --json lines\n" +
   "             (zero bytes is a clean pass) and sweep-board-census.json beside it with the verdict census.\n" +
   "             Local only — nothing else is written, unless --queue\n" +
   "  --queue    with --write: once both documents are written, register ONE Queue card per UTC day\n" +

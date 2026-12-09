@@ -31,7 +31,7 @@ AGENTS.md rule 2 rather than caution: a hook may not spawn a model, so the autom
 by pure code. The classifier, the supersession reader and the ledger row are that pure code, in `src/sweep`;
 `src/cli/commands/sweep` is the thin verb shell over them.
 
-`board --write` also replaces `$SLOPWEAVER_HOME/live/hygiene/sweep-board.jsonl` with exactly the `--json`
+`board --write` also replaces `sweep-board.jsonl` in the home's cache directory (`<cache>/homes/<key>/hygiene/`) with exactly the `--json`
 lines for the WHOLE board, whatever stdout carries, and `sweep-board-census.json` beside it with the verdict
 census — the `UNWITNESSED` count a reader reports as a number, carrying the sha256 of the finding lines its
 own pass wrote, so a reader refuses a census torn from those findings: a partial read — a handover file, run journal, archived

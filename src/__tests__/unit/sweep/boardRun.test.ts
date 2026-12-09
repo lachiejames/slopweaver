@@ -6,7 +6,7 @@
  * closed row never reaches the classifier at all. Every fixture is written to a throwaway home and read back,
  * which is the filesystem round-trip `.claude/rules/testing.md` allows rather than a shared service.
  */
-import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,7 +19,7 @@ import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../cli/exitCodes.js";
 import { runJournalPath } from "../../../handover/runStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { findingsDigest } from "../../../sweep/census.js";
-import { capture, home, removeHomes, writeRow } from "./boardRunFixture.js";
+import { capture, home, hygieneOf, removeHomes, writeRow } from "./boardRunFixture.js";
 
 afterEach(() => {
   removeHomes();
@@ -130,12 +130,13 @@ describe("runSweepBoard --write", () => {
     expect(await runSweepBoard({ deps: json.deps, rest: ["--home", root, "--json"] })).toBe(EXIT_OK);
     const written = capture();
     expect(await runSweepBoard({ deps: written.deps, rest: ["--home", root, "--write"] })).toBe(EXIT_OK);
-    const path = stateHomePaths({ home: root }).live.hygiene.sweepBoard;
+    const path = hygieneOf({ root }).sweepBoard;
     expect(json.out).toHaveLength(2);
     expect(readFileSync(path, "utf8")).toBe(json.out.map((line) => `${line}\n`).join(""));
+    expect(existsSync(join(root, "live"))).toBe(false);
     expect(written.diagnostics).toEqual([
       `sweep board: wrote 2 finding(s) to ${path}`,
-      `sweep board: wrote the census of 2 row(s) to ${stateHomePaths({ home: root }).live.hygiene.sweepBoardCensus}`,
+      `sweep board: wrote the census of 2 row(s) to ${hygieneOf({ root }).sweepBoardCensus}`,
     ]);
   });
 
@@ -157,12 +158,12 @@ describe("runSweepBoard --write", () => {
     const { deps, out } = capture();
     expect(await runSweepBoard({ deps, rest: ["--home", root, "--json", "--write"] })).toBe(EXIT_OK);
     expect(out).toHaveLength(1);
-    expect(readFileSync(stateHomePaths({ home: root }).live.hygiene.sweepBoard, "utf8")).toBe(`${out[0]!}\n`);
+    expect(readFileSync(hygieneOf({ root }).sweepBoard, "utf8")).toBe(`${out[0]!}\n`);
   });
 
   it("truncates the document to zero bytes on a clean pass, which is an answer rather than an absence", async () => {
     const root = home();
-    const path = stateHomePaths({ home: root }).live.hygiene.sweepBoard;
+    const path = hygieneOf({ root }).sweepBoard;
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, '{"slug":"yesterday"}\n', "utf8");
     writeRow({ handoverDir: join(root, "handovers"), slug: "no-probe-row", status: "ready" });
@@ -171,13 +172,13 @@ describe("runSweepBoard --write", () => {
     expect(readFileSync(path, "utf8")).toBe("");
     expect(diagnostics).toEqual([
       `sweep board: wrote 0 finding(s) to ${path}`,
-      `sweep board: wrote the census of 1 row(s) to ${stateHomePaths({ home: root }).live.hygiene.sweepBoardCensus}`,
+      `sweep board: wrote the census of 1 row(s) to ${hygieneOf({ root }).sweepBoardCensus}`,
     ]);
   });
 
   it("fails the run and leaves what occupies the path when the document cannot be replaced", async () => {
     const root = home();
-    const path = stateHomePaths({ home: root }).live.hygiene.sweepBoard;
+    const path = hygieneOf({ root }).sweepBoard;
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, "kept"), "kept", "utf8");
     const { deps, diagnostics } = capture();
@@ -188,7 +189,7 @@ describe("runSweepBoard --write", () => {
 
   it("leaves yesterday's document and fails the run when a handover file could not be read", async () => {
     const root = home();
-    const path = stateHomePaths({ home: root }).live.hygiene.sweepBoard;
+    const path = hygieneOf({ root }).sweepBoard;
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, '{"slug":"yesterday"}\n', "utf8");
     writeRow({ handoverDir: join(root, "handovers"), slug: "no-probe-row", status: "ready" });
@@ -204,7 +205,7 @@ describe("runSweepBoard --write", () => {
 
   it("leaves yesterday's document and fails the run when a run journal holds a line it could not read", async () => {
     const root = home();
-    const path = stateHomePaths({ home: root }).live.hygiene.sweepBoard;
+    const path = hygieneOf({ root }).sweepBoard;
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, '{"slug":"yesterday"}\n', "utf8");
     writeRow({ handoverDir: join(root, "handovers"), slug: "no-probe-row", status: "ready" });
@@ -291,8 +292,8 @@ describe("runSweepBoard --write", () => {
     ).toBe(0);
     expect(diagnostics).toEqual([
       "sweep board: --write left the previous document standing because --dir read a directory other than this home's handovers, and the document is this home's board",
-      `sweep board: wrote 0 finding(s) to ${join(root, "live", "hygiene", "sweep-board.jsonl")}`,
-      `sweep board: wrote the census of 0 row(s) to ${join(root, "live", "hygiene", "sweep-board-census.json")}`,
+      `sweep board: wrote 0 finding(s) to ${hygieneOf({ root }).sweepBoard}`,
+      `sweep board: wrote the census of 0 row(s) to ${hygieneOf({ root }).sweepBoardCensus}`,
     ]);
   });
 
@@ -304,7 +305,7 @@ describe("runSweepBoard --write", () => {
     writeRow({ handoverDir, slug: "no-probe-row", status: "ready" });
     const { deps } = capture();
     expect(await runSweepBoard({ deps, rest: ["--home", root, "--write"] })).toBe(EXIT_OK);
-    const paths = stateHomePaths({ home: root }).live.hygiene;
+    const paths = hygieneOf({ root });
     const written = readFileSync(paths.sweepBoard, "utf8")
       .split("\n")
       .filter((line) => line.length > 0);
@@ -331,7 +332,7 @@ describe("runSweepBoard --write", () => {
 
   it("writes no census either when the read was partial, so part of the board never reads as its whole", async () => {
     const root = home();
-    const census = stateHomePaths({ home: root }).live.hygiene.sweepBoardCensus;
+    const census = hygieneOf({ root }).sweepBoardCensus;
     mkdirSync(join(census, ".."), { recursive: true });
     writeFileSync(census, "yesterday\n", "utf8");
     writeRow({ handoverDir: join(root, "handovers"), slug: "no-probe-row", status: "ready" });
@@ -344,7 +345,7 @@ describe("runSweepBoard --write", () => {
 
   it("fails the run when the census cannot be replaced, writing it first so the findings are never touched", async () => {
     const root = home();
-    const paths = stateHomePaths({ home: root }).live.hygiene;
+    const paths = hygieneOf({ root });
     const census = paths.sweepBoardCensus;
     mkdirSync(census, { recursive: true });
     writeFileSync(join(census, "kept"), "kept", "utf8");

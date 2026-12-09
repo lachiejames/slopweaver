@@ -16,7 +16,7 @@ recent turn behind it means nobody has run Codex lately, never that the account 
 
 **On an account under the owner's usage limit, a running pass holds one weekly point.** Because no reading moves until a turn
 writes one, every pass routed onto a limited account reserves one point of its week in
-`$SLOPWEAVER_HOME/live/codex-pass-reservations.json` until it ends, and the next pass counts it: the routed line names
+`<runtime>/codex-pass-reservations.json` (the home's runtime directory) until it ends, and the next pass counts it: the routed line names
 the limit, the live reading and what is already reserved, and a pass that would cross the limit is refused, naming
 the reserved points. Not `codex burn`'s per-session figure — one point is settled policy, not a measurement
 ([routing](../../plans/reference/codex-routing.md)).

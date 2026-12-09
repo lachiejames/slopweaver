@@ -21,7 +21,7 @@ It needs only the `read` grant (`gmail.readonly`). Nothing in the mailbox change
 
 ## Where the bytes land
 
-`$SLOPWEAVER_HOME/live/gmail/attachments/<message-id>/<partId>-<safe name>`, the file `0600` and the directory
+`<cache>/homes/<key>/gmail/attachments/<message-id>/<partId>-<safe name>` in the OS cache directory, the file `0600` and the directory
 `0700`, written atomically. The safe name is the filename with every character outside `[A-Za-z0-9._-]` turned
 into `_`, the stem capped at 100 characters, and a short extension kept. The sender picks the filename, so it
 never decides the path: the result is checked to sit directly inside the message's directory, the message id

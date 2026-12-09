@@ -33,6 +33,7 @@ export interface ArmPlan {
  * @param armId the fresh arm id
  * @param background whether to emit the backgrounded, log-redirected form instead of a foreground call
  * @param home the Slopweaver home the listener reads and writes under
+ * @param logsDir the directory the arms' logs are written in (`<runtime>/listener/logs`)
  * @param queuePath where captured tags are durably appended
  * @param scope the conversations the armed listener acts on
  * @param threadReplyChannels the conversations a reply under one of the bot's own posts is an address in
@@ -42,6 +43,7 @@ export function armPlan({
   armId,
   background = false,
   home,
+  logsDir,
   queuePath,
   scope,
   threadReplyChannels = [],
@@ -49,12 +51,13 @@ export function armPlan({
   armId: string;
   background?: boolean;
   home: string;
+  logsDir: string;
   queuePath: string;
   scope: ListenScope;
   threadReplyChannels?: readonly string[];
 }): ArmPlan {
-  const logPath = listenerLogPath({ armId, home });
-  const mentionsPath = listenerMentionsPath({ armId, home });
+  const logPath = listenerLogPath({ armId, logsDir });
+  const mentionsPath = listenerMentionsPath({ armId, logsDir });
   return {
     armId,
     background,
@@ -79,6 +82,7 @@ export function armPlan({
  * @param existing the arm already recorded, or `undefined`
  * @param existingAlive whether that arm's pid is still in the process table
  * @param home the Slopweaver home
+ * @param logsDir the directory the arms' logs are written in (`<runtime>/listener/logs`)
  * @param queuePath where captured tags are durably appended
  * @param scope the conversations the armed listener acts on
  * @returns the plan, or the refusal naming the live arm
@@ -89,6 +93,7 @@ export function planArm({
   existing,
   existingAlive,
   home,
+  logsDir,
   queuePath,
   scope,
   threadReplyChannels = [],
@@ -98,6 +103,7 @@ export function planArm({
   existing: { readonly armId: string; readonly pid: number } | undefined;
   existingAlive: boolean;
   home: string;
+  logsDir: string;
   queuePath: string;
   scope: ListenScope;
   threadReplyChannels?: readonly string[];
@@ -105,5 +111,5 @@ export function planArm({
   if (existing !== undefined && existingAlive) {
     return err(ListenerArmErrors.alreadyArmed({ armId: existing.armId, pid: existing.pid }));
   }
-  return ok(armPlan({ armId, background, home, queuePath, scope, threadReplyChannels }));
+  return ok(armPlan({ armId, background, home, logsDir, queuePath, scope, threadReplyChannels }));
 }

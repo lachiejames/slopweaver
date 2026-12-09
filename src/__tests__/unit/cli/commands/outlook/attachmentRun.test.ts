@@ -3,10 +3,13 @@
  * `writeBytes` seam, and the home is a real throwaway directory because the verb prepares its owner-only
  * directory under it.
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runOutlookAttachment } from "../../../../../cli/commands/outlook/attachmentRun.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { homeCachePaths } from "../../../../../homeCache.js";
+import { unwrap } from "../../../../../lib/result.js";
 import { type FakeMailbox, fakeMailbox, wireMessage } from "../../../../fakeOutlookMailbox.js";
 import { fakeOutlookShell, withOutlookHome } from "../../../../fakeOutlookShell.js";
 
@@ -37,7 +40,8 @@ describe("outlook attachment", () => {
         expect(record.saved.length).toBe(1);
         const [saved] = record.saved;
         expect(saved!.size).toBe(5);
-        expect(saved!.path.startsWith(stateHomePaths({ home }).live.outlook.attachments)).toBe(true);
+        expect(saved!.path.startsWith(unwrap(homeCachePaths({ home })).outlookAttachments)).toBe(true);
+        expect(existsSync(join(home, "live"))).toBe(false);
         expect(record.out.join("\n").startsWith(`READ THIS: ${saved!.path}`)).toBe(true);
       },
     });

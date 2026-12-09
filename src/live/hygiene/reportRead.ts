@@ -1,5 +1,5 @@
 /**
- * The ONE reader of a hygiene document under `$SLOPWEAVER_HOME/live/hygiene/` — the other half of
+ * The ONE reader of a hygiene document under the home's cache directory (`<cache>/homes/<key>/hygiene/`) — the other half of
  * `./reportStore.ts`, for a consumer that reports on what the morning rows published rather than re-running
  * them (`skills/automation/reference/hygiene-documents.md`).
  *
@@ -58,7 +58,7 @@ function refusalOf({ error, path }: { error: unknown; path: string }): HygieneDo
 /**
  * Read one JSON hygiene document and validate it through the caller's view.
  *
- * @param path one of `stateHomePaths({ home }).live.hygiene`'s JSON documents
+ * @param path one of `homeCachePaths({ home }).hygiene`'s JSON documents
  * @param parse the caller's view over the parsed JSON, which reports every issue it finds
  * @returns the validated document and its mtime, or the typed refusal
  */
@@ -97,7 +97,7 @@ export function readHygieneJson<T>({
  * that is not UTF-8 is never repaired into text: the line arrives as a lone U+FFFD, which no view parses, so
  * bytes the producer did not write cannot reproduce a digest of the lines it did.
  *
- * @param path one of `stateHomePaths({ home }).live.hygiene`'s JSON-lines documents
+ * @param path one of `homeCachePaths({ home }).hygiene`'s JSON-lines documents
  * @param parse the caller's view over the non-blank lines, which rejects the whole document on one bad line
  * @returns the validated document and its mtime, or the typed refusal
  */

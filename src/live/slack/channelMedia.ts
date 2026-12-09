@@ -1,6 +1,6 @@
 /**
  * The pictures behind the console's live channel window — Slack's own preview renditions, fetched by every read and
- * kept, content-addressed, at `$SLOPWEAVER_HOME/live/slack/channel-media/<sha[0:2]>/<sha256>`.
+ * kept, content-addressed, in the home's cache directory at `<cache>/homes/<key>/slack/channel-media/<sha[0:2]>/<sha256>`.
  *
  * Hovering a channel on the Workstreams page opens what Slack desktop would show, IMAGES INCLUDED, so the owner
  * never leaves localhost. Slack desktop draws a posted picture as its preview, so this keeps the
@@ -99,7 +99,8 @@ export type FetchPicture = (args: {
 
 /** The first entry between the home and `path` that is a symbolic link, or `undefined` when none is. */
 function linkedEntry({ root, path }: { root: string; path: string }): string | undefined {
-  // `root` is `<home>/live/slack/channel-media`, so three levels up is the home exactly as `stateHome.ts` spells it.
+  // `root` is `<cache>/homes/<key>/slack/channel-media`, so three levels up is the cache's `homes` directory: the walk
+  // checks the home's own cache directory and everything below it, never the OS cache root above.
   return firstLinkedEntry({ path, top: dirname(dirname(dirname(root))) });
 }
 
@@ -109,7 +110,7 @@ function linkedEntry({ root, path }: { root: string; path: string }): string | u
  * Idempotent: the same bytes land at the same name. The modes are settled after the write rather than trusted from
  * it, since a recursive create never changes a directory it finds and the umask can narrow what it asks for.
  *
- * @param root the channel-media store, `stateHomePaths().live.slack.channelMedia`
+ * @param root the channel-media store, `homeCachePaths().slack.channelMedia`
  * @param fileId the Slack file the bytes are a preview of, named in a refusal
  * @param bytes the preview exactly as it arrived
  * @returns the bytes' hash, or why they could not be kept

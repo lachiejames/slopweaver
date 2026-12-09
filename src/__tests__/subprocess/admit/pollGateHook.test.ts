@@ -5,7 +5,7 @@
  * silently does nothing when a path is wrong.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { pollGatePath, readPollRecord } from "../../../admit/pollGateStore.js";
+import { RUNTIME_ROOT_VAR } from "../../../stateRuntime.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { seedProfileDelivered } from "../../profileDeliveredFixture.js";
 
@@ -54,6 +55,8 @@ function runHook({ payload, home }: { payload: unknown; home: string }): {
       HOME: process.env["HOME"]!,
       PATH: process.env["PATH"]!,
       SLOPWEAVER_HOME: home,
+      // The lane's sandboxed runtime root, so the hook's record lands where this test's `pollGatePath` reads it.
+      [RUNTIME_ROOT_VAR]: process.env[RUNTIME_ROOT_VAR]!,
     },
     input: JSON.stringify(payload),
     timeout: HOOK_TIMEOUT_MS,
@@ -68,8 +71,9 @@ describe("the shipped poll-gate shim", { timeout: HOOK_TIMEOUT_MS }, () => {
     const first = runHook({ home, payload: call });
     expect(first.status).toBe(0);
     expect(first.stderr).toBe("");
-    const record = readPollRecord({ path: pollGatePath({ home, sessionId: SESSION }) });
+    const record = readPollRecord({ path: pollGatePath({ home, sessionId: SESSION })! });
     expect(record.has(LOG)).toBe(true);
+    expect(existsSync(join(home, "live", "poll-gate"))).toBe(false);
     const second = runHook({ home, payload: call });
     expect(second.status).toBe(2);
     expect(second.stderr.startsWith(`poll-gate: refused a log read of ${LOG}`)).toBe(true);
@@ -107,7 +111,7 @@ describe("the shipped poll-gate shim", { timeout: HOOK_TIMEOUT_MS }, () => {
     });
     expect(status).toBe(0);
     expect(stderr).toBe("");
-    expect(readPollRecord({ path: pollGatePath({ home, sessionId: SESSION }) }).size).toBe(0);
+    expect(readPollRecord({ path: pollGatePath({ home, sessionId: SESSION })! }).size).toBe(0);
   });
 
   // Fail CLOSED, and this is a deliberate CHANGE from the poll gate's own entry, which exited 0 here. One

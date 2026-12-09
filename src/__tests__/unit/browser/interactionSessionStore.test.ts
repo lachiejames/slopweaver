@@ -17,7 +17,8 @@ import {
   removeInteractionWorkspace,
   writeInteractionSession,
 } from "../../../browser/interactionSessionStore.js";
-import { unwrapErr } from "../../../lib/result.js";
+import { unwrap, unwrapErr } from "../../../lib/result.js";
+import { homeRuntimeDir, liveRuntimePaths } from "../../../stateRuntime.js";
 
 const ID = "5f2a1c30-0000-4000-8000-000000000001";
 
@@ -46,12 +47,37 @@ const observation = (): PageObservation => ({
 
 const openOne = (): string => {
   home = mkdtempSync(join(tmpdir(), "sessionstore-"));
-  writeInteractionSession({ home, stored: { observation: observation(), session: session() } });
-  return interactionSessionDir({ home, id: ID });
+  unwrap(writeInteractionSession({ home, stored: { observation: observation(), session: session() } }));
+  return unwrap(interactionSessionDir({ home, id: ID }));
 };
 
 afterEach(() => {
+  rmSync(unwrap(homeRuntimeDir({ home })), { force: true, recursive: true });
   rmSync(home, { force: true, recursive: true });
+});
+
+describe("where an interaction session lives", () => {
+  it("files the record under the home's runtime directory, and writes nothing under the home's live/", () => {
+    const dir = openOne();
+    expect(dir).toBe(join(unwrap(liveRuntimePaths({ home })).browserSessionsDir, ID));
+    expect(existsSync(join(dir, "session.json"))).toBe(true);
+    expect(existsSync(join(home, "live"))).toBe(false);
+  });
+
+  it("refuses to record, and reads and lists nothing, for a home with no real path", () => {
+    home = mkdtempSync(join(tmpdir(), "sessionstore-"));
+    const absent = join(home, "absent");
+    const refused = unwrapErr(
+      writeInteractionSession({ home: absent, stored: { observation: null, session: session() } }),
+    );
+    expect(refused.code).toBe("SESSION_RECORD_UNWRITABLE");
+    expect(refused.message).toContain("the runtime directory is unavailable");
+    expect(readInteractionSession({ home: absent, id: ID })).toBe(undefined);
+    expect(listInteractionSessionIds({ home: absent })).toEqual([]);
+    expect(unwrapErr(removeInteractionWorkspace({ home: absent, id: ID }))[0]).toContain(
+      "the runtime directory is unavailable",
+    );
+  });
 });
 
 describe("closing an interaction session", () => {
@@ -113,7 +139,7 @@ describe("closing an interaction session", () => {
   it("refuses the nil UUID, which has the hex shape but not the version-4 bits randomUUID() always sets", () => {
     home = mkdtempSync(join(tmpdir(), "sessionstore-"));
     const nil = "00000000-0000-0000-0000-000000000000";
-    const dir = interactionSessionDir({ home, id: nil });
+    const dir = unwrap(interactionSessionDir({ home, id: nil }));
     mkdirSync(dir, { recursive: true });
     expect(unwrapErr(removeInteractionWorkspace({ home, id: nil }))).toEqual([
       `refused to remove the workspace of "${nil}": not a minted session id`,
@@ -167,7 +193,7 @@ describe("the opener a record carries", () => {
     const copy = "5f2a1c30-0000-4000-8000-000000000002";
     writeInteractionSession({ home, stored: { observation: null, session: { ...session(), id: copy } } });
     writeFileSync(
-      join(interactionSessionDir({ home, id: copy }), "session.json"),
+      join(unwrap(interactionSessionDir({ home, id: copy })), "session.json"),
       JSON.stringify({ observation: null, session: session() }),
     );
     expect(readInteractionSession({ home, id: copy })).toBe(undefined);

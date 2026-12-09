@@ -11,8 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runSweepBoard } from "../../../cli/commands/sweep/boardRun.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../cli/exitCodes.js";
 import { err, ok } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
-import { capture, home, removeHomes, writeRow } from "./boardRunFixture.js";
+import { capture, home, hygieneOf, removeHomes, writeRow } from "./boardRunFixture.js";
 
 afterEach(() => {
   removeHomes();
@@ -106,9 +105,7 @@ describe("runSweepBoard on a closed ask whose page never reached the owner", () 
     expect(diagnostics.at(-1)).toBe(
       "sweep board: --queue could not register sweep-board-2026-11-03 (exit 2) — both documents are written; re-run with --write --queue",
     );
-    expect(readFileSync(stateHomePaths({ home: root }).live.hygiene.sweepBoard, "utf8")).toContain(
-      '"verdict":"UNCARDED"',
-    );
+    expect(readFileSync(hygieneOf({ root }).sweepBoard, "utf8")).toContain('"verdict":"UNCARDED"');
   });
 
   it("refuses --queue without --write before reading the board", async () => {

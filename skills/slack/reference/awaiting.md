@@ -8,7 +8,7 @@ seated [thread-chase](../../automation/reference/thread-chase.md) session drafts
 ```bash
 slopweaver slack awaiting                           # text: one block per thread, then the residue
 slopweaver slack awaiting --json                    # exactly one document on stdout, nothing else
-slopweaver slack awaiting --write                   # also replace $SLOPWEAVER_HOME/live/slack/awaiting.json
+slopweaver slack awaiting --write                   # also replace slack/awaiting.json in the home's cache directory
 slopweaver slack awaiting --now <iso> --home <dir>  # freeze the clock; read and write another home
 ```
 
@@ -77,5 +77,5 @@ that a reply posted as a new top-level message is not seen here (the bump's reco
 [asked-before](asked-before.md#an-answer-at-the-top-of-the-channel)), and that a pull-request-linked row may already be
 chased by `github landing`. Two more are known and left to the seat's live read: an answer a person posts through
 an app (a synced Linear or Jira comment, a workflow) is not a person's word here, and a post of the owner's own as-me
-bot reads as the owner's. `live/slack/awaiting.json` is written by `thread-chase-daily`'s own run
+bot reads as the owner's. `slack/awaiting.json` (home cache directory) is written by `thread-chase-daily`'s own run
 ([declared rows](../../automation/reference/declared-rows.md)).

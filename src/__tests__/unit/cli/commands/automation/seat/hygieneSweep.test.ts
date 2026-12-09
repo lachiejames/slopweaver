@@ -3,11 +3,13 @@
  * landing packet, publishes it byte for byte and stamps the firing, or stamps nothing when the read fails.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runRecipeSeat } from "../../../../../../cli/commands/automation/seat.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
+import { homeCachePaths } from "../../../../../../homeCache.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../../../../live/automation/definition.js";
 import { readRecipeDefinitionRuns } from "../../../../../../live/automation/definitionRunStore.js";
@@ -110,8 +112,9 @@ describe("a hygiene-sweep row, seated and run under its claim", () => {
       ],
     ]);
     expect(deps.dispatched).toEqual([]);
-    const path = stateHomePaths({ home }).live.hygiene.githubLanding;
+    const path = unwrap(homeCachePaths({ home })).hygiene.githubLanding;
     expect(readFileSync(path, "utf8")).toBe(`${LANDING_PACKET}\n`);
+    expect(existsSync(join(home, "live", "hygiene"))).toBe(false);
     expect(deps.out).toContain(LANDING_PACKET);
     expect(deps.out).toContain(
       `recipe hygiene-sweep · ran · landing packet published to ${path} · ` +
@@ -123,8 +126,8 @@ describe("a hygiene-sweep row, seated and run under its claim", () => {
 
   it("stamps nothing and leaves yesterday's packet standing when the landing read fails", async () => {
     const home = homeWith({ rows: [hygieneRow()] });
-    const path = stateHomePaths({ home }).live.hygiene.githubLanding;
-    mkdirSync(stateHomePaths({ home }).live.hygiene.root, { recursive: true });
+    const path = unwrap(homeCachePaths({ home })).hygiene.githubLanding;
+    mkdirSync(unwrap(homeCachePaths({ home })).hygiene.root, { recursive: true });
     writeFileSync(path, "yesterday\n", "utf8");
     const { token } = await seated({ home });
     const deps = runDueDeps({ landingExitCode: EXIT_ERROR, landingLines: [] });
@@ -142,7 +145,7 @@ describe("a hygiene-sweep row, seated and run under its claim", () => {
     const deps = runDueDeps({ landingLines: [LANDING_PACKET, LANDING_PACKET] });
     const code = await runSeated({ deps, home, token });
     expect(code).toBe(EXIT_ERROR);
-    expect(existsSync(stateHomePaths({ home }).live.hygiene.githubLanding)).toBe(false);
+    expect(existsSync(unwrap(homeCachePaths({ home })).hygiene.githubLanding)).toBe(false);
     expect(deps.out).not.toContain(LANDING_PACKET);
     const runs = unwrap(readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson }));
     expect(runs).toEqual({});

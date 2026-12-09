@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
-
+import { homeCachePaths } from "../../../../homeCache.js";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import {
   parseSlackAwaitingDocument,
@@ -18,7 +18,6 @@ import {
   type SlackAwaitingCandidate,
   type SlackThreadPerson,
 } from "../../../../sessionStart/slackAwaiting.js";
-import { stateHomePaths } from "../../../../stateHome.js";
 
 const OWNER = "U0SYNOWNER1234";
 const ALICE = "U0SYNALICE1234";
@@ -243,13 +242,13 @@ describe("parseSlackAwaitingDocument", () => {
 });
 
 describe("writeSlackAwaitingDocument", () => {
-  it("replaces live/slack/awaiting.json with the document", () => {
+  it("replaces slack/awaiting.json in the home's cache directory with the document", () => {
     const home = mkdtempSync(join(tmpdir(), "slopweaver-awaitingstore-"));
     homes.push(home);
     const document = slackAwaitingDocument({ nowIso: NOW, read: read({ candidates: [] }) });
     const written = unwrap(writeSlackAwaitingDocument({ document, home }));
-    expect(written.path).toBe(stateHomePaths({ home }).live.slack.awaitingJson);
-    expect(written.path).toBe(join(home, "live", "slack", "awaiting.json"));
+    expect(written.path).toBe(unwrap(homeCachePaths({ home })).slack.awaitingJson);
+    expect(existsSync(join(home, "live"))).toBe(false);
     expect(JSON.parse(readFileSync(written.path, "utf8"))).toStrictEqual(document);
   });
 });

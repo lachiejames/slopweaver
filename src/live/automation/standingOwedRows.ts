@@ -13,12 +13,12 @@ import { VERB_RUN_KIND } from "./verbRun.js";
  * The daily standing read of followed Slack threads, SEATED so a question to the owner becomes a draft on their Queue.
  *
  * MEASURED: a colleague asked "what are you trying to achieve there?" under the owner's own post, and the thread
- * sat 38 hours while this row's `live/slack/owed.json` listed it and nothing turned it into a draft — the file only
+ * sat 38 hours while this row's `<cache>/homes/<key>/slack/owed.json` listed it and nothing turned it into a draft — the file only
  * fed a briefing, though the owner expected a draft on the Queue. **A seated kind**, for the reason
  * `THREAD_CHASE_DAILY` is: the row's run is the `slack owed` WORKLIST, read off the corpus in seconds, while what
  * each question needs answering with is judgement a visible session makes (`AGENTS.md` rule 2). The session follows
  * `skills/automation/reference/owed-reply.md`, parks each reply with `slack draft record` — never a send — and
- * runs this row's claimed `run-due` LAST, which rewrites `live/slack/owed.json` as it always did.
+ * runs this row's claimed `run-due` LAST, which rewrites `<cache>/homes/<key>/slack/owed.json` as it always did.
  *
  * **`--write` is still the point of the argv**: the document is what the seat and a later briefing read.
  * **`effect: "read"`**: the row's own run only reads the corpus copy, the drafts are the seat's, and `read` is what

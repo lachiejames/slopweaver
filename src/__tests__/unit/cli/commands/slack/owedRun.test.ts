@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runSlackOwed } from "../../../../../cli/commands/slack/owedRun.js";
 import type { SlackSnapshotDeps } from "../../../../../cli/commands/slack/snapshotRun.js";
 import { SLACK_OWED_USAGE } from "../../../../../cli/commands/slack/verbUsage.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { homeCachePaths } from "../../../../../homeCache.js";
+import { unwrap } from "../../../../../lib/result.js";
 
 const NOW = "2026-09-26T00:00:00.000Z";
 const OWNER = "U0SYNOWNER1234";
@@ -109,14 +110,14 @@ describe("runSlackOwed", () => {
     expect(document.threads.map((row) => [row.nativeId, row.ownerLastWordAtIso])).toStrictEqual([
       ["C0SYNCHANNEL1:1790300000.000100", "2026-09-24T22:10:00.000Z"],
     ]);
-    expect(existsSync(stateHomePaths({ home: dir }).live.slack.owedJson)).toBe(false);
+    expect(existsSync(unwrap(homeCachePaths({ home: dir })).slack.owedJson)).toBe(false);
   });
 
   it("persists under --write the same document --json prints", () => {
     const dir = home({ ownerId: OWNER, records: MOVED });
     const edges = fakes();
     expect(runSlackOwed({ deps: edges.deps, rest: ["--json", "--write", "--home", dir] })).toBe(0);
-    const written = readFileSync(stateHomePaths({ home: dir }).live.slack.owedJson, "utf8");
+    const written = readFileSync(unwrap(homeCachePaths({ home: dir })).slack.owedJson, "utf8");
     expect(JSON.parse(written)).toStrictEqual(JSON.parse(edges.out[0]!));
     expect((JSON.parse(written) as { observedAtIso: string }).observedAtIso).toBe(NOW);
   });
@@ -125,14 +126,14 @@ describe("runSlackOwed", () => {
     const dir = home({ ownerId: OWNER, records: MOVED });
     const edges = fakes();
     expect(runSlackOwed({ deps: edges.deps, rest: ["--write", "--home", dir] })).toBe(0);
-    expect(edges.out.at(-1)).toBe(`written: ${stateHomePaths({ home: dir }).live.slack.owedJson}`);
+    expect(edges.out.at(-1)).toBe(`written: ${unwrap(homeCachePaths({ home: dir })).slack.owedJson}`);
   });
 
   it("exits 1 on a read that could not see, and records it unavailable rather than empty", () => {
     const dir = home({ records: MOVED });
     const edges = fakes();
     expect(runSlackOwed({ deps: edges.deps, rest: ["--json", "--write", "--home", dir] })).toBe(1);
-    const written = JSON.parse(readFileSync(stateHomePaths({ home: dir }).live.slack.owedJson, "utf8")) as {
+    const written = JSON.parse(readFileSync(unwrap(homeCachePaths({ home: dir })).slack.owedJson, "utf8")) as {
       status: string;
       threads: unknown[];
     };

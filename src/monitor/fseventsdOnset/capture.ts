@@ -82,7 +82,11 @@ export function captureOnset({
   nowIso: string;
   seams: OnsetCaptureSeams;
 }): Result<OnsetOutcome, string> {
-  const path = onsetCapturePath({ home, pid });
+  const located = onsetCapturePath({ home, pid });
+  if (located.isErr()) {
+    return err(`could not place the capture: ${located.error}`);
+  }
+  const path = located.value;
   if (seams.exists({ path })) {
     return ok({ kind: "already", path });
   }

@@ -353,7 +353,7 @@ export interface GmailAttachmentArgs {
 const ATTACHMENT_USAGE =
   "usage: slopweaver gmail attachment <message-id> [--name <filename>] [--part <partId>] [--max-file-mb <n>] " +
   "[--json] [--home <dir>]\n" +
-  "  Fetches ONE attachment's bytes and saves them owner-only under live/gmail/attachments/<message-id>/\n" +
+  "  Fetches ONE attachment's bytes and saves them owner-only under gmail/attachments/<message-id>/ in the home's cache directory\n" +
   "  --name        the attachment's exact filename, as `gmail read` lists it\n" +
   "  --part        the attachment's part id — what a refusal lists when two attachments share a name\n" +
   "  --max-file-mb refuse, before fetching, an attachment larger than this (default 25)\n" +

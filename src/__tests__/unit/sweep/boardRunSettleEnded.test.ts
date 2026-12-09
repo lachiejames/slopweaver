@@ -14,11 +14,10 @@ import type { AutonomyActionRow } from "../../../autonomy/types.js";
 import { runSweepBoard } from "../../../cli/commands/sweep/boardRun.js";
 import { type EndedSettleDeps, productionEndedSettleDeps } from "../../../cli/commands/sweep/endedSettle.js";
 import { EXIT_OK, EXIT_USAGE } from "../../../cli/exitCodes.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { sweepLedgerPath } from "../../../sweep/journalStore.js";
 import { closed, merged, open } from "../cli/commands/sweep/sweepReadFixture.js";
 
-import { capture, home, removeHomes, writeAsk } from "./boardRunFixture.js";
+import { capture, home, hygieneOf, removeHomes, writeAsk } from "./boardRunFixture.js";
 
 afterEach(() => {
   removeHomes();
@@ -79,7 +78,7 @@ describe("sweep board --settle-ended", () => {
     expect(row["verdict"]).toBe("PR_ENDED");
     expect(row["act"]).toBe("settle");
     expect(row["session"]).toBe("sweep board --settle-ended");
-    const census = JSON.parse(readFileSync(stateHomePaths({ home: root }).live.hygiene.sweepBoardCensus, "utf8")) as {
+    const census = JSON.parse(readFileSync(hygieneOf({ root }).sweepBoardCensus, "utf8")) as {
       census: Record<string, number>;
       swept: number;
     };
@@ -167,7 +166,7 @@ describe("sweep board --settle-ended", () => {
     expect(await runSweepBoard({ deps, rest: ["--home", root, "--write", "--settle-ended"] })).toBe(EXIT_OK);
 
     expect(readFileSync(join(root, "handovers", "close-draft-2.md"), "utf8")).toContain("settlement: answered");
-    const census = JSON.parse(readFileSync(stateHomePaths({ home: root }).live.hygiene.sweepBoardCensus, "utf8")) as {
+    const census = JSON.parse(readFileSync(hygieneOf({ root }).sweepBoardCensus, "utf8")) as {
       census: Record<string, number>;
       swept: number;
     };

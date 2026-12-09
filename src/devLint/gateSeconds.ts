@@ -2,7 +2,7 @@
  * The per-gate seconds `dev lint` recorded on its last run, which orders the next run's pool longest-first
  * (`lintSchedule` in `./gateRunner.ts`).
  *
- * It lives under `$SLOPWEAVER_HOME` rather than in the checkout, because a lap runs in a fresh checkout and a
+ * It lives in the home's cache directory rather than in the checkout, because a lap runs in a fresh checkout and a
  * record inside one would be cold every time, while every checkout on a machine shares one home. It is a
  * SCHEDULING HINT and nothing reads it as a verdict: an absent record is plan order, and a record that will
  * not parse is reported in one line and also gives plan order — never a failed lap, because a wrong order
@@ -15,11 +15,11 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs
 
 import { z } from "zod";
 
+import { type HomeCacheError, homeCachePaths } from "../homeCache.js";
 import { slopweaverHome } from "../homeDir.js";
 import { err, ok, type Result } from "../lib/result.js";
 import { safeFs } from "../lib/safeBoundary.js";
 import { writeFileAtomic } from "../lib/writeAtomic.js";
-import { stateHomePaths } from "../stateHome.js";
 
 /** The record's shape on disk: each gate's last elapsed seconds, by gate name. */
 const GateSecondsFile = z.object({ seconds: z.record(z.string(), z.number().nonnegative()), version: z.literal(1) });
@@ -45,11 +45,25 @@ interface GateSecondsUnreadableError {
   readonly path: string;
 }
 
+/** The home's cache directory, where the record lives, could not be resolved. */
+interface GateSecondsCacheUnavailableError {
+  readonly code: "GATE_SECONDS_CACHE_UNAVAILABLE";
+  readonly message: string;
+  /** The home whose cache directory could not be resolved. */
+  readonly path: string;
+}
+
 /** Why a recorded gate-seconds file could not be read. */
-export type GateSecondsError = GateSecondsNotJsonError | GateSecondsMalformedError | GateSecondsUnreadableError;
+export type GateSecondsError =
+  GateSecondsNotJsonError | GateSecondsMalformedError | GateSecondsUnreadableError | GateSecondsCacheUnavailableError;
 
 /** The one constructor per {@link GateSecondsError} variant. */
 const GateSecondsErrors = {
+  cacheUnavailable: ({ home, message }: { home: string; message: string }): GateSecondsCacheUnavailableError => ({
+    code: "GATE_SECONDS_CACHE_UNAVAILABLE",
+    message,
+    path: home,
+  }),
   unreadable: ({ path, cause }: { path: string; cause: unknown }): GateSecondsUnreadableError => ({
     code: "GATE_SECONDS_UNREADABLE",
     message: `${path} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -68,13 +82,13 @@ const GateSecondsErrors = {
 } as const;
 
 /**
- * Where the record lives under a home.
+ * Where the record lives for a home: in the home's cache directory (`<cache>/homes/<key>/dev-lint-gate-seconds.json`).
  *
  * @param home the Slopweaver home the record belongs to
- * @returns the record's absolute path
+ * @returns the record's absolute path, or why the home's cache directory is unavailable
  */
-export function gateSecondsPath({ home }: { home: string }): string {
-  return stateHomePaths({ home }).live.devLintGateSecondsJson;
+export function gateSecondsPath({ home }: { home: string }): Result<string, HomeCacheError> {
+  return homeCachePaths({ home }).map((paths) => paths.devLintGateSecondsJson);
 }
 
 /**
@@ -87,7 +101,11 @@ export function readGateSeconds({ home = slopweaverHome() }: { home?: string } =
   ReadonlyMap<string, number>,
   GateSecondsError
 > {
-  const path = gateSecondsPath({ home });
+  const resolved = gateSecondsPath({ home });
+  if (resolved.isErr()) {
+    return err(GateSecondsErrors.cacheUnavailable({ home, message: resolved.error.message }));
+  }
+  const path = resolved.value;
   let text: string;
   let fd: number | undefined;
   try {
@@ -161,7 +179,15 @@ export function recordGateSeconds({
       seconds[result.name] = Math.round(result.elapsedMs / 100) / 10;
     }
   }
-  const path = gateSecondsPath({ home });
+  const resolved = gateSecondsPath({ home });
+  if (resolved.isErr()) {
+    // devlint: not-a-refusal -- a scheduling hint that could not be saved; the lap's verdict is already decided
+    process.stderr.write(
+      `dev lint: gate seconds not recorded, the next run orders by plan — ${resolved.error.message}\n`,
+    );
+    return;
+  }
+  const path = resolved.value;
   const written = safeFs({
     execute: () => {
       writeFileAtomic({

@@ -98,11 +98,10 @@ export function runInit({ home }: { home?: string } = {}): InitReport {
     ensureDir({ path: paths.knowledge }),
     ensureDir({ path: paths.ledgers }),
     ensurePrivateDir({ path: paths.secrets }),
-    // PRIVATE: `live/` holds unredacted provider bytes (Slack attachments), so it is owner-only for the
-    // same reason `secrets/` is — the corpus redacts on write, this tier deliberately does not.
+    // PRIVATE: `live/` holds the bot's per-turn records, which name people and threads, so it is owner-only for
+    // the same reason `secrets/` is. Unredacted downloads live in the home's cache directory (`src/homeCache.ts`).
     ensurePrivateDir({ path: paths.live.root }),
     ensurePrivateDir({ path: paths.live.slack.root }),
-    ensurePrivateDir({ path: paths.live.slack.threadFiles }),
     ensurePrivateDir({ path: paths.live.slack.dispatches }),
     // PRIVATE: `live/recipe/` is the scheduled-recipe scheduler's own state, same owner-only treatment as
     // the rest of `live/` for the same reason — a job request/result carries real recipe evidence.

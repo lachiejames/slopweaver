@@ -19,10 +19,17 @@ import { formatIngestError } from "../../lib/ingestError.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { safeFs } from "../../lib/safeBoundary.js";
 import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
+import { liveRuntimePaths } from "../../stateRuntime.js";
 
-/** Owner-only, matching `live/listener` — this names a pid and a worktree path. */
+/** Owner-only — this names a pid and a worktree path. */
 const DIR_MODE = 0o700;
+
+/** Where the record is: `<runtime>/respawn-pending.json`, in the home's runtime directory. */
+function pendingPath({ home }: { home: string }): Result<string> {
+  return liveRuntimePaths({ home })
+    .map((paths) => paths.standingRespawnPendingJson)
+    .mapErr((error) => [error.message]);
+}
 
 const PendingLoopRespawnSchema = z.object({
   bootedAtIso: z.string().min(1),
@@ -49,7 +56,11 @@ export type PendingLoopRespawn = z.infer<typeof PendingLoopRespawnSchema>;
  * @returns the record, `undefined` when none has been written, or the reason it could not be trusted
  */
 export function readPendingLoopRespawn({ home }: { readonly home: string }): Result<PendingLoopRespawn | undefined> {
-  const path = stateHomePaths({ home }).live.standing.respawnPendingJson;
+  const located = pendingPath({ home });
+  if (located.isErr()) {
+    return err(located.error);
+  }
+  const path = located.value;
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
@@ -83,7 +94,11 @@ export function readPendingLoopRespawn({ home }: { readonly home: string }): Res
  * @returns nothing, or the reason the record could not be removed
  */
 export function clearPendingLoopRespawn({ home }: { readonly home: string }): Result<void> {
-  const path = stateHomePaths({ home }).live.standing.respawnPendingJson;
+  const located = pendingPath({ home });
+  if (located.isErr()) {
+    return err(located.error);
+  }
+  const path = located.value;
   const remove = (): void => {
     rmSync(path, { force: true });
   };
@@ -106,7 +121,11 @@ export function writePendingLoopRespawn({
   readonly home: string;
   readonly pending: PendingLoopRespawn;
 }): Result<void> {
-  const path = stateHomePaths({ home }).live.standing.respawnPendingJson;
+  const located = pendingPath({ home });
+  if (located.isErr()) {
+    return err(located.error);
+  }
+  const path = located.value;
   try {
     writeFileAtomic({ contents: `${JSON.stringify(pending, null, 2)}\n`, dirMode: DIR_MODE, path });
   } catch (error: unknown) {

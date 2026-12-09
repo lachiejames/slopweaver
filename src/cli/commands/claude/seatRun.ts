@@ -50,7 +50,7 @@ import { readStdin } from "../../../lib/readStdin.js";
 import { err, ok } from "../../../lib/result.js";
 import { type PlanRegisterPort, planRegisterPort } from "../../../plans/port.js";
 import type { PlanAllowance, UsageLimitPercent } from "../../../plans/usageLimit.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { liveRuntimePaths } from "../../../stateRuntime.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -416,7 +416,13 @@ function rememberPass({
   reading: SeatReading;
   verdict: SeatVerdict;
 }): void {
-  const seatPassDir = stateHomePaths().live.seatPassDir;
+  const runtime = liveRuntimePaths({ home: slopweaverHome() });
+  if (runtime.isErr()) {
+    // No runtime directory means no marker can stand in it either, so the next prompt runs the full check.
+    logger.error({ msg: `claude seat: the cached pass was not written: ${runtime.error.message}` });
+    return;
+  }
+  const { seatPassDir } = runtime.value;
   const marker = seatPassWrite({ cache, reading, seatPassDir, sessionId, verdict });
   if (marker === undefined) {
     forgetPass({ seatPassDir, sessionId });

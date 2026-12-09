@@ -95,6 +95,10 @@ export async function runInspect({
 function runBrowserInspect({ url, home, chromePinPath }: { url: string; home: string; chromePinPath: string }): number {
   const id = randomUUID();
   const nowIso = new Date().toISOString();
+  const directory = interactionSessionDir({ home, id });
+  if (directory.isErr()) {
+    return fail({ problems: [directory.error.message] });
+  }
   const session: InteractionSession = {
     clientSession: `slopweaver-${id.slice(0, 8)}`,
     id,
@@ -104,7 +108,7 @@ function runBrowserInspect({ url, home, chromePinPath }: { url: string; home: st
     ownerSessionId: ownerSessionId(),
     placement: placementFromEnv({ env: process.env }),
     touchedAtIso: nowIso,
-    workspace: join(interactionSessionDir({ home, id }), "client"),
+    workspace: join(directory.value, "client"),
   };
   mkdirSync(session.workspace, { mode: 0o700, recursive: true });
   const prepared = prepareClientWorkspace({ workspace: session.workspace });

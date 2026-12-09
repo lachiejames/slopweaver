@@ -8,8 +8,8 @@ import { logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 
+import { homeCachePaths } from "../../../homeCache.js";
 import { slopweaverHome } from "../../../homeDir.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseFlags } from "../../parseFlags.js";
@@ -150,19 +150,26 @@ export function runChatgptImportRequest({ rest, nowIso }: { rest: readonly strin
 }
 
 /**
- * Where one conversation's files land.
+ * Where one conversation's files land, under the home's cache directory (`<cache>/homes/<key>/chatgpt-conversations`).
  *
  * @param home the Slopweaver home
  * @param id the conversation id
- * @returns the directory and its two files
+ * @returns the directory and its two files, or `FILE_FAILED` when the cache directory is unavailable
  */
-function conversationPaths({ home, id }: { home: string; id: string }): {
-  directory: string;
-  messages: string;
-  transcript: string;
-} {
-  const directory = join(stateHomePaths({ home }).live.chatgpt.conversations, id);
-  return { directory, messages: join(directory, "messages.jsonl"), transcript: join(directory, "transcript.md") };
+function conversationPaths({ home, id }: { home: string; id: string }): Result<
+  {
+    directory: string;
+    messages: string;
+    transcript: string;
+  },
+  ChatgptError
+> {
+  const cache = homeCachePaths({ home });
+  if (cache.isErr()) {
+    return err(ChatgptErrors.fileFailed({ cause: cache.error.message, path: home }));
+  }
+  const directory = join(cache.value.chatgptConversations, id);
+  return ok({ directory, messages: join(directory, "messages.jsonl"), transcript: join(directory, "transcript.md") });
 }
 
 /**
@@ -184,8 +191,12 @@ function writeConversation({
   id: string;
   messages: readonly ChatgptMessage[];
   title: string | null;
-}): Result<ReturnType<typeof conversationPaths>, ChatgptError> {
-  const paths = conversationPaths({ home, id });
+}): Result<{ directory: string; messages: string; transcript: string }, ChatgptError> {
+  const resolved = conversationPaths({ home, id });
+  if (resolved.isErr()) {
+    return err(resolved.error);
+  }
+  const paths = resolved.value;
   try {
     writeFileAtomic({
       contents: messages.map((message) => `${JSON.stringify(message)}\n`),

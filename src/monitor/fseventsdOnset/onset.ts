@@ -16,7 +16,8 @@
  */
 import { join } from "node:path";
 
-import { stateHomePaths } from "../../stateHome.js";
+import { type Result } from "../../lib/result.js";
+import { liveRuntimePaths } from "../../stateRuntime.js";
 
 /** The arguments to `/usr/bin/log`: every fseventsd line still retained, bar the one line that floods it. */
 export const ONSET_LOG_ARGS: readonly string[] = [
@@ -34,14 +35,16 @@ const ONSET_CLIENT_PID_CAP = 64;
 
 /**
  * Where one balloon's capture lives: one file per fseventsd pid, so a restart's new pid captures afresh, in a
- * `fseventsd-onset` directory under the machine readings' own root (`$home/live/machine`).
+ * `fseventsd-onset` directory in the home's runtime directory (`<runtime>/fseventsd-onset`).
  *
  * @param home the state home
  * @param pid the ballooned fseventsd's pid
- * @returns the capture file's path
+ * @returns the capture file's path, or why the runtime directory is unavailable
  */
-export function onsetCapturePath({ home, pid }: { home: string; pid: number }): string {
-  return join(stateHomePaths({ home }).live.machine.root, "fseventsd-onset", `${String(pid)}.log`);
+export function onsetCapturePath({ home, pid }: { home: string; pid: number }): Result<string, string> {
+  return liveRuntimePaths({ home })
+    .map((paths) => join(paths.fseventsdOnsetDir, `${String(pid)}.log`))
+    .mapErr((error) => error.message);
 }
 
 /**

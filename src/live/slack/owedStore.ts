@@ -4,21 +4,22 @@
  *
  * A snapshot rather than a log, because a briefing wants the latest reading and nothing else. The atomic
  * replace is what keeps the previous complete file standing when a write fails part-way — a reader never
- * sees half a document. The path is `stateHomePaths`'s, never derived here.
+ * sees half a document. The file lives in the home's cache directory (`homeCachePaths`'s `slack.owedJson`), since
+ * every `--write` recomputes it from Slack and the store; the path is never derived here.
  */
 
 import { readFileSync } from "node:fs";
 
+import { homeCachePaths } from "../../homeCache.js";
 import type { IngestError } from "../../lib/ingestError.js";
 import { err, type Result } from "../../lib/result.js";
 import { safeFs } from "../../lib/safeBoundary.js";
 import { safeJsonParse } from "../../lib/safeJson.js";
 import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
 import { parseSlackOwedDocument, renderSlackOwedJson, type SlackOwedDocument } from "./owedDocument.js";
 
 /**
- * Atomically replace `live/slack/owed.json` under the given home with this document.
+ * Atomically replace `slack/owed.json` in the given home's cache directory with this document.
  *
  * @param document the document to persist
  * @param home the state home to write under
@@ -31,7 +32,11 @@ export function writeSlackOwedDocument({
   document: SlackOwedDocument;
   home: string;
 }): Result<{ readonly path: string }, IngestError> {
-  const path = stateHomePaths({ home }).live.slack.owedJson;
+  const cache = homeCachePaths({ home });
+  if (cache.isErr()) {
+    return err({ kind: "io", message: cache.error.message, operation: "writeSlackOwedDocument", path: home });
+  }
+  const path = cache.value.slack.owedJson;
   return safeFs({
     execute: () => {
       writeFileAtomic({ contents: `${renderSlackOwedJson({ document })}\n`, path });
@@ -91,14 +96,18 @@ export const SlackOwedStoreErrors = {
 } as const;
 
 /**
- * Read `live/slack/owed.json` back under the given home, validated by the same strict schema the writer's
+ * Read `slack/owed.json` back from the given home's cache directory, validated by the same strict schema the writer's
  * document satisfies. Read-only: a failed read leaves the file exactly as it was.
  *
  * @param home the state home to read under
  * @returns the document, or the typed refusal naming why there is none
  */
 export function readSlackOwedDocument({ home }: { home: string }): Result<SlackOwedDocument, SlackOwedStoreError> {
-  const path = stateHomePaths({ home }).live.slack.owedJson;
+  const cache = homeCachePaths({ home });
+  if (cache.isErr()) {
+    return err(SlackOwedStoreErrors.unreadable({ cause: cache.error.message, path: home }));
+  }
+  const path = cache.value.slack.owedJson;
   let text: string;
   try {
     text = readFileSync(path, "utf8");

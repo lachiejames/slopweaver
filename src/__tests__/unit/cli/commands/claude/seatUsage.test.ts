@@ -18,7 +18,8 @@ import {
   seatPassCacheFor,
 } from "../../../../../cli/commands/claude/seatUsageRead.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { unwrap } from "../../../../../lib/result.js";
+import { homeRuntimeDir, liveRuntimePaths } from "../../../../../stateRuntime.js";
 
 const NOW = "2026-11-05T12:00:00.000Z";
 const AT_LIMIT: ClaudeSeatUsageRefusal = {
@@ -75,6 +76,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  rmSync(unwrap(homeRuntimeDir({ home })), { force: true, recursive: true });
   rmSync(home, { force: true, recursive: true });
 });
 
@@ -144,7 +146,7 @@ describe("judgeSeatUsage", () => {
   });
 
   it("holds a limited weekly plan whose recorded snapshot does not decode as NOT MEASURED, never open", () => {
-    const dir = stateHomePaths({ home }).live.claudeUsageSnapshotsDir;
+    const dir = unwrap(liveRuntimePaths({ home })).claudeUsageSnapshotsDir;
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "plan-one.json"), "{not json");
     const usage = judgeSeatUsage({

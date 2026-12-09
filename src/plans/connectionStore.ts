@@ -1,7 +1,7 @@
 /**
- * The file edge of plan Connect attempts: one `<host>.json` record per host under
- * `$home/live/plan-connections`, the `<id>.cancel` marker a Cancel drops, and the `<id>.url` file the sign-in
- * program writes the provider's sign-in page into once it has one.
+ * The file edge of plan Connect attempts: one `<host>.json` record per host under the home's runtime directory
+ * (`<runtime>/plan-connections`, `../stateRuntime.ts`), the `<id>.cancel` marker a Cancel drops, and the `<id>.url`
+ * file the sign-in program writes the provider's sign-in page into once it has one.
  *
  * Owner-only throughout (`0700` directory, `0600` files): nothing here is a credential, but a sign-in page's address
  * carries the attempt's own one-time state and is nobody else's to open. One record per provider, replaced whole, so
@@ -14,7 +14,7 @@ import { err, ok, type Result } from "#lib/result.js";
 import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 
-import { stateHomePaths } from "../stateHome.js";
+import { liveRuntimePaths, type RuntimeDirectoryError } from "../stateRuntime.js";
 
 import { type PlanConnection, parsePlanConnection } from "./connection.js";
 import { type PlanConnectionError, PlanConnectionErrors } from "./connectionErrors.js";
@@ -23,9 +23,27 @@ import type { PlanProvider } from "./types.js";
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 
-/** Where one home keeps its attempts. */
-function connectionsDir({ home }: { home: string }): string {
-  return stateHomePaths({ home }).live.planConnectionsDir;
+/**
+ * Where one home keeps its attempts: `<runtime>/plan-connections`, in the home's runtime directory. An attempt only
+ * means something while its sign-in program runs, so a reboot losing the directory loses nothing a reader relies on.
+ *
+ * @param home the Slopweaver home
+ * @returns the directory (made by the first writer), or why the runtime directory is unavailable
+ */
+export function planConnectionsDir({ home }: { home: string }): Result<string, RuntimeDirectoryError> {
+  return liveRuntimePaths({ home }).map((paths) => paths.planConnectionsDir);
+}
+
+/**
+ * The directory as a connection failure: an unavailable runtime directory is a store this attempt cannot write.
+ *
+ * @param home the Slopweaver home
+ * @returns the directory, or the runtime directory's refusal carried as `CONNECTION_UNWRITABLE` against the home
+ */
+function connectionsDir({ home }: { home: string }): Result<string, PlanConnectionError> {
+  return planConnectionsDir({ home }).mapErr((error) =>
+    PlanConnectionErrors.unwritable({ cause: error.message, path: home }),
+  );
 }
 
 /**
@@ -33,19 +51,24 @@ function connectionsDir({ home }: { home: string }): string {
  *
  * @param home the Slopweaver home
  * @param id the attempt's id, already checked well-formed
- * @returns the cancel marker and the sign-in page file
+ * @returns the cancel marker and the sign-in page file, or why the runtime directory holding them is unavailable
  */
-export function connectionMarkerPaths({ home, id }: { home: string; id: string }): {
-  readonly cancel: string;
-  readonly signInUrl: string;
-} {
-  const dir = connectionsDir({ home });
-  return { cancel: join(dir, `${id}.cancel`), signInUrl: join(dir, `${id}.url`) };
+export function connectionMarkerPaths({ home, id }: { home: string; id: string }): Result<
+  {
+    readonly cancel: string;
+    readonly signInUrl: string;
+  },
+  PlanConnectionError
+> {
+  return connectionsDir({ home }).map((dir) => ({
+    cancel: join(dir, `${id}.cancel`),
+    signInUrl: join(dir, `${id}.url`),
+  }));
 }
 
-/** The record file for one provider. */
-function recordPath({ home, host }: { home: string; host: PlanProvider }): string {
-  return join(connectionsDir({ home }), `${host}.json`);
+/** The record file for one provider, or why the runtime directory holding it is unavailable. */
+function recordPath({ home, host }: { home: string; host: PlanProvider }): Result<string, PlanConnectionError> {
+  return connectionsDir({ home }).map((dir) => join(dir, `${host}.json`));
 }
 
 /** A caught throw's words. */
@@ -68,7 +91,11 @@ export function readPlanConnection({
   home: string;
   host: PlanProvider;
 }): Result<PlanConnection | undefined, PlanConnectionError> {
-  const path = recordPath({ home, host });
+  const located = recordPath({ home, host });
+  if (located.isErr()) {
+    return err(PlanConnectionErrors.unreadable({ cause: located.error.message, path: home }));
+  }
+  const path = located.value;
   if (!existsSync(path)) {
     return ok(undefined);
   }
@@ -90,7 +117,12 @@ function withSignInUrl({ connection, home }: { connection: PlanConnection; home:
   if (connection.signInUrl !== undefined || connection.phase !== "browser") {
     return connection;
   }
-  const path = connectionMarkerPaths({ home, id: connection.id }).signInUrl;
+  const paths = connectionMarkerPaths({ home, id: connection.id });
+  // Its record was just read from the same directory, so this resolves; were it not to, the record stands as read.
+  if (paths.isErr()) {
+    return connection;
+  }
+  const path = paths.value.signInUrl;
   if (!existsSync(path)) {
     return connection;
   }
@@ -115,7 +147,11 @@ export function writePlanConnection({
   connection: PlanConnection;
   home: string;
 }): Result<void, PlanConnectionError> {
-  const path = recordPath({ home, host: connection.host });
+  const located = recordPath({ home, host: connection.host });
+  if (located.isErr()) {
+    return err(located.error);
+  }
+  const path = located.value;
   try {
     writeFileAtomic({
       contents: `${safeJsonStringify({ label: path, value: connection })}\n`,
@@ -138,7 +174,11 @@ export function writePlanConnection({
  * @returns nothing on success, or why the marker could not be written
  */
 export function requestConnectionCancel({ home, id }: { home: string; id: string }): Result<void, PlanConnectionError> {
-  const path = connectionMarkerPaths({ home, id }).cancel;
+  const paths = connectionMarkerPaths({ home, id });
+  if (paths.isErr()) {
+    return err(paths.error);
+  }
+  const path = paths.value.cancel;
   try {
     writeFileAtomic({ contents: "cancel\n", dirMode: DIR_MODE, exactMode: true, fileMode: FILE_MODE, path });
     return ok(undefined);
@@ -271,7 +311,11 @@ export function takeConnectionStartLock({
   pid: number;
   token: string;
 }): Result<ConnectionLock, PlanConnectionError> {
-  const dir = connectionsDir({ home });
+  const located = connectionsDir({ home });
+  if (located.isErr()) {
+    return err(located.error);
+  }
+  const dir = located.value;
   const pathOf = ({ generation }: { generation: number }): string => join(dir, `${host}.lock.${String(generation)}`);
   const stamp = `${String(nowMs)} ${String(pid)} ${token}\n`;
   try {
@@ -289,22 +333,7 @@ export function takeConnectionStartLock({
     if (!createLock({ path, stamp })) {
       return err(PlanConnectionErrors.starting());
     }
-    const stillHeld = (): boolean => {
-      try {
-        return lockContents({ path }) === stamp && lockGenerations({ dir, host }).every((n) => n <= generation);
-      } catch {
-        return false;
-      }
-    };
-    const release = (): void => {
-      try {
-        if (lockContents({ path }) === stamp) {
-          rmSync(path, { force: true });
-        }
-      } catch {
-        // A release that cannot reach its file leaves it to be passed as stale; it never throws.
-      }
-    };
+    const { release, stillHeld } = lockHandle({ dir, generation, host, path, stamp });
     if (!stillHeld()) {
       // A higher generation appeared between the listing and this create, so this one is not the lock.
       release();
@@ -315,6 +344,48 @@ export function takeConnectionStartLock({
   } catch (error: unknown) {
     return err(PlanConnectionErrors.unwritable({ cause: causeOf({ error }), path: dir }));
   }
+}
+
+/**
+ * One holder's `stillHeld` and `release`, over its own generation file.
+ *
+ * @param dir the connections directory
+ * @param generation this holder's generation number
+ * @param host whose record the lock guards
+ * @param path this holder's generation file
+ * @param stamp the contents this holder wrote, which proves the file is still its own
+ * @returns the lock's two operations
+ */
+function lockHandle({
+  dir,
+  generation,
+  host,
+  path,
+  stamp,
+}: {
+  dir: string;
+  generation: number;
+  host: PlanProvider;
+  path: string;
+  stamp: string;
+}): ConnectionLock {
+  const stillHeld = (): boolean => {
+    try {
+      return lockContents({ path }) === stamp && lockGenerations({ dir, host }).every((n) => n <= generation);
+    } catch {
+      return false;
+    }
+  };
+  const release = (): void => {
+    try {
+      if (lockContents({ path }) === stamp) {
+        rmSync(path, { force: true });
+      }
+    } catch {
+      // A release that cannot reach its file leaves it to be passed as stale; it never throws.
+    }
+  };
+  return { release, stillHeld };
 }
 
 /** Remove generations below the held one whose process has exited — nothing can still be acting on them. */
@@ -349,7 +420,11 @@ function sweepDeadGenerations({
  */
 export function clearConnectionMarkers({ home, id }: { home: string; id: string }): void {
   const paths = connectionMarkerPaths({ home, id });
-  for (const path of [paths.cancel, paths.signInUrl]) {
+  // No runtime directory holds no markers to clear.
+  if (paths.isErr()) {
+    return;
+  }
+  for (const path of [paths.value.cancel, paths.value.signInUrl]) {
     try {
       rmSync(path, { force: true });
     } catch {

@@ -120,7 +120,7 @@ export const WORKSPACE_SEAMS = {
   // `ps -o pid=,pgid=,tpgid= -p <pids>` for each prompt shell's group beside its tty's foreground group. Exactly the
   // class above — read-only, nothing leaves the machine; it answers "is this tab a bare shell at its prompt".
   "src/live/standing/coldReads.ts": "local-state",
-  // `session respawn loop`'s one record, `$SLOPWEAVER_HOME/live/standing/respawn-pending.json`: a boot removes
+  // `session respawn loop`'s one record, the home's runtime directory (`<runtime>/respawn-pending.json`): a boot removes
   // the earlier respawn's record with one `rmSync` before it writes its own. A file under the state home,
   // never a provider write.
   "src/live/standing/respawnStore.ts": "local-state",
@@ -362,7 +362,7 @@ export const WORKSPACE_SEAMS = {
   // local checkout on this machine, never a provider. Its ledger row goes through `home/reclaim/journalStore.ts`.
   "src/codex/snapshotPoolReclaim.ts": "local-state",
   // Settings → Models' Connect: the attempt records, cancel and sign-in-page markers and the per-provider lock
-  // under $SLOPWEAVER_HOME/live/plan-connections, the new store's 0700 directory and its reservation marker, and
+  // under the home's runtime directory (`<runtime>/plan-connections`), the new store's 0700 directory and its reservation marker, and
   // one detached launch of this machine's own `slopweaver plans connect-worker`. No provider is reachable.
   "src/plans/connectionStore.ts": "local-state",
   "src/plans/connectLaunch.ts": "local-state",

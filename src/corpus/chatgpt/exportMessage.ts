@@ -119,7 +119,7 @@ const WITHHELD_ROLES = new Set(["system", "tool"]);
  * The assistant recipients known to be one of its own tools, so a message addressed to one is the model's working,
  * not its reply. A recipient NOT here, and not `all`, may be a reply routed some new way, so it is reported rather
  * than withheld — the same rule {@link WORKING_CONTENT} applies to a content kind. MEASURED over the owner's
- * recorded chat (`grep -oh '"recipient":"[^"]*"' $SLOPWEAVER_HOME/live/chatgpt/conversations/*[0-9a-f]/messages.jsonl |
+ * recorded chat (`grep -oh '"recipient":"[^"]*"' <cache>/homes/<key>/chatgpt-conversations/*[0-9a-f]/messages.jsonl |
  * sort | uniq -c`): `all` 863, `api_tool.call_tool` 1, `api_tool.list_resources` 1. `python` is the code tool the
  * synthetic fixture's call is addressed to. `web.run` is ChatGPT's web search, learned off the first live-sync walk's gap
  * (`find $SLOPWEAVER_HOME/corpus/chatgpt/live/snapshots -name '[0-9a-f]*.json' -exec grep -oh '"recipient": *"[^"]*"'

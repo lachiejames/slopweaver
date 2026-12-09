@@ -19,6 +19,7 @@ import { readFleetHealthShown, recordFleetHealthShown } from "../../../monitor/f
 import { type PassOutcome, runMonitorPass } from "../../../monitor/pass.js";
 import type { PassAction } from "../../../monitor/passSettle.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { liveRuntimePaths } from "../../../stateRuntime.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
@@ -243,7 +244,7 @@ describe("the fleet-health card through the pass", () => {
   it("refuses over an arm record that is a dangling symlink, which a followed stat would read as absent", async () => {
     // Something stands at arm.json, so this is not an install that never armed.
     ledger({ failing: ["atlas-hex", "atlas-linear", "resync-corpus-slack"] });
-    const arm = stateHomePaths({ home }).live.listener.armJson;
+    const arm = unwrap(liveRuntimePaths({ home })).listener.armJson;
     mkdirSync(dirname(arm), { recursive: true });
     symlinkSync(join(home, "no-such-arm-target"), arm);
     expect(await firedPass({ nowIso: MORNING, openIds: [] })).toEqual([

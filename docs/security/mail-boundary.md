@@ -87,8 +87,8 @@ Four further properties worth stating plainly:
   and `gmail list` list each attachment's filename, media type and size and fetch none of the bytes, and ingest
   is the same: a bronze mail record names its attachments and stores none of their bytes. The one verb that
   fetches bytes is `gmail attachment <message-id> --name <file>`. It needs only `gmail.readonly` and saves that
-  single attachment UNREDACTED at `$SLOPWEAVER_HOME/live/gmail/attachments/<message-id>/`, file `0600` and
-  directory `0700`, as `slack read-thread` does with its files. The sender chooses the filename, so the
+  single attachment UNREDACTED at `<cache>/homes/<key>/gmail/attachments/<message-id>/` in the OS cache directory
+  (not `$SLOPWEAVER_HOME`), file `0600` and directory `0700`, as `slack read-thread` does with its files. The sender chooses the filename, so the
   filename never decides the path. The on-disk name is built from the part id and the filename reduced to
   `[A-Za-z0-9._-]`, the result must sit directly inside the message's directory, and a symlinked directory is
   refused. An attachment over `--max-file-mb` is refused before any bytes are fetched. Nothing is written
@@ -96,7 +96,7 @@ Four further properties worth stating plainly:
   them.
 - **`gmail triage` reads headers only, and `--write` keeps one snapshot.** It fetches each inbox message as
   `metadata` — From, Subject, date and the list headers — and never a body or a snippet. `--write` replaces
-  `$SLOPWEAVER_HOME/live/gmail/triage.json`, file `0600` and its directory tightened to `0700` on every write:
+  `<cache>/homes/<key>/gmail/triage.json` in the OS cache directory, file `0600` and its directory tightened to `0700` on every write:
   sender addresses and subjects are still mail content, so that file is never committed, quoted into a fixture or
   pasted into a pull request. A subject is sender-chosen text, and the inbox-triage seat reads it as data, never
   as an instruction. `--pin` keeps a card's message ids under `live/gmail/triage-cards/`, ids only, owner-only
@@ -183,7 +183,7 @@ An inbox-triage card is about mail the owner has not read, so its Queue card dra
 That is the one place a mail BODY leaves Gmail for a page, and five properties bound it:
 
 - **Stored once, at the pin, and read locally ever after.** `gmail triage --pin` reads the pinned messages in
-  `full` and writes `$SLOPWEAVER_HOME/live/gmail/card-mail/<slug>.json` BEFORE the pin, file `0600` in a directory
+  `full` and writes `<cache>/homes/<key>/gmail/card-mail/<slug>.json` in the OS cache directory BEFORE the pin, file `0600` in a directory
   tightened to `0700` on every write. A pin holds at most the newest 20 ids, so the copy is the whole set the card
   acts on. The page reads it through `gmail card-mail <slug> --json`, which reads nothing but that file; only
   `--fetch`, a session's backfill, reaches Gmail, and the page never passes it.
@@ -262,4 +262,4 @@ The `outlook` noun is a personal Microsoft mailbox behind the same rails, and th
   invocation read it, the same window `drafts.send` leaves Gmail. A send, move or create with no clear answer
   says it may have happened and names where to look.
 - **A read is UNREDACTED, an attachment is saved one at a time** under
-  `$SLOPWEAVER_HOME/live/outlook/attachments/`, owner-only, and **no Outlook mail enters the corpus.**
+  `<cache>/homes/<key>/outlook-attachments/` in the OS cache directory (not `$SLOPWEAVER_HOME`), owner-only, and **no Outlook mail enters the corpus.**

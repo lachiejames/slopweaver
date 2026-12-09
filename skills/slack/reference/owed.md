@@ -6,7 +6,7 @@ now a person's, not the owner's. It reads the local corpus and nothing else, and
 ```bash
 slopweaver slack owed                         # text: one block per thread, then the residue
 slopweaver slack owed --json                  # exactly one document on stdout, nothing else
-slopweaver slack owed --write                 # also replace $SLOPWEAVER_HOME/live/slack/owed.json
+slopweaver slack owed --write                 # also replace slack/owed.json in the home's cache directory
 slopweaver slack owed --now <iso> --home <dir>  # freeze the window's end; read and write another home
 ```
 
@@ -73,7 +73,7 @@ corpus at all is a complete, empty read (exit 0). A bad flag or an unparseable `
 
 ## `--write` is local persistence only
 
-`--write` atomically replaces `live/slack/owed.json` (the path is `stateHomePaths(...).live.slack.owedJson`)
+`--write` atomically replaces `slack/owed.json` in the home's cache directory (the path is `homeCachePaths(...).slack.owedJson`)
 with the same document `--json` prints; a failed write leaves the previous file standing and exits 1. Under
 `--json` stdout stays one parseable document; the text rendering ends `written: <path>`. The document's strict
 schema and `parseSlackOwedDocument` live in `src/live/slack/owedDocument.ts` — a reader validates the bytes,

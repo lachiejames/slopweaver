@@ -118,7 +118,7 @@ content removal by hand.
      of the later of that and the export's own record. A stopped or bounded run records nothing, so the
      freshness page ages.
 4. **One chat.** `conversation` pages newest-first until the backend says nothing is older, then writes
-   `messages.jsonl` and `transcript.md` under `$SLOPWEAVER_HOME/live/chatgpt/conversations/<id>/`. Past
+   `messages.jsonl` and `transcript.md` under `<cache>/homes/<key>/chatgpt-conversations/<id>/` in the OS cache directory. Past
    `--max-pages` it refuses and writes nothing, because a transcript missing its opening reads like a whole
    one. A corpus `chatgpt` record plans this exact read by its conversation id.
 

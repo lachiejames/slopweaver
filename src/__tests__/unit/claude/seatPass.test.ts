@@ -7,9 +7,10 @@ import { describe, expect, it } from "vitest";
 
 import type { SeatReading, SeatVerdict } from "../../../claude/seatAttest.js";
 import { type SeatPassCachePolicy, seatPassPath, seatPassWrite } from "../../../claude/seatPass.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { liveRuntimePathsUnder } from "../../../stateRuntime.js";
 
-const DIR = "/Users/someone/.slopweaver/live/seat-pass";
+const RUNTIME = "/tmp/slopweaver-501/0123456789abcdef0123456789abcdef";
+const DIR = `${RUNTIME}/seat-pass`;
 const SESSION = "71e77a67-7fb6-4cd8-8b77-df5a0b3cf615";
 const PROC_START = "Tue Oct  6 04:17:25 2026";
 const ON_PLAN: SeatVerdict = { alias: "plan-three", how: "store", kind: "on-plan" };
@@ -36,8 +37,8 @@ describe("seatPassWrite", () => {
     });
   });
 
-  it("keeps markers in the directory the bash reader reads", () => {
-    expect(stateHomePaths({ home: "/Users/someone/.slopweaver" }).live.seatPassDir).toBe(DIR);
+  it("keeps markers in the runtime directory's seat-pass, the directory the bash reader reads", () => {
+    expect(liveRuntimePathsUnder({ directory: RUNTIME }).seatPassDir).toBe(DIR);
   });
 
   it.each<SeatVerdict>([

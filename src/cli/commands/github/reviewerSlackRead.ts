@@ -8,11 +8,11 @@ import { err, ok } from "#lib/result.js";
 import { slackBotToken, slackUserToken } from "../../../config.js";
 import { makeSlackApi } from "../../../corpus/slack/api.js";
 import { resolveSlackReadToken } from "../../../corpus/slack/fetch.js";
+import { homeCachePathsFor } from "../../../homeCache.js";
 import { downloadSlackFile } from "../../../live/slack/download.js";
 import type { SlackThreadTarget } from "../../../live/slack/permalink.js";
 import { readSlackThread } from "../../../live/slack/readThread.js";
 import type { VisibleSlackMessage } from "../../../live/slack/types.js";
-import { stateHomePaths } from "../../../stateHome.js";
 
 import { GithubVerbErrors, type GithubVerbResult } from "./errors.js";
 import { type ReadMessage } from "./reviewerCore.js";
@@ -38,6 +38,10 @@ export async function readReviewerMessage({
   if (token === undefined) {
     return err(GithubVerbErrors.slackTokenMissing());
   }
+  const cache = homeCachePathsFor({ home });
+  if (cache.isErr()) {
+    return err(GithubVerbErrors.upstreamRefused({ operation: "slack read-thread", reasons: [cache.error.message] }));
+  }
   const document = await readSlackThread({
     deps: {
       api: makeSlackApi({ token }),
@@ -45,7 +49,7 @@ export async function readReviewerMessage({
       nowIso: () => new Date().toISOString(),
       onProgress: () => undefined,
     },
-    filesRoot: stateHomePaths(homeArgs).live.slack.threadFiles,
+    filesRoot: cache.value.slack.threadFiles,
     maxFileBytes: 0,
     permalink,
     principal: chosen.warning === undefined ? "user" : "bot",

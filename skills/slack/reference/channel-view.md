@@ -31,7 +31,7 @@ cold read is rounds of four inside the route's 45s rather than thirty-two calls 
 directory named for its own pid, and a later fetch removes one whose process is gone, which is what a killed read
 leaves behind. Each message carries its reactions, emoji name and count, which the window draws under it.
 
-**What it keeps.** Each preview is stored by its SHA-256 under `$SLOPWEAVER_HOME/live/slack/channel-media/`, owner
+**What it keeps.** Each preview is stored by its SHA-256 under `<cache>/homes/<key>/slack/channel-media/` in the OS cache directory, owner
 only (`0700` directories, `0600` files), so the console can serve exactly the bytes a read fetched. Nothing there
 answers a later read: every read downloads its previews again on its own token, so a picture is drawn only when Slack
 just answered THIS token for it, never a bot read drawing what a user read kept, nor a file whose access has since

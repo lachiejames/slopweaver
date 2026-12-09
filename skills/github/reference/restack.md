@@ -62,7 +62,7 @@ Three things it refuses outright rather than half-doing:
 
 Every open pull request of yours on the remote has local state tracking, which is as useful for a non-stacked pull
 request as for a stacked one. Each real restack writes one to
-`$SLOPWEAVER_HOME/live/github/pr-state/<digest>.jsonl`: a header naming the repository and this run's
+`github-pr-state/<digest>.jsonl` in the home's cache directory (`<cache>/homes/<key>/`): a header naming the repository and this run's
 generation, then one row per open pull request — its head as GITHUB reported it, its base's tip, what the
 local branch points at, and whether it is `ready` (with the staged commit and ref), `unchanged`, or
 `blocked` (with why).

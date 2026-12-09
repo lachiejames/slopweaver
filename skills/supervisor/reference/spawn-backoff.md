@@ -18,7 +18,7 @@ so the thresholds are the whole of what slows a spawn on a box that is merely bu
 
 ## The two halves
 
-- **The held window.** A held reading closes the door FLEET-WIDE in `$SLOPWEAVER_HOME/live/machine/spawn-backoff.json`
+- **The held window.** A held reading closes the door FLEET-WIDE in `<runtime>/spawn-backoff.json` (the home's runtime directory)
   for 10 s, doubling per consecutive held reading (20, 40, 80, 160) to a 180 s cap — the 1-minute load average's
   3τ, past which a boot the window waited on is fully visible. Inside it no spawn reads the gauge, so twenty
   waiters cost the machine one reading per window. Two held readings more than 180 s apart start again at 10 s.

@@ -103,6 +103,18 @@ function userRuntimeRoot(): Result<string, RuntimeDirectoryError> {
 }
 
 /**
+ * The key one home's per-home directories are named by: the first 32 hex characters of the SHA-256 of its real path,
+ * so two homes never share one and two spellings of one home always do. `hooks/lib/state-runtime.sh` computes the
+ * same key in bash.
+ *
+ * @param realHome the home's real path, already resolved through every link
+ * @returns the 32-character key
+ */
+export function homeKeyOf({ realHome }: { realHome: string }): string {
+  return createHash("sha256").update(realHome, "utf8").digest("hex").slice(0, 32);
+}
+
+/**
  * The runtime directory for one home, made owner-only when absent.
  *
  * @param home the Slopweaver home whose process-lifetime state is meant
@@ -125,7 +137,7 @@ export function homeRuntimeDir({ home }: { home: string }): Result<string, Runti
   if (fromHome === "" || (!fromHome.startsWith("..") && !isAbsolute(fromHome))) {
     return err(unavailable({ why: `${root.value} is inside the home ${real}` }));
   }
-  const directory = join(root.value, createHash("sha256").update(real, "utf8").digest("hex").slice(0, 32));
+  const directory = join(root.value, homeKeyOf({ realHome: real }));
   try {
     mkdirSync(directory, { mode: DIRECTORY_MODE, recursive: true });
     // Refused when it is a link or anything but a directory, which would carry every lock to wherever it points,
@@ -175,6 +187,97 @@ export function userRuntimeLockDir(): Result<string, RuntimeDirectoryError> {
  */
 export function runtimeCmuxDir({ home }: { home: string }): Result<string, RuntimeDirectoryError> {
   return homeRuntimeDir({ home }).map((directory) => join(directory, "cmux"));
+}
+
+/**
+ * The process-lifetime files that once lived under `$SLOPWEAVER_HOME/live`, each now a path under the home's runtime
+ * directory. Every one is meaningful only while the process or boot that wrote it lives, and every reader already
+ * treats an absent file as cold state, so a reboot or the OS's temp sweep loses nothing a reader relies on.
+ */
+export interface LiveRuntimePaths {
+  /**
+   * `<runtime>/browser-sessions` — one `<id>/` per OPEN `slopweaver browser` interaction session: its record, the
+   * private workspace the terminal client runs in, and the evidence each action filed. Deleted when the session
+   * closes (`./browser/interactionSessionStore.ts`).
+   */
+  readonly browserSessionsDir: string;
+  /**
+   * `<runtime>/claude-usage` — one `<alias>.json` per Claude plan: the newest weekly reading `claude gauge` or a
+   * `claude watch` tick took of it. The seat check judges a limited plan's running seat against it, and a reboot ends
+   * every such seat; the next reading rewrites it (`./claude/planUsageSnapshotStore.ts`). `hooks/lib/seat-pass.sh`
+   * spells the same path.
+   */
+  readonly claudeUsageSnapshotsDir: string;
+  /**
+   * `<runtime>/codex-pass-reservations.json` — one row per Codex pass still running on a usage-limited account, each
+   * expiring on its own (`./codex/passReservationStore.ts`).
+   */
+  readonly codexPassReservationsJson: string;
+  /** `<runtime>/fseventsd-onset` — the fseventsd onset monitor's own markers (`./monitor/fseventsdOnset/onset.ts`). */
+  readonly fseventsdOnsetDir: string;
+  /** How the standing Slack listener's CURRENT arm is run and watched (`./live/listen/supervise/store.ts`). */
+  readonly listener: {
+    /** `<runtime>/listener/arm.json` — the current detached listener's pid, arm id and per-arm log path. */
+    readonly armJson: string;
+    /** `<runtime>/listener/heartbeat.json` — the beat the listener rewrites whole on every interval. */
+    readonly heartbeatJson: string;
+    /** `<runtime>/listener/logs` — one `<armId>.log` per arm. */
+    readonly logsDir: string;
+  };
+  /**
+   * `<runtime>/plan-connections` — one `<provider>.json` per plan sign-in the Settings modal started, and one
+   * `<id>.cancel` marker while a Cancel is pending (`./plans/connectionStore.ts`).
+   */
+  readonly planConnectionsDir: string;
+  /** `<runtime>/poll-gate` — one `<session-id>.json` per session: the poll gate's memory (`./admit/pollGateStore.ts`). */
+  readonly pollGateDir: string;
+  /**
+   * `<runtime>/seat-pass` — one `<session-id>` marker per seat the seat check passed on a plan (`./claude/seatPass.ts`).
+   * `hooks/lib/seat-pass.sh` spells the same path.
+   */
+  readonly seatPassDir: string;
+  /** `<runtime>/spawn-backoff.json` — the fleet-wide spawn backoff (`./live/machine/spawnBackoffStore.ts`). */
+  readonly spawnBackoffJson: string;
+  /**
+   * `<runtime>/respawn-pending.json` — the loop respawn booted but not yet confirmed
+   * (`./live/standing/respawnStore.ts`).
+   */
+  readonly standingRespawnPendingJson: string;
+}
+
+/**
+ * Every process-lifetime path under one home's runtime directory. Pure.
+ *
+ * @param directory the home's runtime directory, from {@link homeRuntimeDir}
+ * @returns the paths, none of them created
+ */
+export function liveRuntimePathsUnder({ directory }: { directory: string }): LiveRuntimePaths {
+  return {
+    browserSessionsDir: join(directory, "browser-sessions"),
+    claudeUsageSnapshotsDir: join(directory, "claude-usage"),
+    codexPassReservationsJson: join(directory, "codex-pass-reservations.json"),
+    fseventsdOnsetDir: join(directory, "fseventsd-onset"),
+    listener: {
+      armJson: join(directory, "listener", "arm.json"),
+      heartbeatJson: join(directory, "listener", "heartbeat.json"),
+      logsDir: join(directory, "listener", "logs"),
+    },
+    planConnectionsDir: join(directory, "plan-connections"),
+    pollGateDir: join(directory, "poll-gate"),
+    seatPassDir: join(directory, "seat-pass"),
+    spawnBackoffJson: join(directory, "spawn-backoff.json"),
+    standingRespawnPendingJson: join(directory, "respawn-pending.json"),
+  };
+}
+
+/**
+ * Every process-lifetime path for one home, under its runtime directory (made owner-only when absent).
+ *
+ * @param home the Slopweaver home
+ * @returns the paths, or why the runtime directory is unavailable
+ */
+export function liveRuntimePaths({ home }: { home: string }): Result<LiveRuntimePaths, RuntimeDirectoryError> {
+  return homeRuntimeDir({ home }).map((directory) => liveRuntimePathsUnder({ directory }));
 }
 
 /** The two records `claude watch` keeps about the current boot, each a path under `<runtime>/claude-watch`. */

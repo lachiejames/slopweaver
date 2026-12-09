@@ -15,12 +15,13 @@ import type { PlanConnection } from "../../../plans/connection.js";
 import {
   clearConnectionMarkers,
   connectionMarkerPaths,
+  planConnectionsDir,
   readPlanConnection,
   requestConnectionCancel,
   takeConnectionStartLock,
   writePlanConnection,
 } from "../../../plans/connectionStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { homeRuntimeDir } from "../../../stateRuntime.js";
 
 const NOW_MS = Date.parse("2026-11-07T10:05:00.000Z");
 const ID = "0123abcd4567ef89";
@@ -46,11 +47,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  rmSync(unwrap(homeRuntimeDir({ home })), { force: true, recursive: true });
   rmSync(home, { force: true, recursive: true });
 });
 
-/** The provider's connections directory under the test's home. */
-const dirOf = (): string => stateHomePaths({ home }).live.planConnectionsDir;
+/** The provider's connections directory, in the test home's runtime directory. */
+const dirOf = (): string => unwrap(planConnectionsDir({ home }));
 
 /** Take the codex start lock as one holder. */
 const take = ({ pid, token }: { pid: number; token: string }): ReturnType<typeof takeConnectionStartLock> =>
@@ -94,7 +96,7 @@ describe("readPlanConnection", () => {
 
   it("folds in the sign-in page the program wrote beside a browser attempt, and ignores an empty one", () => {
     unwrap(writePlanConnection({ connection: browserAttempt, home }));
-    const urlPath = connectionMarkerPaths({ home, id: ID }).signInUrl;
+    const urlPath = unwrap(connectionMarkerPaths({ home, id: ID })).signInUrl;
 
     expect(unwrap(readPlanConnection({ home, host: "codex" }))!.signInUrl).toBe(undefined);
     writeFileSync(urlPath, "  \n");
@@ -103,6 +105,27 @@ describe("readPlanConnection", () => {
     expect(unwrap(readPlanConnection({ home, host: "codex" }))!.signInUrl).toBe(
       "https://auth.openai.com/oauth/authorize?state=x",
     );
+  });
+});
+
+describe("where the store keeps its attempts", () => {
+  it("writes the record under the home's runtime directory and nothing under the home's live/", () => {
+    unwrap(writePlanConnection({ connection: browserAttempt, home }));
+    expect(dirOf()).toBe(join(unwrap(homeRuntimeDir({ home })), "plan-connections"));
+    expect(existsSync(join(dirOf(), "codex.json"))).toBe(true);
+    expect(existsSync(join(home, "live"))).toBe(false);
+  });
+
+  it("refuses every read and write, naming the runtime directory, for a home with no real path", () => {
+    const absent = join(home, "absent");
+    const read = unwrapErr(readPlanConnection({ home: absent, host: "codex" }));
+    expect(read.code).toBe("CONNECTION_UNREADABLE");
+    expect(read.message).toContain("the runtime directory is unavailable");
+    expect(unwrapErr(writePlanConnection({ connection: browserAttempt, home: absent })).code).toBe(
+      "CONNECTION_UNWRITABLE",
+    );
+    expect(unwrapErr(requestConnectionCancel({ home: absent, id: ID })).code).toBe("CONNECTION_UNWRITABLE");
+    expect(unwrapErr(connectionMarkerPaths({ home: absent, id: ID })).code).toBe("CONNECTION_UNWRITABLE");
   });
 });
 
@@ -164,7 +187,7 @@ describe("takeConnectionStartLock", () => {
 describe("clearConnectionMarkers", () => {
   it("removes an ended attempt's cancel marker and sign-in page, and is quiet when neither stands", () => {
     unwrap(requestConnectionCancel({ home, id: ID }));
-    const paths = connectionMarkerPaths({ home, id: ID });
+    const paths = unwrap(connectionMarkerPaths({ home, id: ID }));
     writeFileSync(paths.signInUrl, "https://auth.openai.com/oauth/authorize\n");
 
     clearConnectionMarkers({ home, id: ID });

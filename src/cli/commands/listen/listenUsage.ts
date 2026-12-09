@@ -136,7 +136,7 @@ export const LISTEN_USAGE =
   "                  these channels only. The thread ROOT must be a message this install's own bot user\n" +
   "                  wrote; a reply under anybody else's message, and anything not in a thread, takes the\n" +
   "                  refusal it always took. One thread wakes at most 4 replies a day. Off by default.\n" +
-  "  --heartbeat <arm-id>  rewrite $SLOPWEAVER_HOME/live/listener/heartbeat.json every 15s, stamped with\n" +
+  "  --heartbeat <arm-id>  rewrite <runtime>/listener/heartbeat.json every 15s, stamped with\n" +
   "                  <arm-id> and this process's own socket state, so a supervisor can tell 'process alive,\n" +
   "                  socket dead' from healthy. Set by `slopweaver listen arm`; valid only with --follow.";
 

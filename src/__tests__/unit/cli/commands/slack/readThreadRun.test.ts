@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SlackReadThreadDeps } from "../../../../../cli/commands/slack/readThreadRun.js";
 import { runSlackReadThread, slackReadThreadCommand } from "../../../../../cli/commands/slack/readThreadRun.js";
 import { EXIT_ERROR, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
-import { err } from "../../../../../lib/result.js";
+import { err, ok } from "../../../../../lib/result.js";
 import { SlackSelectionErrors } from "../../../../../live/slack/selectionErrors.js";
 
 /**
@@ -64,7 +64,7 @@ describe("runSlackReadThread — selected context wiring", () => {
     const seen: Parameters<SlackReadThreadDeps["readThread"]>[0][] = [];
     const deps: SlackReadThreadDeps = {
       botToken: () => undefined,
-      filesRoot: () => "/tmp/thread-files",
+      filesRoot: () => ok("/tmp/thread-files"),
       readThread: async (options) => {
         seen.push(options);
         return err(SlackSelectionErrors.mutuallyExclusive());

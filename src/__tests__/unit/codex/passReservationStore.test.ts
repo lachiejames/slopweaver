@@ -7,8 +7,9 @@
  * removes its own row and nobody else's, that each kind of store fault is typed as itself, and that every one of
  * them holds a usage-limited account out of the pass while an unlimited account still takes it.
  */
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { acquireOperationLock } from "../../../admit/operationLock.js";
@@ -23,6 +24,7 @@ import {
 } from "../../../codex/passReservationStore.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { homeRuntimeDir, liveRuntimePaths } from "../../../stateRuntime.js";
 import {
   RESERVATION_NOW,
   type ReservationRow,
@@ -67,13 +69,14 @@ function fleet({
 } {
   const made = reservationHome({ rows });
   roots.push(made.root);
+  roots.push(unwrap(homeRuntimeDir({ home: made.home })));
   const byHome = Object.fromEntries(
     Object.entries(live).map(([alias, { account, percent }]) => {
       const codexHome = made.storeOf[alias]!;
       return [codexHome, signedInLive({ accountId: account, codexHome, weeklyPercent: percent })];
     }),
   );
-  const path = stateHomePaths({ home: made.home }).live.codexPassReservationsJson;
+  const path = unwrap(liveRuntimePaths({ home: made.home })).codexPassReservationsJson;
   return {
     byHome,
     home: made.home,
@@ -173,6 +176,8 @@ describe("reserving and releasing through the locked port", () => {
 
     expect(where({ route })).toBe("routed:plan-one");
     expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(path).toBe(join(unwrap(homeRuntimeDir({ home })), "codex-pass-reservations.json"));
+    expect(existsSync(join(home, "live", "codex-pass-reservations.json"))).toBe(false);
     expect(
       unwrap(readCodexPassReservations({ path })).reservations.map((row) => [
         row.id,
@@ -256,12 +261,19 @@ describe("a store fault holds limited accounts out and nothing else", () => {
   });
 
   it("refuses a fleet of limited accounts when the reservation cannot be published", async () => {
-    const { home, path, port } = limitedFleet();
+    // Aimed at a directory of its own: the runtime directory is made `0700` again each time it is resolved.
+    const { byHome, home } = limitedFleet();
+    const unwritable = mkdtempSync(join(tmpdir(), "codex-reserve-ro-"));
+    roots.push(unwritable);
+    const path = join(unwritable, "codex-pass-reservations.json");
     unwrap(writeCodexPassReservations({ document: EMPTY_CODEX_PASS_RESERVATIONS, path }));
-    chmodSync(dirname(path), 0o500);
-    locked.push(dirname(path));
+    chmodSync(unwritable, 0o500);
+    locked.push(unwritable);
+    const seams = testReservationSeams({ byHome, ids: ["res-1"], lockWaitSeconds: 1 });
 
-    const route = unwrap(await port.acquire({ bound: BOUND, home }));
+    const route = unwrap(
+      await reserveUnderLock({ bound: BOUND, documentPath: path, home, seams, stillHeld: () => true }),
+    );
 
     expect(route.kind).toBe("refused");
     expect(where({ route })).toContain("could not be written");

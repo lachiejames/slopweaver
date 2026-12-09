@@ -292,7 +292,7 @@ const COMPACT_CORPUS_DAILY: StandingRow = {
  * `../../handover/commandProbe.ts` runs it unrestricted, so a scheduled pass carrying `--probe` would run
  * whatever any doc on the board says, unattended, every morning — a provider write included. Probing stays
  * a choice a session makes by hand; this document reads the journal and the non-command probes. **`--write`**
- * publishes the `--json` lines to `live/hygiene/sweep-board.jsonl`, so a clean pass is a fresh empty file
+ * publishes the `--json` lines to `<cache>/homes/<key>/hygiene/sweep-board.jsonl`, so a clean pass is a fresh empty file
  * rather than an absence a reader cannot tell from a pass that never ran. **`--queue`** puts the result where the
  * owner reads it: one Queue card a UTC day (`sweep-board-YYYY-MM-DD`) naming each page the owner asked for that
  * never reached their Queue — nothing on a clean pass — and its own earlier cards settled once a later pass
@@ -332,7 +332,7 @@ const SWEEP_BOARD_DAILY: StandingRow = {
   ],
   why:
     "nothing else re-reads every board row against its own probes, so without this row a shipped row goes " +
-    "on being ranked as work, live/hygiene/sweep-board.jsonl stops saying which rows are safe to sweep, a " +
+    "on being ranked as work, the cache's hygiene/sweep-board.jsonl stops saying which rows are safe to sweep, a " +
     "page the owner asked for that closed without a card never reaches their Queue, and a card about a pull request " +
     "that already merged or closed stays on it",
 };
@@ -342,7 +342,7 @@ const SWEEP_BOARD_DAILY: StandingRow = {
  *
  * A `hygiene-sweep` row is SPAWN-shaped: a supervisor pass seats it with `automation seat --recipe hygiene-sweep
  * --limit 1 --model <m>`, and the seated session runs it under its claim token. The row publishes the packet
- * to `live/hygiene/github-landing.json` and prints it; what the session then does is
+ * to `<cache>/homes/<key>/hygiene/github-landing.json` and prints it; what the session then does is
  * `skills/automation/SKILL.md` § A hygiene-sweep row. **Empty params**, because the read is fixed in
  * `./hygieneSweep.ts` and a row that carried any would be refused.
  *
@@ -363,7 +363,7 @@ const HYGIENE_SWEEP: StandingRow = {
   },
   why:
     "nothing else hands a visible session the day's landing packet for the owner's own pull requests, so without this " +
-    "row a ready one waits on somebody opening `github landing` by hand and live/hygiene/github-landing.json " +
+    "row a ready one waits on somebody opening `github landing` by hand and the cache's hygiene/github-landing.json" +
     "goes stale",
 };
 

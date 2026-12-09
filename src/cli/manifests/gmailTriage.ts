@@ -3,7 +3,7 @@
  * past its size ratchet — the same seam and the same reason as `./githubCi.ts`.
  *
  * They belong together rather than merely fitting together. `triage` reads the inbox grouped by sender and, on
- * `--pin`, reads the group's newest messages in full, stores them under `live/gmail/card-mail/` and then pins their
+ * `--pin`, reads the group's newest messages in full, stores them under the home's cache directory (`gmail/card-mail/`) and then pins their
  * ids under the card's slug; `card-mail` prints that stored copy from this home alone — what the Queue draws inside
  * the card, never Gmail live.
  * `triage-rules` reads and replaces the install's own triage policy `triage` applies (sender rows, structural rules,

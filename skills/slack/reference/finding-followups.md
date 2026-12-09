@@ -15,7 +15,7 @@ no cadence**: one card to the owner, never a schedule on the person.
 ```bash
 slopweaver slack finding-followups                           # text: one block per finding, then the residue
 slopweaver slack finding-followups --json                    # exactly one document on stdout
-slopweaver slack finding-followups --write                   # also replace $SLOPWEAVER_HOME/live/slack/finding-followups.json
+slopweaver slack finding-followups --write                   # also replace slack/finding-followups.json in the home's cache directory
 slopweaver slack finding-followups --now <iso> --home <dir>  # freeze the clock; read and write another home
 ```
 

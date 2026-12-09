@@ -45,7 +45,7 @@ import type { NothingStaleInputs, NothingStaleProjection } from "./nothingStaleT
  * beside the live `slopweaver cycle reconcile --json` (9 proposals), `slopweaver sweep board --json` (57
  * findings) and `slopweaver slack owed --json` (45 threads) came to **42,856 bytes** of section text by
  * {@link sectionTextBytes}; the newest landing read (28 rows) came to 39,539. Reproduce by writing those four
- * outputs into a temp home's `live/hygiene/` and `live/slack/owed.json` and rendering with
+ * outputs into a temp home's cache directory (`<cache>/homes/<key>/hygiene/` and `slack/owed.json`) and rendering with
  * `slopweaver briefing render --home <tmp> --nothing-stale`, or by calling {@link projectNothingStale} over
  * them with `cap: Number.MAX_SAFE_INTEGER` and reading {@link sectionTextBytes} of the result.
  *

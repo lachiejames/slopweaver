@@ -193,7 +193,7 @@ text, because the gap there was never capability. Then the generic recipe: `Moni
 saw 568 hand-rolled poll loops while this gate named only a shape, and a session refused a shape writes the loop
 again — and re-measured five days after the wait contract landed, the rate had halved from 6.20 to 3.02
 loops per 1,000 Bash calls. State is one file per session under
-`$SLOPWEAVER_HOME/live/poll-gate/`; the break-glass is `SLOPWEAVER_ALLOW_POLL=1` in the session's own
+`<runtime>/poll-gate/`, the home's runtime directory (`src/stateRuntime.ts`), lost with a reboot by design; the break-glass is `SLOPWEAVER_ALLOW_POLL=1` in the session's own
 environment. It fails open on everything it cannot read: it guards spend, and a broken spend guard that
 wedged every shell call would cost more than the polling did. Logic in `src/admit/pollShape.ts`,
 `pollGate.ts`, `pollGateStore.ts` and `pollGateRunner.ts`, unit-tested there.

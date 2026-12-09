@@ -11,9 +11,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { contentDigest, contentPath } from "../../../../corpus/contentStore.js";
+import { homeCachePaths } from "../../../../homeCache.js";
 import { err, ok, unwrap, unwrapErr } from "../../../../lib/result.js";
 import {
   livePictureFetch,
@@ -25,7 +26,6 @@ import {
 } from "../../../../live/slack/channelMedia.js";
 import type { DownloadFile } from "../../../../live/slack/download.js";
 import { SlackFileDownloadErrors } from "../../../../live/slack/downloadErrors.js";
-import { stateHomePaths } from "../../../../stateHome.js";
 
 const BYTES = Buffer.from("\x89PNG\r\n\x1a\n a preview");
 
@@ -34,11 +34,12 @@ let root: string;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "channel-media-"));
-  root = stateHomePaths({ home }).live.slack.channelMedia;
+  root = unwrap(homeCachePaths({ home })).slack.channelMedia;
 });
 
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
+  rmSync(dirname(dirname(root)), { force: true, recursive: true });
 });
 
 /** A download that writes `bytes` where it was told to and records each URL it was asked for. */
@@ -78,7 +79,7 @@ describe("storePicture", () => {
 
   it("refuses to write through a symbolic link on the way to the store", () => {
     const elsewhere = mkdtempSync(join(tmpdir(), "channel-media-elsewhere-"));
-    mkdirSync(join(home, "live", "slack"), { recursive: true });
+    mkdirSync(dirname(root), { recursive: true });
     symlinkSync(elsewhere, root);
     const refused = unwrapErr(storePicture({ bytes: BYTES, fileId: "F0ONE", root }));
 

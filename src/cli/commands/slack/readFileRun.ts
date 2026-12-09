@@ -8,11 +8,12 @@
 import { slackBotToken, slackUserToken } from "../../../config.js";
 import { makeSlackApi } from "../../../corpus/slack/api.js";
 import { resolveSlackReadToken } from "../../../corpus/slack/fetch.js";
+import { homeCachePathsFor } from "../../../homeCache.js";
 import { logger } from "../../../lib/logger.js";
+import type { Result } from "../../../lib/result.js";
 import { downloadSlackFile } from "../../../live/slack/download.js";
 import { renderFileJson, renderFileText } from "../../../live/slack/fileDocument.js";
 import { readSlackFile } from "../../../live/slack/readFile.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { slackReadErrorLines } from "./readErrors.js";
@@ -26,7 +27,7 @@ const VERB_ARG_OFFSET = 4;
 export interface SlackReadFileDeps {
   readonly userToken: (args: { home?: string }) => string | undefined;
   readonly botToken: (args: { home?: string }) => string | undefined;
-  readonly filesRoot: (args: { home?: string }) => string;
+  readonly filesRoot: (args: { home?: string }) => Result<string, { message: string }>;
   readonly readFile: typeof readSlackFile;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
@@ -69,13 +70,18 @@ export async function runSlackReadFile({
   if (chosen.warning !== undefined) {
     deps.writeDiagnostic(chosen.warning);
   }
+  const filesRoot = deps.filesRoot(homeArgs);
+  if (filesRoot.isErr()) {
+    deps.writeDiagnostic(filesRoot.error.message);
+    return EXIT_ERROR;
+  }
   const document = await deps.readFile({
     deps: {
       api: makeSlackApi({ token }),
       downloadFile: downloadSlackFile,
       nowIso: () => new Date().toISOString(),
     },
-    filesRoot: deps.filesRoot(homeArgs),
+    filesRoot: filesRoot.value,
     followTranscript: !noTranscript,
     reference,
     token,
@@ -96,7 +102,7 @@ export async function runSlackReadFile({
 export function productionSlackReadFileDeps(): SlackReadFileDeps {
   return {
     botToken: ({ home }) => slackBotToken(home !== undefined ? { home } : {}),
-    filesRoot: ({ home }) => stateHomePaths(home !== undefined ? { home } : {}).live.slack.fileReads,
+    filesRoot: ({ home }) => homeCachePathsFor({ home }).map((cache) => cache.slack.fileReads),
     readFile: readSlackFile,
     userToken: ({ home }) => slackUserToken(home !== undefined ? { home } : {}),
     writeDiagnostic: (line) => {

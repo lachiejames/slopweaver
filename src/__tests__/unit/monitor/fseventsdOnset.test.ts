@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { err, ok, type Result, unwrap, unwrapErr } from "../../../lib/result.js";
 import { fseventsdSpec } from "../../../monitor/fseventsdBloated.js";
@@ -14,6 +14,7 @@ import {
   publishExclusive,
 } from "../../../monitor/fseventsdOnset/capture.js";
 import { clientPidsOf, onsetCapturePath, renderOnsetCapture } from "../../../monitor/fseventsdOnset/onset.js";
+import { liveRuntimePaths } from "../../../stateRuntime.js";
 
 /** fseventsd's compact-log client lines in the two shapes seen on this tree, pids synthetic. */
 const LOG = [
@@ -60,7 +61,11 @@ function recordingSeams({
   return { calls, seams, written };
 }
 
-const HOME = "/opt/synthetic/home";
+// A real directory, because the capture's place is keyed by the home's real path.
+const HOME = mkdtempSync(join(tmpdir(), "onset-home-"));
+afterAll(() => {
+  rmSync(HOME, { force: true, recursive: true });
+});
 const NOW = "2026-11-08T07:30:00.000Z";
 const BYTES = 32 * 1024 ** 3;
 
@@ -104,11 +109,19 @@ describe("captureOnset", () => {
     expect(unwrap(outcome)).toStrictEqual({
       clients: 2,
       kind: "captured",
-      path: join(HOME, "live", "machine", "fseventsd-onset", "345.log"),
+      path: join(unwrap(liveRuntimePaths({ home: HOME })).fseventsdOnsetDir, "345.log"),
       psProblem: undefined,
     });
+    expect(existsSync(join(HOME, "live"))).toBe(false);
     expect(calls).toStrictEqual(["exists", "log", "ps 4101,4202", "create"]);
     expect(written[0]!.contents).toContain("4101 Sun Nov  8 18:00:00 2026 /opt/synthetic/claude");
+  });
+
+  it("runs nothing and says why when the home has no runtime directory", () => {
+    const { seams, calls } = recordingSeams({});
+    const outcome = captureOnset({ bytes: BYTES, home: join(HOME, "absent"), nowIso: NOW, pid: 345, seams });
+    expect(unwrapErr(outcome)).toContain("could not place the capture: the runtime directory is unavailable");
+    expect(calls).toStrictEqual([]);
   });
 
   it("runs nothing when this pid's capture is already on disk", () => {
@@ -165,7 +178,7 @@ describe("the production exclusive create, on a real temp dir", () => {
 
   it("creates the directory and the file once, and leaves the first one standing", () => {
     home = mkdtempSync(join(tmpdir(), "onset-"));
-    const path = onsetCapturePath({ home, pid: 345 });
+    const path = unwrap(onsetCapturePath({ home, pid: 345 }));
     const { createExclusive } = productionOnsetSeams();
     expect(unwrap(createExclusive({ contents: "first\n", path }))).toBe("created");
     expect(unwrap(createExclusive({ contents: "second\n", path }))).toBe("already-existed");
@@ -175,7 +188,7 @@ describe("the production exclusive create, on a real temp dir", () => {
 
   it("leaves no capture behind when staging fails, so the next pass retries and publishes whole", () => {
     home = mkdtempSync(join(tmpdir(), "onset-"));
-    const path = onsetCapturePath({ home, pid: 345 });
+    const path = unwrap(onsetCapturePath({ home, pid: 345 }));
     const failed = publishExclusive({ contents: "partial\n", path, stagedPath: join(home, "absent", "staged") });
     expect(unwrapErr(failed)).toContain("ENOENT");
     expect(existsSync(path)).toBe(false);

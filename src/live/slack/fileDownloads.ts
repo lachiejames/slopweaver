@@ -146,7 +146,7 @@ function outcomeOf({
  *
  * @param plan the classified attachments
  * @param preflight the scope verdict for the file lane
- * @param rootDir the `live/slack/thread-files` root
+ * @param rootDir the cache's `slack/thread-files` root
  * @param threadKey a filesystem-safe key for this thread (channel + thread ts)
  * @param token the Slack token authorised for the files
  * @param downloadFile the injected download seam

@@ -15,7 +15,7 @@ would not send.
 ## The order is the contract
 
 You were seated with ONE command, `slopweaver automation run-due --recipe slack-owed-daily --claim-id <token>`. **Run it
-LAST**: it settles the firing, and its own `slack owed --write` refreshes `live/slack/owed.json`.
+LAST**: it settles the firing, and its own `slack owed --write` refreshes `slack/owed.json` in the home's cache directory.
 
 1. **Read the worklist.** `slopweaver slack owed --json`. The worklist is every row with `asksQuestion: true` — a
    DM or a tag with a `?`, or an untagged `?` under a post of the owner's or from the person the owner's

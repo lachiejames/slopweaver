@@ -8,72 +8,18 @@
 
 import { join } from "node:path";
 
-import { type LiveHygienePaths, liveHygienePaths } from "../live/hygiene/paths.js";
-
 /** The live area's fields of {@link ../stateHome.StateHomePaths}. */
 export interface LiveStateHomePaths {
   /**
-   * Provider-CURRENT reads — the `live` tier, deliberately a SIBLING of `corpus` rather than inside it.
-   * `refresh` is the only writer into bronze (constraint 4, `docs/constraints/hard.md`), and nothing here is a `CorpusRecord`: these
-   * are bytes fetched on demand to answer "read me this thread", never ingested and never redacted.
+   * The durable records the bot, the automations and the merge lane keep, each still a file under `$home/live`
+   * until it moves into the store. Process-lifetime state lives in the home's runtime directory instead
+   * (`../stateRuntime.ts`'s `liveRuntimePaths`), and rebuildable readings and downloads in its cache directory
+   * (`../homeCache.ts`'s `homeCachePaths`).
    *
-   * Holding UNREDACTED attachment bytes is the reason the directory is owner-only (`0700`/`0600`). The
-   * corpus redacts on write; this tier deliberately does not, because the whole point is the real content.
+   * Owner-only (`0700`/`0600`): several of these name people, threads and pids.
    */
   readonly live: {
     readonly root: string;
-    /**
-     * `$home/live/browser` — the browser sessions a `slopweaver browser` verb is holding open. Process
-     * state, like `listener`, rather than provider state.
-     */
-    readonly browser: {
-      readonly root: string;
-      /**
-       * `$home/live/browser/sessions` — one `<id>.json` per OPEN interaction session, plus the private
-       * workspace the terminal client runs in and the evidence each action filed.
-       *
-       * Here rather than under `ledgers/` because a session is live process state that ends when it is
-       * closed.
-       */
-      readonly sessionsDir: string;
-    };
-    /**
-     * `$home/live/poll-gate` — one `<session-id>.json` per session, holding when each target (a log, a
-     * pid, a task) was last polled. The poll gate's memory between hook invocations; see `admit/pollGateStore.ts`.
-     */
-    readonly pollGateDir: string;
-    /**
-     * `$home/live/seat-pass` — one `<session-id>` file per seat the `UserPromptSubmit` seat check passed on a plan,
-     * naming its pid and process start, so `bin/slopweaver` answers its next prompt without node. See
-     * `claude/seatPass.ts`; `hooks/lib/seat-pass.sh` spells the same path.
-     */
-    readonly seatPassDir: string;
-    /**
-     * `$home/live/claude-usage` — one `<alias>.json` per Claude plan: the newest weekly reading `claude gauge` or a
-     * `claude watch` tick took of it, replaced whole and never by an older one. The `UserPromptSubmit` seat check
-     * judges a limited plan's running seat against it; see `claude/planUsageSnapshotStore.ts`.
-     * `hooks/lib/seat-pass.sh` spells the same path.
-     */
-    readonly claudeUsageSnapshotsDir: string;
-    /**
-     * `$home/live/codex-pass-reservations.json` — owner-only (`0600`): one row per Codex plan or review pass still
-     * running on a usage-limited account, each holding one weekly point of that account until it is released or
-     * expires. Published whole under the `codex-pass-reservations` operation lock; see
-     * `codex/passReservationStore.ts`.
-     */
-    readonly codexPassReservationsJson: string;
-    /**
-     * `$home/live/dev-lint-gate-seconds.json` — each lint gate's elapsed seconds on the last whole-lane run, which
-     * orders the next run longest-first. A scheduling hint only; see `devLint/gateSeconds.ts`.
-     */
-    readonly devLintGateSecondsJson: string;
-    /**
-     * `$home/live/plan-connections` — owner-only (`0700`): one `<provider>.json` per plan sign-in the Settings
-     * modal's Connect button started, naming its phase (starting, waiting on the browser, connected, failed,
-     * cancelled), and one `<id>.cancel` marker while a Cancel is pending. Process state the console polls, never
-     * a credential: the sign-in itself lands in the plan's own store. See `plans/connectionStore.ts`.
-     */
-    readonly planConnectionsDir: string;
     /**
      * `$home/live/sync-runs` — one directory per corpus source, holding one `<start>-<runId>.jsonl` per refresh
      * run: what it started on, its progress checkpoints, what each bronze commit wrote per container, and how it
@@ -113,34 +59,11 @@ export interface LiveStateHomePaths {
        */
       readonly dispatchesJsonl: string;
       /**
-       * `$home/live/machine/series.jsonl` — the last hour of `machine series` samples, oldest first, at most one
-       * per thirty seconds: CPU split fleet and other, load against its hold, memory, and each session tree. The
-       * Fleet page's live charts read it through that verb. Rewritten whole and bounded on every sample.
-       */
-      readonly seriesJsonl: string;
-      /**
-       * `$home/live/machine/spawn-backoff.json` — the fleet-wide spawn backoff every `cmux spawn` reads and
-       * writes under one lock: the held window, its streak, and the recovery spacing after it.
-       */
-      readonly spawnBackoffJson: string;
-      /**
        * `$home/live/machine/disk-limits.json` — the owner's disk limits setting, the seat hold and reclaim floor in
        * GB and the volume size it was set on (`machine disk-limits set`). Absent means both limits are calculated
        * from the volume on every reading; a setting made on a volume of another size is kept and not applied.
        */
       readonly diskLimitsJson: string;
-    };
-    /**
-     * `$home/live/friction-review` — the last local date the Friction Review page was republished (written by
-     * `reflect friction-review --republish` once its page is out, or `--mark-published` alone), a
-     * sibling of `live/github` for the same reason: it is about how a session ACTED (published a page),
-     * never anything a provider holds. See `reflect/frictionReviewPublish.ts` for the reader/writer and
-     * `reflect/frictionReviewGap.ts` for what compares it against `$home/morning`'s dated reports.
-     */
-    readonly frictionReview: {
-      readonly root: string;
-      /** `$home/live/friction-review/published.json` — `{ localDate, publishedAtIso }` of the last republish. */
-      readonly publishedJson: string;
     };
     /**
      * `$home/live/github` — cross-session GitHub coordination state, a sibling of `live/listener` because it
@@ -157,18 +80,6 @@ export interface LiveStateHomePaths {
        */
       readonly mergeHoldJson: string;
       /**
-       * `$home/live/github/pr-state/` — one JSONL snapshot per repository of every open pull request the
-       * operator authored, as `github stack restack` last measured and prepared it.
-       *
-       * One file PER REPOSITORY rather than one per pull request, unlike `ledgers/github-stack-members/`:
-       * the whole point is that a snapshot is COMPLETE, so a merged pull request disappears by being absent
-       * from the next one rather than needing a deletion nobody remembers to do. That ledger is never
-       * pruned, and 227 stale entries in one repository made `stack sync --dry-run` take 186 seconds to
-       * decide it had nothing to do (measured). The file name hashes the repository slug AND the
-       * git common directory, so worktrees of one clone share a snapshot and two clones never collide.
-       */
-      readonly prStateDir: string;
-      /**
        * `$home/live/github/hold-ledger.jsonl` — the append-only journal of every hold transition: one
        * `held`, `released` or `stale` row carrying the pull request, the holding session, the instant and
        * how long the hold had stood.
@@ -179,80 +90,25 @@ export interface LiveStateHomePaths {
        */
       readonly holdLedgerJsonl: string;
     };
-    /** `$home/live/gmail` — mail bytes a Gmail verb was explicitly asked to keep. */
+    /** `$home/live/gmail` — what a Gmail verb recorded about the owner's own drafts and cards. */
     readonly gmail: {
       readonly root: string;
-      /**
-       * `$home/live/gmail/attachments` — one `<message-id>/` directory per message, holding each attachment
-       * `gmail attachment` fetched. PRIVATE and UNREDACTED: the bytes are a third party's mail content, kept
-       * owner-only because reading them is the point. See `live/gmail/attachment.ts`.
-       */
-      readonly attachments: string;
       /**
        * `$home/live/gmail/board-drafts` — one `<slug>.<digest>.json` receipt per board mail `gmail draft
        * --board` drafted, and a `.claim` beside it while a press holds that mail. See
        * `cli/commands/gmail/boardDraftClaim.ts`.
        */
       readonly boardDrafts: string;
-      /**
-       * `$home/live/gmail/card-mail` — one `<card-slug>.json` per triage card: the headers and raw bodies of the mail it
-       * pinned, which the Queue draws inside the card, sanitised on every read. PRIVATE and UNREDACTED, like
-       * `attachments`. See `live/gmail/cardMail.ts`.
-       */
-      readonly cardMail: string;
-      /**
-       * `$home/live/gmail/triage.json` — the latest `gmail triage --write` reading: the owner's inbox grouped by sender,
-       * addresses and subjects only, which the daily inbox-triage seat cards from. See `live/gmail/triage.ts`.
-       */
-      readonly triageJson: string;
       /** `$home/live/gmail/triage-cards` — one `<card-slug>.json` per triage card: the exact ids it showed the owner. */
       readonly triageCards: string;
     };
-    /** `$home/live/outlook` — mail bytes an Outlook verb was explicitly asked to keep. */
-    readonly outlook: {
-      /**
-       * `$home/live/outlook/attachments` — one directory per message, named by a hash of its id because an
-       * Outlook id is long and carries characters a path should not, holding each file `outlook attachment`
-       * fetched. PRIVATE and UNREDACTED, like Gmail's. See `live/outlook/attachments.ts`.
-       */
-      readonly attachments: string;
-    };
-    /** `$home/live/fathom` — the browser relay's working directory for `fathom share` page reads. */
-    readonly fathom: { readonly root: string };
     /**
-     * `$home/live/chatgpt/conversations` — one `<id>/` per ChatGPT conversation `chatgpt conversation`
-     * pulled, holding its `messages.jsonl` and `transcript.md`. Named chats only, read on demand.
+     * `$home/live/listener` — the standing Slack listener's DURABLE record: its arm journal, the Slack app's
+     * connection count and the captured queue. The current arm's pid, heartbeat and logs are process state and live
+     * in the runtime directory (`../stateRuntime.ts`).
      */
-    readonly chatgpt: { readonly conversations: string };
-    /**
-     * `$home/live/hygiene` — the fixed documents the daily hygiene rows replace whole: the cycle reconcile
-     * report, the board sweep's findings and its verdict census, and the landing read a seated `hygiene-sweep`
-     * session works from.
-     * Resolved in `live/hygiene/paths.ts`; the reader's contract is
-     * `skills/automation/reference/hygiene-documents.md`.
-     */
-    readonly hygiene: LiveHygienePaths;
-    readonly standing: {
-      readonly root: string;
-      /**
-       * `$home/live/standing/respawn-pending.json` — the loop respawn `session respawn loop` has BOOTED but
-       * not yet CONFIRMED: a per-boot id, the predecessor's arm id, the successor's slug and tree, and — once
-       * `--confirm` has seen the successor's own arm live from that tree — the arm id it was confirmed on.
-       * Process state, like `listener`, so it lives beside it rather than under `live/slack`. See
-       * `live/standing/respawnStore.ts`.
-       */
-      readonly respawnPendingJson: string;
-    };
     readonly listener: {
       readonly root: string;
-      /** `$home/live/listener/arm.json` — the current detached listener's pid, arm id and per-arm log path. */
-      readonly armJson: string;
-      /**
-       * `$home/live/listener/heartbeat.json` — the beat the listener itself rewrites whole every
-       * `HEARTBEAT_INTERVAL_MS`, carrying its socket state. Rewritten rather than appended, for the measured
-       * reason `live/listen/supervise/heartbeat.ts` records.
-       */
-      readonly heartbeatJson: string;
       /** `$home/live/listener/arms.jsonl` — the append-only armed/died/disarmed/escalated journal. */
       readonly armsJsonl: string;
       /**
@@ -262,8 +118,6 @@ export interface LiveStateHomePaths {
        * See `live/listen/supervise/socketBudget.ts`.
        */
       readonly connectionsJson: string;
-      /** `$home/live/listener/logs` — one `<armId>.log` per arm. Never shared between arms. */
-      readonly logsDir: string;
       /**
        * `$home/live/listener/queue.jsonl` — where a supervised listener durably records every captured tag.
        * The arm always passes `--queue`: AGENTS.md rule 2 permits a sessionless listener ONLY in the
@@ -273,23 +127,6 @@ export interface LiveStateHomePaths {
     };
     readonly slack: {
       readonly root: string;
-      /** `$home/live/slack/thread-files` — attachments downloaded by `slack read-thread`, keyed by file id. */
-      readonly threadFiles: string;
-      /**
-       * `$home/live/slack/file-reads` — bodies downloaded by `slack read-file`, keyed by file id.
-       *
-       * A SEPARATE directory from `threadFiles` rather than a shared one, because the two hold different
-       * things under the same key shape: a thread attachment is a file someone posted to a conversation,
-       * and a `read-file` body can be a huddle transcript, which is one person's spoken words. Keeping the
-       * huddle lane addressable on its own is what lets it be swept or excluded without touching the other.
-       */
-      readonly fileReads: string;
-      /**
-       * `$home/live/slack/channel-media` — the thumbnails `slack channel-view` fetched, content-addressed
-       * (`<sha[0:2]>/<sha256>`), so the console serves exactly the bytes a read fetched. Every read fetches its pictures
-       * again on its own token; nothing here answers a later read.
-       */
-      readonly channelMedia: string;
       /** `$home/live/slack/asks.jsonl` — the append-only ask-lifecycle log (see `live/ask/lifecycle.ts`). */
       readonly asksJsonl: string;
       /**
@@ -311,11 +148,6 @@ export interface LiveStateHomePaths {
        * threads the bot sent into, which `slack followup` re-reads later for replies.
        */
       readonly placementsJsonl: string;
-      /**
-       * `$home/live/slack/followup-watermarks.json` — per thread the bot sent into, the newest message
-       * `slack followup --advance` has already shown a session, so a later read lists only what is new.
-       */
-      readonly followupWatermarksJson: string;
       /**
        * `$home/live/slack/witness-state.json` — the threads the listener is WITNESSING because a configured
        * peer bot (`slackBot.witnessBotHandles`) was tagged in them, each with its last observed message and its per-UTC-day line
@@ -426,24 +258,6 @@ export interface LiveStateHomePaths {
        * (`corpus/slack/threadCursors.ts`) even though it lives in this one file — never the same values.
        */
       readonly recoverySweepJson: string;
-      /**
-       * `$home/live/slack/owed.json` — the latest `slack owed --write` reading: followed threads whose last
-       * word is somebody else's, with its coverage and residue (see `live/slack/owedDocument.ts`). One
-       * document replaced atomically on every write, never appended: it is a snapshot a briefing reads.
-       */
-      readonly owedJson: string;
-      /**
-       * `$home/live/slack/awaiting.json` — the latest `slack awaiting --write` reading: followed threads whose
-       * last HUMAN word is the owner's ask, quiet two business days or more (see `live/slack/awaitingDocument.ts`). The
-       * worklist a seated `thread-chase` session drafts chases from; replaced atomically, never appended.
-       */
-      readonly awaitingJson: string;
-      /**
-       * `$home/live/slack/finding-followups.json` — the latest `slack finding-followups --write` reading: shared
-       * findings owed their one follow-up card (see `live/slack/findingFollowupsDocument.ts`). Read by the same
-       * seated `thread-chase` session; replaced atomically, never appended.
-       */
-      readonly findingFollowupsJson: string;
     };
     /**
      * `$home/live/recipe` — the AUTOMATION state: what is registered, when each row last ran, who holds
@@ -609,7 +423,6 @@ function liveGithubPaths({ home }: { home: string }): LiveStateHomePaths["live"]
   return {
     holdLedgerJsonl: join(home, "live", "github", "hold-ledger.jsonl"),
     mergeHoldJson: join(home, "live", "github", "merge-hold.json"),
-    prStateDir: join(home, "live", "github", "pr-state"),
     root: join(home, "live", "github"),
   };
 }
@@ -645,25 +458,9 @@ function recipeHomePaths({ home }: { home: string }): LiveStateHomePaths["live"]
 }
 
 /**
- * The `live/browser` block — what an interaction session is holding open.
- *
- * Its own builder because {@link liveHomePaths} is already at the length where a reader stops holding the
- * whole body.
- *
- * @param home the state home
- * @returns the browser paths
- */
-function liveBrowserPaths({ home }: { home: string }): LiveStateHomePaths["live"]["browser"] {
-  return {
-    root: join(home, "live", "browser"),
-    sessionsDir: join(home, "live", "browser", "sessions"),
-  };
-}
-
-/**
  * Resolve the `live/slack` sub-tree — every record one bot turn reads or writes about a Slack ask.
  *
- * Its own function for the same line-count reason as {@link liveBrowserPaths}, and it is the sub-tree that
+ * Its own function for the line-count reason {@link liveGithubPaths} is one, and it is the sub-tree that
  * GROWS: a new per-turn record lands here rather than anywhere else under `live`, so lifting it out is what
  * keeps the next one from pushing its parent over the cap again.
  *
@@ -673,26 +470,19 @@ function liveBrowserPaths({ home }: { home: string }): LiveStateHomePaths["live"
 function liveSlackPaths({ home }: { home: string }): LiveStateHomePaths["live"]["slack"] {
   return {
     asksJsonl: join(home, "live", "slack", "asks.jsonl"),
-    awaitingJson: join(home, "live", "slack", "awaiting.json"),
-    findingFollowupsJson: join(home, "live", "slack", "finding-followups.json"),
     checkpoints: join(home, "live", "slack", "checkpoints"),
     detectives: join(home, "live", "slack", "detectives"),
     dispatches: join(home, "live", "slack", "dispatches"),
     ignoredAsksJsonl: join(home, "live", "slack", "ignored-asks.jsonl"),
     ignoredConversationsJsonl: join(home, "live", "slack", "ignored-conversations.jsonl"),
-    owedJson: join(home, "live", "slack", "owed.json"),
     recoverySweepJson: join(home, "live", "slack", "recovery-sweep.json"),
     progress: join(home, "live", "slack", "progress"),
     reviews: join(home, "live", "slack", "reviews"),
     root: join(home, "live", "slack"),
     supersessionsJsonl: join(home, "live", "slack", "supersessions.jsonl"),
     placementsJsonl: join(home, "live", "slack", "placements.jsonl"),
-    followupWatermarksJson: join(home, "live", "slack", "followup-watermarks.json"),
     witnessOutcomesJsonl: join(home, "live", "slack", "witness-outcomes.jsonl"),
     witnessStateJson: join(home, "live", "slack", "witness-state.json"),
-    fileReads: join(home, "live", "slack", "file-reads"),
-    channelMedia: join(home, "live", "slack", "channel-media"),
-    threadFiles: join(home, "live", "slack", "thread-files"),
     turnJournal: join(home, "live", "slack", "turn-journal"),
     turnMarkers: join(home, "live", "slack", "turn-markers"),
     workerSessions: join(home, "live", "slack", "worker-sessions"),
@@ -702,18 +492,15 @@ function liveSlackPaths({ home }: { home: string }): LiveStateHomePaths["live"][
 /**
  * Resolve `live/listener` — how the standing Slack listener is run and watched.
  *
- * Its own function for the same line-count reason as {@link liveBrowserPaths}.
+ * Its own function for the line-count reason {@link liveGithubPaths} is one.
  *
  * @param root the `live/listener` directory itself
  * @returns the listener sub-tree, rooted at `root`
  */
 function liveListenerPaths({ root }: { root: string }): LiveStateHomePaths["live"]["listener"] {
   return {
-    armJson: join(root, "arm.json"),
     armsJsonl: join(root, "arms.jsonl"),
     connectionsJson: join(root, "connections.json"),
-    heartbeatJson: join(root, "heartbeat.json"),
-    logsDir: join(root, "logs"),
     queueJsonl: join(root, "queue.jsonl"),
     root,
   };
@@ -727,13 +514,6 @@ function liveListenerPaths({ root }: { root: string }): LiveStateHomePaths["live
  */
 function liveHomePaths({ home }: { home: string }): LiveStateHomePaths["live"] {
   return {
-    browser: liveBrowserPaths({ home }),
-    claudeUsageSnapshotsDir: join(home, "live", "claude-usage"),
-    codexPassReservationsJson: join(home, "live", "codex-pass-reservations.json"),
-    devLintGateSecondsJson: join(home, "live", "dev-lint-gate-seconds.json"),
-    planConnectionsDir: join(home, "live", "plan-connections"),
-    pollGateDir: join(home, "live", "poll-gate"),
-    seatPassDir: join(home, "live", "seat-pass"),
     syncRunsDir: join(home, "live", "sync-runs"),
     consoleSyncFailuresJsonl: join(home, "live", "console-sync-failures.jsonl"),
     events: {
@@ -745,29 +525,12 @@ function liveHomePaths({ home }: { home: string }): LiveStateHomePaths["live"] {
       diskLimitsJson: join(home, "live", "machine", "disk-limits.json"),
       dispatchesJsonl: join(home, "live", "machine", "dispatches.jsonl"),
       root: join(home, "live", "machine"),
-      seriesJsonl: join(home, "live", "machine", "series.jsonl"),
-      spawnBackoffJson: join(home, "live", "machine", "spawn-backoff.json"),
-    },
-    frictionReview: {
-      publishedJson: join(home, "live", "friction-review", "published.json"),
-      root: join(home, "live", "friction-review"),
     },
     github: liveGithubPaths({ home }),
     gmail: {
-      attachments: join(home, "live", "gmail", "attachments"),
       boardDrafts: join(home, "live", "gmail", "board-drafts"),
-      cardMail: join(home, "live", "gmail", "card-mail"),
       root: join(home, "live", "gmail"),
       triageCards: join(home, "live", "gmail", "triage-cards"),
-      triageJson: join(home, "live", "gmail", "triage.json"),
-    },
-    outlook: { attachments: join(home, "live", "outlook", "attachments") },
-    fathom: { root: join(home, "live", "fathom") },
-    chatgpt: { conversations: join(home, "live", "chatgpt", "conversations") },
-    hygiene: liveHygienePaths({ root: join(home, "live", "hygiene") }),
-    standing: {
-      respawnPendingJson: join(home, "live", "standing", "respawn-pending.json"),
-      root: join(home, "live", "standing"),
     },
     listener: liveListenerPaths({ root: join(home, "live", "listener") }),
     recipe: recipeHomePaths({ home }),

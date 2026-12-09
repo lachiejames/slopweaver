@@ -441,7 +441,7 @@ export const MONITORS: readonly MonitorDefinition[] = [
     id: "bot-off-the-air",
     prefix: "bot",
     resolves: "the next heartbeat reports the socket connected",
-    source: "$SLOPWEAVER_HOME/live/listener/heartbeat.json",
+    source: "<runtime>/listener/heartbeat.json",
     unblocks: ({ subject }) => `every Slack tag arriving while ${subject.label} — they are a no-op by design`,
     what: () => "Seat a visible bot session — the Slack listener is not connected",
   },

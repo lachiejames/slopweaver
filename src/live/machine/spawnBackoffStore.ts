@@ -1,6 +1,6 @@
 /**
  * Durable I/O for the fleet-wide spawn backoff (`./spawnBackoff.ts` decides, this only moves bytes): one JSON
- * document under `$SLOPWEAVER_HOME/live/machine/`, read and replaced under one operation lock so two spawns can
+ * document in the home's runtime directory (`<runtime>/spawn-backoff.json`), read and replaced under one operation lock so two spawns can
  * never both read a clear window and both go.
  *
  * Three read outcomes, not two: missing (a fresh install, the initial state), unreadable and malformed. The last
@@ -21,7 +21,7 @@ import { isRecord } from "../../lib/parsers.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
 import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
+import { liveRuntimePaths } from "../../stateRuntime.js";
 import { INITIAL_SPAWN_BACKOFF_STATE, parseSpawnBackoffState, type SpawnBackoffState } from "./spawnBackoff.js";
 
 /** The one operation-lock key every spawn's admission takes. */
@@ -62,9 +62,22 @@ export interface SpawnBackoffStateUnwritableError {
   readonly path: string;
 }
 
+/**
+ * The home's runtime directory, where the state file lives, could not be made or trusted.
+ *
+ * @internal
+ */
+export interface SpawnBackoffRuntimeUnavailableError {
+  readonly code: "RUNTIME_UNAVAILABLE";
+  readonly message: string;
+}
+
 /** Why the shared backoff could not be consulted. */
 export type SpawnBackoffStoreError =
-  SpawnAdmissionLockHeldError | SpawnBackoffStateUnreadableError | SpawnBackoffStateUnwritableError;
+  | SpawnAdmissionLockHeldError
+  | SpawnBackoffRuntimeUnavailableError
+  | SpawnBackoffStateUnreadableError
+  | SpawnBackoffStateUnwritableError;
 
 /**
  * The {@link SpawnBackoffStoreError} factory.
@@ -75,6 +88,10 @@ export const SpawnBackoffStoreErrors = {
   lockHeld: ({ reason }: { reason: string }): SpawnAdmissionLockHeldError => ({
     code: "LOCK_HELD",
     message: `another spawn is being admitted — ${reason}`,
+  }),
+  runtimeUnavailable: ({ message }: { message: string }): SpawnBackoffRuntimeUnavailableError => ({
+    code: "RUNTIME_UNAVAILABLE",
+    message: `the spawn backoff cannot be kept: ${message}`,
   }),
   unreadable: ({ path, why }: { path: string; why: string }): SpawnBackoffStateUnreadableError => ({
     code: "STATE_UNREADABLE",
@@ -89,6 +106,18 @@ export const SpawnBackoffStoreErrors = {
 } as const;
 
 /**
+ * Where the state file is: `<runtime>/spawn-backoff.json`, in the home's runtime directory.
+ *
+ * @param home the state home whose runtime directory holds the file
+ * @returns the path, or why the runtime directory is unavailable
+ */
+function backoffPath({ home }: { home: string }): Result<string, SpawnBackoffStoreError> {
+  return liveRuntimePaths({ home })
+    .map((paths) => paths.spawnBackoffJson)
+    .mapErr((error) => SpawnBackoffStoreErrors.runtimeUnavailable({ message: error.message }));
+}
+
+/**
  * Read the shared backoff. A missing file is a fresh install's initial state; anything else that is not the
  * state is an error.
  *
@@ -96,7 +125,11 @@ export const SpawnBackoffStoreErrors = {
  * @returns the state, or why it could not be trusted
  */
 export function readSpawnBackoffState({ home }: { home: string }): Result<SpawnBackoffState, SpawnBackoffStoreError> {
-  const path = stateHomePaths({ home }).live.machine.spawnBackoffJson;
+  const located = backoffPath({ home });
+  if (located.isErr()) {
+    return err(located.error);
+  }
+  const path = located.value;
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
@@ -133,7 +166,11 @@ export function writeSpawnBackoffState({
   home: string;
   state: SpawnBackoffState;
 }): Result<void, SpawnBackoffStoreError> {
-  const path = stateHomePaths({ home }).live.machine.spawnBackoffJson;
+  const located = backoffPath({ home });
+  if (located.isErr()) {
+    return err(located.error);
+  }
+  const path = located.value;
   try {
     writeFileAtomic({
       contents: `${safeJsonStringify({ label: "the spawn backoff", space: 2, value: state })}\n`,

@@ -1,6 +1,6 @@
 /**
  * `outlook attachment` — fetch ONE file attachment's bytes and keep them owner-only under
- * `$SLOPWEAVER_HOME/live/outlook/attachments/<hashed-message-id>/`.
+ * the home's cache directory, `<cache>/homes/<key>/outlook-attachments/<hashed-message-id>/`.
  *
  * Only a `fileAttachment` has bytes to save. An attached Outlook item or a cloud link is refused by KIND,
  * naming it, rather than saved as something it is not. Everything checkable is checked before a byte is
@@ -157,7 +157,7 @@ export function selectOutlookAttachment({
 /**
  * Where one attachment is saved, CHECKED to sit directly inside `<root>/<hash>/`.
  *
- * @param root the Outlook attachments root from `stateHomePaths`
+ * @param root the Outlook attachments root from `homeCachePaths`
  * @param index the attachment's 1-based position on the message, which prefixes the file name
  * @returns the directory and path, or why neither may be used
  */

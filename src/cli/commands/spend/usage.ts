@@ -48,7 +48,7 @@ export const SPEND_TASKS_USAGE =
   "  The newest Airwallex task reminder in their inbox, one line per card expense it lists: upload this into\n" +
   "  Airwallex now, beside the invoice PDF pulled out of the receipt mail that names the amount — searched on the\n" +
   "  receipt domains the `spend merchants` register gives the charge's merchant — or why there is none. Reads mail only, through the Gmail door; a pulled PDF lands owner-only under\n" +
-  "  live/gmail/attachments/. It never reaches Airwallex; `spend forward` drafts the forwards. Exits 3 when no\n" +
+  "  the home's cache directory (gmail/attachments/). It never reaches Airwallex; `spend forward` drafts the forwards. Exits 3 when no\n" +
   "  reminder is in the inbox.";
 
 /** The usage line for `spend forward`. */

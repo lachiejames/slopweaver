@@ -17,6 +17,7 @@ import {
   appendListenerArmEvent,
   clearListenerArm,
   listenerLogPath,
+  listenerLogsDir,
   writeListenerArm,
   writeListenerHeartbeat,
   writeSocketConnectionObservation,
@@ -99,9 +100,14 @@ function registerThisArm({
   threadReplyChannels: readonly string[];
 }): void {
   const startedAtIso = new Date().toISOString();
+  const logsDir = listenerLogsDir({ home });
+  if (logsDir.isErr()) {
+    progressLog({ line: `could not record this listener's arm — continuing unsupervised: ${logsDir.error.message}` });
+    return;
+  }
   const arm = {
     armId,
-    logPath: listenerLogPath({ armId, home }),
+    logPath: listenerLogPath({ armId, logsDir: logsDir.value }),
     pid: process.pid,
     scope,
     startedAtIso,

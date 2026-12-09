@@ -18,7 +18,7 @@ old received time, was never on it — so it is never moved on that answer, and 
 ## The order is the contract
 
 You were seated with ONE command, `slopweaver automation run-due --recipe <the row's recipe id> --claim-id <token>`.
-**Run it LAST**: it settles the firing, and its own `gmail triage --write` refreshes `live/gmail/triage.json`.
+**Run it LAST**: it settles the firing, and its own `gmail triage --write` refreshes `gmail/triage.json` in the home's cache directory.
 
 1. **Act on what the owner already answered.** `slopweaver handover list` rows whose slug starts `inbox-triage-` and are
    back in `RUN NOW` carry the owner's pick; read it with `slopweaver handover row --slug <slug> --json`. Perform it

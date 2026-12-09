@@ -3,9 +3,10 @@
  * fetch one attachment into the home, and print where it landed.
  *
  * Its own file rather than a fourth member of `readRun.ts`'s deps, because it is the one Gmail read that
- * WRITES — bytes under `live/gmail/attachments/` — and its seam carries the attachments root and the atomic
+ * WRITES — bytes under the home's cache directory (`<cache>/homes/<key>/gmail/attachments/`) — and its seam carries the attachments root and the atomic
  * write that the pure reads never need.
  */
+import { homeCachePaths } from "../../../homeCache.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { err, type Result } from "../../../lib/result.js";
@@ -13,10 +14,9 @@ import { writeFileAtomicBytes } from "../../../lib/writeAtomic.js";
 import { makeGmailApi } from "../../../live/gmail/api.js";
 import { fetchGmailAttachment, type GmailAttachmentResult } from "../../../live/gmail/attachment.js";
 import { resolveGmailClient } from "../../../live/gmail/client.js";
-import type { GmailError } from "../../../live/gmail/errors.js";
+import { type GmailError, GmailErrors } from "../../../live/gmail/errors.js";
 import { renderGmailAttachmentText } from "../../../live/gmail/render.js";
 import { renderProviderReadJson } from "../../../live/providerRead.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseGmailAttachmentArgs } from "./core.js";
@@ -87,13 +87,17 @@ export function productionGmailAttachmentDeps(): GmailAttachmentDeps {
       if (bound.isErr()) {
         return err(bound.error);
       }
+      const cache = homeCachePaths({ home: resolvedHome });
+      if (cache.isErr()) {
+        return err(GmailErrors.destinationUnusable({ destination: resolvedHome, reason: cache.error.message }));
+      }
       return fetchGmailAttachment({
         account: bound.value.account,
         api: makeGmailApi({ account: bound.value.account, client: bound.value.client }),
         maxBytes,
         messageId,
         nowIso: () => new Date().toISOString(),
-        root: stateHomePaths({ home: resolvedHome }).live.gmail.attachments,
+        root: cache.value.gmail.attachments,
         selector: { name, partId },
         writeBytes: ({ bytes, path }) => {
           writeFileAtomicBytes({ bytes, dirMode: 0o700, fileMode: 0o600, path });

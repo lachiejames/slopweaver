@@ -9,6 +9,8 @@ import { readFindingFollowups } from "../../../../../cli/commands/slack/findingF
 import { runSlackFindingFollowups } from "../../../../../cli/commands/slack/findingFollowupsRun.js";
 import type { SlackSnapshotDeps } from "../../../../../cli/commands/slack/snapshotRun.js";
 import { SLACK_FINDING_FOLLOWUPS_USAGE } from "../../../../../cli/commands/slack/verbUsage.js";
+import { homeCachePaths } from "../../../../../homeCache.js";
+import { unwrap } from "../../../../../lib/result.js";
 import {
   findingFollowupsDocument,
   renderFindingFollowupsJson,
@@ -19,7 +21,6 @@ import {
   parkedDraftDigest,
   type SlackDraftEvent,
 } from "../../../../../outbound/slack/draftRegister.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
 
 /** A Monday, 11:00 Melbourne. */
 const NOW = "2026-10-19T00:00:00.000Z";
@@ -197,7 +198,7 @@ describe("runSlackFindingFollowups", () => {
       ["sd-aa000001", "quiet", 54, undefined],
       ["sd-aa000002", "stalled", 48, HUMAN],
     ]);
-    expect(existsSync(stateHomePaths({ home }).live.slack.findingFollowupsJson)).toBe(false);
+    expect(existsSync(unwrap(homeCachePaths({ home })).slack.findingFollowupsJson)).toBe(false);
   });
 
   it("keeps a card spent when a line the register cannot read names the row that spent it", () => {
@@ -280,7 +281,7 @@ describe("runSlackFindingFollowups", () => {
     const home = homeWithFindings({});
     const run = edges();
     expect(runSlackFindingFollowups({ deps: run.deps, rest: ["--write", "--home", home] })).toBe(1);
-    const path = stateHomePaths({ home }).live.slack.findingFollowupsJson;
+    const path = unwrap(homeCachePaths({ home })).slack.findingFollowupsJson;
     const written = JSON.parse(readFileSync(path, "utf8")) as { status: string; followups: unknown[] };
     expect([written.status, written.followups]).toStrictEqual(["unavailable", []]);
     expect(run.out.at(-1)).toBe(`written: ${path}`);
@@ -300,7 +301,7 @@ describe("writeFindingFollowupsDocument", () => {
   it("replaces the one document under the home and answers the path it wrote", () => {
     const home = homeWithFindings({ ownerId: OWNER });
     const document = findingFollowupsDocument({ nowIso: NOW, read: readFindingFollowups({ home, nowIso: NOW }) });
-    const path = stateHomePaths({ home }).live.slack.findingFollowupsJson;
+    const path = unwrap(homeCachePaths({ home })).slack.findingFollowupsJson;
     const written = writeFindingFollowupsDocument({ document, home });
     expect(written.isOk()).toBe(true);
     expect(written._unsafeUnwrap().path).toBe(path);

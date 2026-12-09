@@ -1,7 +1,7 @@
 /**
  * The pending-respawn record round-trips, reads as absent when unwritten, refuses a corrupt file, and clears.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import {
   readPendingLoopRespawn,
   writePendingLoopRespawn,
 } from "../../../../live/standing/respawnStore.js";
-import { stateHomePaths } from "../../../../stateHome.js";
+import { liveRuntimePaths } from "../../../../stateRuntime.js";
 
 const homes: string[] = [];
 
@@ -57,6 +57,7 @@ describe("readPendingLoopRespawn", () => {
     writePendingLoopRespawn({ home: dir, pending });
 
     expect(unwrap(readPendingLoopRespawn({ home: dir }))).toStrictEqual(pending);
+    expect(existsSync(join(dir, "live"))).toBe(false);
   });
 
   it("reads undefined when nothing was ever written", () => {
@@ -65,7 +66,7 @@ describe("readPendingLoopRespawn", () => {
 
   it("refuses a file that is not a pending respawn", () => {
     const dir = home();
-    const path = stateHomePaths({ home: dir }).live.standing.respawnPendingJson;
+    const path = unwrap(liveRuntimePaths({ home: dir })).standingRespawnPendingJson;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, JSON.stringify({ successor: "x" }));
     const read = readPendingLoopRespawn({ home: dir });
@@ -76,7 +77,7 @@ describe("readPendingLoopRespawn", () => {
 
   it("refuses a file that is not JSON", () => {
     const dir = home();
-    const path = stateHomePaths({ home: dir }).live.standing.respawnPendingJson;
+    const path = unwrap(liveRuntimePaths({ home: dir })).standingRespawnPendingJson;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{not json");
     const read = readPendingLoopRespawn({ home: dir });
@@ -105,7 +106,7 @@ describe("clearPendingLoopRespawn", () => {
 
   it("clears a corrupt record without parsing it", () => {
     const dir = home();
-    const path = stateHomePaths({ home: dir }).live.standing.respawnPendingJson;
+    const path = unwrap(liveRuntimePaths({ home: dir })).standingRespawnPendingJson;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{not json");
 
@@ -115,7 +116,7 @@ describe("clearPendingLoopRespawn", () => {
 
   it("reports a record it could not remove rather than claiming it is gone", () => {
     const dir = home();
-    const path = stateHomePaths({ home: dir }).live.standing.respawnPendingJson;
+    const path = unwrap(liveRuntimePaths({ home: dir })).standingRespawnPendingJson;
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, "inside"), "a directory where the record should be");
     const cleared = clearPendingLoopRespawn({ home: dir });

@@ -116,7 +116,7 @@ Airwallex mails the owner a daily "You have <n> task(s) to complete" reminder, f
 open set, so only the newest counts (`REMINDER_QUERY`, `src/spend/tasks/read.ts`, matches both senders and both subjects). `spend tasks` reads it through the Gmail door
 and prints one line per charge: **upload this into Airwallex now**, beside the PDF it pulled out of the
 receipt mail from the charge's registered receipt domains that NAMES that amount (owner-only, under
-`live/gmail/attachments/`), or why there is none — no registered merchant, no receipt mail in the window, or
+the home's cache directory, `gmail/attachments/`), or why there is none — no registered merchant, no receipt mail in the window, or
 receipts that name another amount (listed, never pulled).
 The reminder's Gmail address heads it, for the card's citation chip. Exit 3: no reminder in the inbox.
 

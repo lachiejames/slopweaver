@@ -13,13 +13,13 @@ import { recordedProfilePort } from "../../../browser/recordedProfile.js";
 import { FATHOM_MAIL_QUERY } from "../../../corpus/fathom/mail.js";
 import { readShareTokens } from "../../../corpus/fathom/shareBronze.js";
 import { FATHOM_SHARE_ORIGIN, parseFathomShareUrl } from "../../../corpus/fathom/sharePage.js";
+import { homeCachePaths } from "../../../homeCache.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { makeGmailApi } from "../../../live/gmail/api.js";
 import { resolveGmailClient } from "../../../live/gmail/client.js";
 import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, readGmailListing, readGmailMessage } from "../../../live/gmail/read.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { connectStore } from "../../../store/client.js";
 import { deleteContentIdentities } from "../../../store/contentRemoval.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -128,8 +128,12 @@ export function productionShareDeps(): FathomShareDeps {
   const profiles = recordedProfilePort();
   return {
     readPage: async ({ home, url }) => {
+      const cache = homeCachePaths({ home });
+      if (cache.isErr()) {
+        return err([cache.error.message]);
+      }
       const deps = await relayDepsFor({
-        directory: stateHomePaths({ home }).live.fathom.root,
+        directory: cache.value.fathomDir,
         home,
         origins: [FATHOM_SHARE_ORIGIN],
         platform: "fathom",

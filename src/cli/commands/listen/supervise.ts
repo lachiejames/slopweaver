@@ -40,6 +40,7 @@ import { listenerReport } from "../../../live/listen/supervise/report.js";
 import {
   appendListenerArmEvent,
   clearListenerArm,
+  listenerLogsDir,
   readListenerArm,
   readListenerArmEvents,
   readListenerHeartbeat,
@@ -175,12 +176,18 @@ export const listenArmCommand = defineCommand({
       logger.error({ msg: existing.error.message });
       return EXIT_ERROR;
     }
+    const logsDir = listenerLogsDir({ home });
+    if (logsDir.isErr()) {
+      logger.error({ msg: logsDir.error.message });
+      return EXIT_ERROR;
+    }
     const plan = planArm({
       armId: randomUUID().slice(0, 8),
       background: parsed.value.values["background"] === true,
       existing: existing.value,
       existingAlive: existing.value !== undefined && pidAlive({ pid: existing.value.pid }),
       home,
+      logsDir: logsDir.value,
       queuePath,
       scope: scope.value,
       threadReplyChannels: threadReplies.value,

@@ -16,14 +16,36 @@ import { appendLines } from "../../../lib/appendSeparator.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { writeFileAtomic } from "../../../lib/writeAtomic.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { type LiveRuntimePaths, liveRuntimePaths } from "../../../stateRuntime.js";
 import { type ListenerStateError, ListenerStateErrors } from "./errors.js";
 import { type ListenerHeartbeat, parseListenerHeartbeat } from "./heartbeat.js";
 import { type ListenerArm, parseListenerArm } from "./liveness.js";
 import { type ListenerArmEvent, parseListenerArmEvent } from "./rearm.js";
 import { parseSocketConnectionObservation, type SocketConnectionObservation } from "./socketBudget.js";
 
-/** Owner-only, matching the rest of `live/` — this names a pid a signal can be sent to. */
+/** Owner-only — this names a pid a signal can be sent to. */
 const DIR_MODE = 0o700;
+
+/**
+ * The runtime paths of the arm record, the heartbeat and the per-arm logs, which live in the home's runtime directory
+ * (`<runtime>/listener`) because they only mean something while a listener runs. The arm journal, the connection
+ * reading and the queue stay in the home.
+ */
+function listenerRuntime({ home }: { home: string }): Result<LiveRuntimePaths["listener"], ListenerStateError> {
+  return liveRuntimePaths({ home })
+    .map((paths) => paths.listener)
+    .mapErr((error) => ListenerStateErrors.runtimeUnavailable({ message: error.message }));
+}
+
+/**
+ * The directory the arms' logs are written in: `<runtime>/listener/logs`, in the home's runtime directory.
+ *
+ * @param home the Slopweaver home
+ * @returns the directory (made by the writer), or why the runtime directory is unavailable
+ */
+export function listenerLogsDir({ home }: { home: string }): Result<string, ListenerStateError> {
+  return listenerRuntime({ home }).map((listener) => listener.logsDir);
+}
 
 /**
  * Where a backgrounded arm's STDERR goes — its narration, and the evidence kept when it dies.
@@ -33,12 +55,12 @@ const DIR_MODE = 0o700;
  * longer existed. Deliberately separate from {@link listenerMentionsPath} — see that function for why the
  * two streams must never be merged.
  *
- * @param home the Slopweaver home
+ * @param logsDir the arms' log directory, from {@link listenerLogsDir}
  * @param armId the arm whose log path to resolve
  * @returns the absolute log path
  */
-export function listenerLogPath({ home, armId }: { home: string; armId: string }): string {
-  return join(stateHomePaths({ home }).live.listener.logsDir, `${armId}.err`);
+export function listenerLogPath({ logsDir, armId }: { logsDir: string; armId: string }): string {
+  return join(logsDir, `${armId}.err`);
 }
 
 /**
@@ -50,12 +72,12 @@ export function listenerLogPath({ home, armId }: { home: string; armId: string }
  * nothing it can parse, and the durable `--queue` copy is explicitly NOT a second trigger path (AGENTS.md
  * rule 2), so "just watch the queue instead" is not the alternative it looks like.
  *
- * @param home the Slopweaver home
+ * @param logsDir the arms' log directory, from {@link listenerLogsDir}
  * @param armId the arm whose mention stream to resolve
  * @returns the absolute path of the arm's JSONL stream
  */
-export function listenerMentionsPath({ home, armId }: { home: string; armId: string }): string {
-  return join(stateHomePaths({ home }).live.listener.logsDir, `${armId}.jsonl`);
+export function listenerMentionsPath({ logsDir, armId }: { logsDir: string; armId: string }): string {
+  return join(logsDir, `${armId}.jsonl`);
 }
 
 /** Read a JSON file into a decoded value, mapping the three outcomes onto this domain's error union. */
@@ -98,8 +120,11 @@ export function readListenerArm({
 }: {
   home?: string;
 } = {}): Result<ListenerArm | undefined, ListenerStateError> {
-  const path = stateHomePaths({ home }).live.listener.armJson;
-  const raw = readJsonFile({ path });
+  const listener = listenerRuntime({ home });
+  if (listener.isErr()) {
+    return err(listener.error);
+  }
+  const raw = readJsonFile({ path: listener.value.armJson });
   if (raw.isErr()) {
     return err(raw.error);
   }
@@ -123,7 +148,7 @@ export function writeListenerArm({
   arm: ListenerArm;
   home?: string;
 }): Result<void, ListenerStateError> {
-  return writeJsonFile({ path: stateHomePaths({ home }).live.listener.armJson, value: arm });
+  return listenerRuntime({ home }).andThen((listener) => writeJsonFile({ path: listener.armJson, value: arm }));
 }
 
 /**
@@ -140,7 +165,11 @@ export function clearListenerArm({
 }: {
   home?: string;
 } = {}): Result<void, ListenerStateError> {
-  const path = stateHomePaths({ home }).live.listener.armJson;
+  const listener = listenerRuntime({ home });
+  if (listener.isErr()) {
+    return err(listener.error);
+  }
+  const path = listener.value.armJson;
   try {
     unlinkSync(path);
   } catch (error: unknown) {
@@ -163,8 +192,11 @@ export function readListenerHeartbeat({
 }: {
   home?: string;
 } = {}): Result<ListenerHeartbeat | undefined, ListenerStateError> {
-  const path = stateHomePaths({ home }).live.listener.heartbeatJson;
-  const raw = readJsonFile({ path });
+  const listener = listenerRuntime({ home });
+  if (listener.isErr()) {
+    return err(listener.error);
+  }
+  const raw = readJsonFile({ path: listener.value.heartbeatJson });
   if (raw.isErr()) {
     return err(raw.error);
   }
@@ -188,7 +220,9 @@ export function writeListenerHeartbeat({
   heartbeat: ListenerHeartbeat;
   home?: string;
 }): Result<void, ListenerStateError> {
-  return writeJsonFile({ path: stateHomePaths({ home }).live.listener.heartbeatJson, value: heartbeat });
+  return listenerRuntime({ home }).andThen((listener) =>
+    writeJsonFile({ path: listener.heartbeatJson, value: heartbeat }),
+  );
 }
 
 /**

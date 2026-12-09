@@ -3,6 +3,11 @@
  * answer's state, and the one grammar a chip's Slack link is read by.
  */
 
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { slackChannelStateOf } from "../../components/console/useSlackChannel";
@@ -240,7 +245,23 @@ describe("slackArchiveOf", () => {
 });
 
 describe("slackChannelMediaStoreDir", () => {
-  it("is the store `slack channel-view` keeps its previews in, under the console's home", () => {
-    expect(slackChannelMediaStoreDir().endsWith("/live/slack/channel-media")).toBe(true);
+  it("is the store `slack channel-view` keeps its previews in, under the home's cache directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "sw-chmedia-"));
+    try {
+      const home = join(root, "home");
+      mkdirSync(home);
+      // `src/homeCache.ts` pulls neverthrow in, which the site project cannot resolve, so the CLI's rule is restated.
+      const key = createHash("sha256").update(realpathSync(home), "utf8").digest("hex").slice(0, 32);
+      expect(slackChannelMediaStoreDir({ cacheRoot: join(root, "cache"), home })).toEqual({
+        storeDir: join(root, "cache", "homes", key, "slack", "channel-media"),
+        top: join(root, "cache", "homes"),
+      });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("is nothing for a home with no real path", () => {
+    expect(slackChannelMediaStoreDir({ cacheRoot: "/nowhere/cache", home: "/nowhere/no-such-home" })).toBe(undefined);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * The ONE writer of a hygiene document under `$SLOPWEAVER_HOME/live/hygiene/` — `cycle reconcile --write`,
+ * The ONE writer of a hygiene document under the home's cache directory (`<cache>/homes/<key>/hygiene/`) — `cycle reconcile --write`,
  * `sweep board --write` and the `hygiene-sweep` row's landing read all publish through it.
  *
  * It replaces a document WHOLE, atomically and durably, through `../../lib/writeAtomic.ts`: a reader sees the
@@ -12,7 +12,7 @@
  * same function its `--json` output uses, so the file and the terminal cannot disagree; a store that
  * re-serialised would be a second opinion about the shape.
  *
- * Owner-only (`0700` directory, `0600` file) like the rest of the `live` tier: a landing read names people,
+ * Owner-only (`0700` directory, `0600` file) like the rest of the home's cache: a landing read names people,
  * pull requests and review threads.
  */
 
@@ -33,7 +33,7 @@ const FILE_MODE = 0o600;
  * diagnostic line below with the previous document untouched.
  *
  * @param chunks the serialised document, in order; nothing is added between chunks
- * @param path the document to replace, one of `stateHomePaths({ home }).live.hygiene`'s files
+ * @param path the document to replace, one of `homeCachePaths({ home }).hygiene`'s files
  * @returns the path written, or why nothing was
  */
 export function writeHygieneDocument({

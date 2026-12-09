@@ -1,11 +1,12 @@
 /**
  * The effectful shell for `outlook attachment`: parse (pure), bind a read session, fetch one file attachment
  * into the home owner-only, and print where it landed. Apart from `readRun.ts` because it is the one read that
- * WRITES — bytes under `live/outlook/attachments/`.
+ * WRITES — bytes under the home's cache directory (`<cache>/homes/<key>/outlook-attachments/`).
  */
+import { homeCachePaths } from "../../../homeCache.js";
 import { fetchOutlookAttachment } from "../../../live/outlook/attachments.js";
+import { OutlookErrors } from "../../../live/outlook/errors.js";
 import { renderOutlookAttachmentText } from "../../../live/outlook/render.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { parseOutlookAttachmentArgs } from "./core.js";
@@ -37,11 +38,16 @@ export async function runOutlookAttachment({
     deps.warn(session.error.message);
     return EXIT_ERROR;
   }
+  const cache = homeCachePaths({ home });
+  if (cache.isErr()) {
+    deps.warn(OutlookErrors.destinationUnusable({ destination: home, reason: cache.error.message }).message);
+    return EXIT_ERROR;
+  }
   const saved = await fetchOutlookAttachment({
     api: session.value.api,
     maxBytes,
     messageId,
-    root: stateHomePaths({ home }).live.outlook.attachments,
+    root: cache.value.outlookAttachments,
     selector,
     writeBytes: deps.writeBytes,
   });

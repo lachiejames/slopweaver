@@ -7,7 +7,7 @@
  *
  * The log is `$SLOPWEAVER_HOME/queue/withheld.jsonl`. It holds a colleague's question and the bot's draft
  * answer, which is content the door ledger deliberately never records — so this file is written `0600` inside
- * a `0700` directory, the same treatment `live/slack/thread-files` gets for the same reason.
+ * a `0700` directory, the same treatment the cache's `slack/thread-files` gets for the same reason.
  */
 
 import { randomUUID } from "node:crypto";

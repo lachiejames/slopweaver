@@ -88,7 +88,7 @@ reads: two indexes to read beside this list, neither of them the whole of it on 
      content enters that conversation and therefore leaves your machine with it, under egress 2. That is an
      accepted trade, not an oversight; if a thread is too sensitive to send to that host, do not read it here.
    - **It retains the attachments on disk.** Every image, PDF and document it fetches is written under
-     `$SLOPWEAVER_HOME/live/slack/thread-files`, owner-only (`0700` directories, `0600` files), and is not
+     `<cache>/homes/<key>/slack/thread-files` in the OS cache directory (not `$SLOPWEAVER_HOME`), owner-only (`0700` directories, `0600` files), and is not
      cleaned up automatically. They are real Slack files, unredacted, and they persist until you delete them.
 
    It writes nothing to Slack and nothing into the corpus — `refresh` remains bronze's only writer.
@@ -96,7 +96,7 @@ reads: two indexes to read beside this list, neither of them the whole of it on 
    `slack saved` reads your own Later list, which no published API reaches: it opens `/later` in your own
    Chrome through the Playwright relay and keeps, in memory, the `saved.list` response your client fetched.
    It prints pointers (conversation, `ts`, state, permalink), never text, writes none of the list to disk and nothing to Slack,
-   and its output enters the agent host under egress 2 ([saved](../../skills/slack/reference/saved.md)). `slack channel-view <channel-id>`, the console's channel hover window, reads one live history page and each picture's Slack PREVIEW, keeping the previews unredacted and owner-only under `$SLOPWEAVER_HOME/live/slack/channel-media` like `thread-files`; from the console it reaches only your localhost browser, and run in a session its output enters the agent host under egress 2 ([channel-view](../../skills/slack/reference/channel-view.md)).
+   and its output enters the agent host under egress 2 ([saved](../../skills/slack/reference/saved.md)). `slack channel-view <channel-id>`, the console's channel hover window, reads one live history page and each picture's Slack PREVIEW, keeping the previews unredacted and owner-only under `<cache>/homes/<key>/slack/channel-media` in the OS cache directory like `thread-files`; from the console it reaches only your localhost browser, and run in a session its output enters the agent host under egress 2 ([channel-view](../../skills/slack/reference/channel-view.md)).
 
 6. **Linear writes you make** — every `linear` write verb (issues, comments, relations, projects,
    milestones, initiatives, status updates and attachment uploads) writes over the same `linear-token` that
