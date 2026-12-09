@@ -161,7 +161,7 @@ MEASURED, over eight days of review records (the handover that asked where the C
 went): a re-check of the same property after a fix came back `BROKEN` again **367 of 424 times**; the sixth or
 later run of one property on one branch was 23% of all review input, 82% of it `BROKEN`; the `BROKEN` rate
 rose with rounds, 70% on a branch's first diff to 82% past its tenth. The widest chases were docs-alignment
-branches running "every claim this diff adds is true" for 14 to 31 rounds. Repro:
+branches running "every claim this diff adds is true" for 14 to 31 rounds. Repro, over the pre-store tree:
 
 ```bash
 find "$SLOPWEAVER_HOME/orchestration" -maxdepth 2 -name record.json -newermt <start-date> ! -newermt "<end-date> 12:00" -print0 \

@@ -21,6 +21,7 @@ import { CLAUDE_SIGNIN_FLAG_NAMES, parseClaudeSigninArgs } from "../../../../cli
 import { CLAUDE_SPEND_FLAG_NAMES, parseClaudeSpendArgs } from "../../../../cli/commands/claude/spendRun.js";
 import { CLAUDE_TOKEN_FLAG_NAMES, parseClaudeTokenArgs } from "../../../../cli/commands/claude/tokenRun.js";
 import { CLAUDE_WATCH_FLAG_NAMES, parseClaudeWatchArgs } from "../../../../cli/commands/claude/watchArgs.js";
+import { CODEX_ARTIFACT_FLAG_NAMES, parseCodexArtifactArgs } from "../../../../cli/commands/codex/artifactRun.js";
 import { CODEX_BURN_FLAG_NAMES, parseCodexBurnArgs } from "../../../../cli/commands/codex/burnRun.js";
 import { CODEX_EXTEND_FLAG_NAMES, parseCodexExtendArgs } from "../../../../cli/commands/codex/extendArgs.js";
 import {
@@ -138,6 +139,7 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
   "codex route": CODEX_ROUTE_FLAG_NAMES,
   "codex status": CODEX_STATUS_FLAG_NAMES,
   "codex replay-tripwire": CODEX_REPLAY_TRIPWIRE_FLAG_NAMES,
+  "codex artifact": CODEX_ARTIFACT_FLAG_NAMES,
   "codex supersede": CODEX_SUPERSEDE_FLAG_NAMES,
   "codex usage": CODEX_USAGE_FLAG_NAMES,
   "codex watch": CODEX_WATCH_FLAG_NAMES,
@@ -245,6 +247,9 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   "codex replay-tripwire": {
     "--home": ["--home", "/tmp"],
   },
+  "codex artifact": {
+    "--home": ["--home", "/tmp"],
+  },
   "codex supersede": {
     "--artifact": ["--artifact", "some-artifact-id"],
     "--branch": ["--branch", "main"],
@@ -301,6 +306,7 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
   "codex status": ({ fragment }) => parseCodexStatusArgs({ rest: [...fragment] }),
   "codex plugin-sync": ({ fragment }) => parseCodexPluginSyncArgs({ rest: [...fragment] }),
   "codex replay-tripwire": ({ fragment }) => parseCodexReplayTripwireArgs({ rest: ["artifact-1", ...fragment] }),
+  "codex artifact": ({ fragment }) => parseCodexArtifactArgs({ rest: ["artifact-1", ...fragment] }),
   "codex supersede": ({ fragment }) => parseCodexSupersedeArgs({ rest: [...fragment] }),
   "codex usage": ({ fragment }) => parseCodexUsageArgs({ rest: [...fragment] }),
   "codex watch": ({ fragment }) => parseCodexWatchArgs({ rest: [...fragment] }),

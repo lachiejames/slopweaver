@@ -79,10 +79,10 @@ export interface SessionsStateHomePaths {
   /**
    * `$home/handovers` — the orchestration docs, one markdown file each with YAML front-matter.
    *
-   * A SIBLING of `orchestration/`, never inside it, and the separation is load-bearing rather than tidy.
-   * The Codex tripwire treats any read of the orchestration tree as a pass having lost the task — there is
-   * nothing in another pass's directory but old verdicts — so a doc living there would make every pass abort
-   * on reading its own brief. `docs/constraints/coupled-claims.md` records the pair.
+   * Outside every pass evidence root (`passEvidenceRoots`, `./preStorePassTree.ts`), and the separation
+   * is load-bearing rather than tidy. The Codex tripwire treats any read of those trees as a pass having lost the
+   * task — there is nothing in another pass's artifact but old verdicts — so a doc living there would make every
+   * pass abort on reading its own brief. `docs/constraints/coupled-claims.md` records the pair.
    */
   readonly handovers: string;
   /**
@@ -129,14 +129,13 @@ export interface SessionsStateHomePaths {
    *
    * A SIBLING of `handovers/` rather than a file inside each doc, for the reason the board itself is a scan
    * rather than an index: a doc is hand-edited in a text editor, and state written back into it would be lost
-   * or conflicted the first time that happened. It is also outside `orchestration/`, because the Codex
-   * tripwire treats any read of that tree as a pass having lost its task.
+   * or conflicted the first time that happened. It is also outside every pass evidence root, because the Codex
+   * tripwire treats any read of those trees as a pass having lost its task.
    *
    * This is the durable tier of the execution design. A compaction erases the context window; it cannot touch
    * this.
    */
   readonly runs: string;
-  readonly orchestration: string;
   /**
    * `$home/cmux-event-cursor.json` — the RETIRED file that once held the highest cmux event sequence number a
    * supervisor had folded. An import address only: nothing writes it.
@@ -299,7 +298,6 @@ export function sessionsStateHomePaths({ home }: { home: string }): SessionsStat
     fleetHealthShownJson: join(home, "hand-steps", "fleet-health-shown.json"),
     cmuxNotificationFilterSh: join(home, "hooks", "cmux-notification-filter.sh"),
     cmuxNotificationDecisionsJsonl: join(home, "hooks", "cmux-notification-decisions.jsonl"),
-    orchestration: join(home, "orchestration"),
     runs: join(home, "runs"),
     ...grantPaths({ home }),
     sessions: join(home, "sessions"),

@@ -100,9 +100,9 @@ later re-labels rows that are all still here.
 Three smaller shapes worth knowing before reading the DDL. `run` stores the fold (`phase`, `branch`,
 `writer_session`, `doc_hash`) AND every journal line as a `run_event`, because the fold is not stable — a
 new `RunEvent` member changes what an August journal means — and `derived_at` says which of the two a reader
-is looking at. `codex_pass` holds one row per pass with its `record.json` whole and its `artifact.md`
-inline, and nothing else: `orchestration/` is 875,337 files and 16 GB, of which 692,581 are `.ts`, `.js` or
-`.map` inside a `.scratch` sibling — copies of code already in git, the scratch tier that never lands. And
+is looking at. `codex_pass` is a pass's only copy (exact record bytes, artifact inline, cached after the row lands);
+`codex_review_attempt` holds review claims. Nothing writes `orchestration/`, which the codex leg reads: 875,337
+files, 16 GB, 692,581 of them `.ts`/`.js`/`.map` in a `.scratch` sibling, code already in git. And
 the grants table is `grant_row`, not `grant`, which is forced rather than chosen: `GRANT` is reserved, and
 `storeTableGrantStatements` builds `grant select on <table> to …` as raw unquoted SQL over every declared
 name, so a table called `grant` would break the apply loop AFTER the migration had already succeeded.

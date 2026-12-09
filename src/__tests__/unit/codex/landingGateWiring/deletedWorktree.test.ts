@@ -19,8 +19,8 @@ import { treeFingerprint } from "../../../../codex/fingerprint.js";
 import { commitTreeFingerprint, resolveRepoRoot } from "../../../../codex/gitDiff.js";
 import { readLocalCodexLoop } from "../../../../codex/landingGateRun.js";
 import type { LocalCodexLoopRead } from "../../../../codex/landingGateTypes.js";
+import type { CodexArtifactRecord } from "../../../../codex/types.js";
 import { unwrap } from "../../../../lib/result.js";
-import { stateHomePaths } from "../../../../stateHome.js";
 import { memoryCodexSignInPort } from "../../../codexSignInFixture.js";
 import {
   memoryFallbackRegisterPort,
@@ -29,12 +29,12 @@ import {
 } from "../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../../landingRegistersFixture.js";
 import { gitInTemp } from "../../../tempGitRepo.js";
-import { BASE_SHA, homes, REAL_GIT, REPO, scratchHome } from "./harness.js";
+import { BASE_SHA, homes, passPortFor, REAL_GIT, REPO, recordPass, scratchHome } from "./harness.js";
 
 const NO_PLAN = "no planning pass has run on this branch — nothing planned the work before it was written";
 const NO_REVIEW = "no general review pass has run on this branch — the diff has never been read by the second brain";
 
-/** One pass record, written where a real pass leaves it; `originRepository` omitted writes a pre-binding record. */
+/** One pass record, published where a real pass leaves it; `originRepository` omitted publishes a pre-binding record. */
 function writeRecord({
   home,
   id,
@@ -51,15 +51,12 @@ function writeRecord({
   repoRoot: string;
   tree: { branch: string; dirtyBytes: number; fingerprint: string; headSha: string; treeSha: string };
   verdict: string;
-}): void {
-  const run = join(stateHomePaths({ home }).orchestration, id);
-  mkdirSync(run, { recursive: true });
-  writeFileSync(join(run, "artifact.md"), `# ${id}\n`);
+}): Promise<void> {
   const scope =
     mode === "plan" ? { mode, pass: "p1" } : { mode, pass: "r1", property: { id: "r1-01", statement: "s" } };
-  writeFileSync(
-    join(run, "record.json"),
-    JSON.stringify({
+  return recordPass({
+    home,
+    record: {
       artifactId: id,
       attempts: [],
       bound: { conclusionWindowMs: 150, totalMs: 1000, warnAfterMs: 850 },
@@ -82,8 +79,8 @@ function writeRecord({
       schemaVersion: 1,
       scope,
       tree,
-    }),
-  );
+    } as unknown as CodexArtifactRecord,
+  });
 }
 
 /** A `main` checkout whose `origin` is {@link REPO}, plus an `authoring` worktree with one commit on `feature`. */
@@ -118,7 +115,7 @@ function repoWithWorktree({ label }: { label: string }): {
 }
 
 /** A READY plan (STALE against the head) and a CLEAN review (CURRENT at `reviewedSha`), both recorded in `repoRoot`. */
-function writeLoop({
+async function writeLoop({
   home,
   originRepository,
   repoRoot,
@@ -130,10 +127,10 @@ function writeLoop({
   repoRoot: string;
   reviewedSha: string;
   cwd: string;
-}): void {
+}): Promise<void> {
   const atHead = unwrap(commitTreeFingerprint({ commit: reviewedSha, cwd }));
   const before = treeFingerprint({ dirtyPatch: "", headSha: reviewedSha, treeSha: `${"9".repeat(38)}ab` });
-  writeRecord({
+  await writeRecord({
     home,
     id: "plan",
     mode: "plan",
@@ -148,7 +145,7 @@ function writeLoop({
     },
     verdict: "READY",
   });
-  writeRecord({
+  await writeRecord({
     home,
     id: "review",
     mode: "review",
@@ -172,6 +169,7 @@ function readFrom({ cwd, home, headSha }: { cwd: string; home: string; headSha: 
     fallbackPort: memoryFallbackRegisterPort(),
     head: { baseSha: BASE_SHA, branch: "feature", headSha, repository: REPO },
     home,
+    passPort: passPortFor({ home }),
     signInPort: memoryCodexSignInPort(),
     supersessions: memorySupersessionPort(),
   });
@@ -190,7 +188,7 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
     const home = scratchHome({ label: "gone" });
     const { authoring, authoringRoot, headSha, main } = repoWithWorktree({ label: "gone" });
     const mainRoot = unwrap(resolveRepoRoot({ cwd: main }));
-    writeLoop({ cwd: authoring, home, originRepository: REPO, repoRoot: authoringRoot, reviewedSha: headSha });
+    await writeLoop({ cwd: authoring, home, originRepository: REPO, repoRoot: authoringRoot, reviewedSha: headSha });
 
     const whileStanding = verdictOf({ read: await readFrom({ cwd: main, headSha, home }) });
     gitInTemp({ args: ["worktree", "remove", "--force", authoring], cwd: main });
@@ -204,7 +202,7 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
     const home = scratchHome({ label: "gone-ancestor" });
     const { authoring, authoringRoot, headSha: reviewedSha, main } = repoWithWorktree({ label: "gone-ancestor" });
     const mainRoot = unwrap(resolveRepoRoot({ cwd: main }));
-    writeLoop({ cwd: authoring, home, originRepository: REPO, repoRoot: authoringRoot, reviewedSha });
+    await writeLoop({ cwd: authoring, home, originRepository: REPO, repoRoot: authoringRoot, reviewedSha });
     gitInTemp({ args: ["commit", "--allow-empty", "-m", "a later commit"], cwd: authoring });
     const headSha = gitInTemp({ args: ["rev-parse", "HEAD"], cwd: authoring }).trim();
     gitInTemp({ args: ["worktree", "remove", "--force", authoring], cwd: main });
@@ -219,7 +217,13 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
   it("stay NOT RUN when they were written before the origin binding existed", async () => {
     const home = scratchHome({ label: "gone-legacy" });
     const { authoring, authoringRoot, headSha, main } = repoWithWorktree({ label: "gone-legacy" });
-    writeLoop({ cwd: authoring, home, originRepository: undefined, repoRoot: authoringRoot, reviewedSha: headSha });
+    await writeLoop({
+      cwd: authoring,
+      home,
+      originRepository: undefined,
+      repoRoot: authoringRoot,
+      reviewedSha: headSha,
+    });
     gitInTemp({ args: ["worktree", "remove", "--force", authoring], cwd: main });
 
     expect(verdictOf({ read: await readFrom({ cwd: main, headSha, home }) }).failures).toEqual([NO_PLAN, NO_REVIEW]);
@@ -228,7 +232,13 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
   it("stay NOT RUN when their binding names another repository, though this clone holds the same commit", async () => {
     const home = scratchHome({ label: "gone-fork" });
     const { authoring, authoringRoot, headSha, main } = repoWithWorktree({ label: "gone-fork" });
-    writeLoop({ cwd: authoring, home, originRepository: "fork/widget", repoRoot: authoringRoot, reviewedSha: headSha });
+    await writeLoop({
+      cwd: authoring,
+      home,
+      originRepository: "fork/widget",
+      repoRoot: authoringRoot,
+      reviewedSha: headSha,
+    });
     gitInTemp({ args: ["worktree", "remove", "--force", authoring], cwd: main });
 
     expect(verdictOf({ read: await readFrom({ cwd: main, headSha, home }) }).failures).toEqual([NO_PLAN, NO_REVIEW]);
@@ -237,7 +247,13 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
   it("stay NOT RUN when a malformed binding is recorded", async () => {
     const home = scratchHome({ label: "gone-malformed" });
     const { authoring, authoringRoot, headSha, main } = repoWithWorktree({ label: "gone-malformed" });
-    writeLoop({ cwd: authoring, home, originRepository: `${REPO}/..`, repoRoot: authoringRoot, reviewedSha: headSha });
+    await writeLoop({
+      cwd: authoring,
+      home,
+      originRepository: `${REPO}/..`,
+      repoRoot: authoringRoot,
+      reviewedSha: headSha,
+    });
     gitInTemp({ args: ["worktree", "remove", "--force", authoring], cwd: main });
 
     expect(verdictOf({ read: await readFrom({ cwd: main, headSha, home }) }).failures).toEqual([NO_PLAN, NO_REVIEW]);
@@ -246,7 +262,7 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
   it("stay NOT RUN when they recorded a head that is not the pull request's head or an ancestor of it", async () => {
     const home = scratchHome({ label: "gone-sibling" });
     const { authoring, authoringRoot, headSha: siblingSha, dir, main } = repoWithWorktree({ label: "gone-sibling" });
-    writeLoop({ cwd: authoring, home, originRepository: REPO, repoRoot: authoringRoot, reviewedSha: siblingSha });
+    await writeLoop({ cwd: authoring, home, originRepository: REPO, repoRoot: authoringRoot, reviewedSha: siblingSha });
     gitInTemp({ args: ["worktree", "remove", "--force", authoring], cwd: main });
     // The pull request's `feature` is a different line of work, cut from main, so the recorded commit is held
     // here yet is no ancestor of the head being landed.
@@ -271,9 +287,23 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
     for (const { embedded, file, label } of variants) {
       const home = scratchHome({ label });
       const { authoring, authoringRoot, headSha, main } = repoWithWorktree({ label });
-      writeLoop({ cwd: authoring, home, originRepository: REPO, repoRoot: authoringRoot, reviewedSha: headSha });
-      // Replace the Codex review with a Claude receipt, so only the receipt can supply the review half.
-      rmSync(join(stateHomePaths({ home }).orchestration, "review"), { force: true, recursive: true });
+      // Only the plan is recorded: the Codex review is replaced by a Claude receipt below, so only the receipt can
+      // supply the review half.
+      await writeRecord({
+        home,
+        id: "plan",
+        mode: "plan",
+        originRepository: REPO,
+        repoRoot: authoringRoot,
+        tree: {
+          branch: "feature",
+          dirtyBytes: 0,
+          fingerprint: treeFingerprint({ dirtyPatch: "", headSha, treeSha: `${"9".repeat(38)}ab` }).digest,
+          headSha,
+          treeSha: `${"9".repeat(38)}ab`,
+        },
+        verdict: "READY",
+      });
       const now = unwrap(commitTreeFingerprint({ commit: headSha, cwd: authoring }));
       const request = {
         baseRef: "origin/main",
@@ -323,6 +353,7 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
         fallbackPort,
         head: { baseSha: BASE_SHA, branch: "feature", headSha, repository: REPO },
         home,
+        passPort: passPortFor({ home }),
         signInPort: memoryCodexSignInPort(),
         supersessions: memorySupersessionPort(),
       });
@@ -351,7 +382,7 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
     gitInTemp({ args: ["commit", "-am", "work main never saw"], cwd: clone });
     const unfetched = gitInTemp({ args: ["rev-parse", "HEAD"], cwd: clone }).trim();
     const cloneRoot = unwrap(resolveRepoRoot({ cwd: clone }));
-    writeLoop({ cwd: clone, home, originRepository: REPO, repoRoot: cloneRoot, reviewedSha: unfetched });
+    await writeLoop({ cwd: clone, home, originRepository: REPO, repoRoot: cloneRoot, reviewedSha: unfetched });
     rmSync(clone, { force: true, recursive: true });
 
     expect(gitInTemp({ args: ["cat-file", "-t", headSha], cwd: main }).trim()).toBe("commit");
@@ -361,7 +392,7 @@ describe("a deleted worktree's plan and review", REAL_GIT, () => {
   it("stay NOT RUN when the recorded path now holds a checkout of ANOTHER repository", async () => {
     const home = scratchHome({ label: "gone-reused" });
     const { authoring, authoringRoot, headSha, main } = repoWithWorktree({ label: "gone-reused" });
-    writeLoop({ cwd: authoring, home, originRepository: REPO, repoRoot: authoringRoot, reviewedSha: headSha });
+    await writeLoop({ cwd: authoring, home, originRepository: REPO, repoRoot: authoringRoot, reviewedSha: headSha });
     gitInTemp({ args: ["worktree", "remove", "--force", authoring], cwd: main });
     // The path exists again, so it is judged by today's qualification, which a foreign `origin` fails.
     mkdirSync(authoring, { recursive: true });

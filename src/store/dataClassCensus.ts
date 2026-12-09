@@ -94,6 +94,7 @@ const UNCLASSIFIED_TABLE_GROUPS: readonly UnclassifiedTableGroup[] = [
       "codex_fallback_receipt",
       "codex_fallback_request",
       "codex_pass",
+      "codex_review_attempt",
       "door_event",
       "fleet_journal_event",
       "grant_row",

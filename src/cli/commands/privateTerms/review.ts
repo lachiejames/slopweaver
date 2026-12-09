@@ -42,7 +42,6 @@ import {
   type PrivateTermReviewReceipt,
 } from "../../../outbound/privateTermReview/types.js";
 import { candidateFromCodexRecord, type PageReviewCandidate } from "../../../pages/review.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
@@ -65,9 +64,9 @@ export interface PrivateTermsReviewDeps {
   readonly newId: () => string;
   /** One Codex pass record by artifact id: undefined when the id names none, an error when it is unreadable. */
   readonly readPass: (args: {
-    orchestrationRoot: string;
+    home: string;
     artifactId: string;
-  }) => Result<CodexArtifactRecord | undefined, { readonly message: string }>;
+  }) => Promise<Result<CodexArtifactRecord | undefined, { readonly message: string }>>;
   /** Every bound Claude fallback receipt in the store. */
   readonly scanFallback: (args: { home: string }) => Promise<Result<FallbackReceiptScan, FallbackStoreError>>;
 }
@@ -229,7 +228,7 @@ async function candidateFor({
   home: string;
   reviewId: string;
 }): Promise<Result<PageReviewCandidate, PrivateTermReviewError>> {
-  const pass = deps.readPass({ artifactId: reviewId, orchestrationRoot: stateHomePaths({ home }).orchestration });
+  const pass = await deps.readPass({ artifactId: reviewId, home });
   if (pass.isErr()) {
     return err(PrivateTermReviewErrors.reviewUnusable({ reviewId, why: pass.error.message }));
   }

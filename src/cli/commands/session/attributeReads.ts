@@ -6,7 +6,6 @@
  */
 import { basename, dirname } from "node:path";
 
-import type { IngestError } from "#lib/ingestError.js";
 import type { Logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
 
@@ -22,7 +21,6 @@ import { type SnapshotPreparer, type SpawnedSeat, spawnedSeatsOf } from "../../.
 import type { AttributionCoverage } from "../../../sessions/attributionRender.js";
 import { parseSessionLog } from "../../../sessions/session.js";
 import type { SpendScan } from "../../../sessions/spendStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import type { AttributeRequest } from "./attributeRequest.js";
 
 /** Milliseconds in a day: the transcript walk opens files modified up to a day before the window, as `session spend`'s. */
@@ -34,7 +32,7 @@ export interface SessionAttributeDeps {
   readonly nowIso: () => string;
   readonly readTranscripts: (request: { projectsDir: string; sinceMs: number }) => Result<SpendScan>;
   readonly readLedger: (request: { home: string }) => Result<string>;
-  readonly readPasses: (request: { orchestrationRoot: string }) => Result<LedgerScan, IngestError>;
+  readonly readPasses: (request: { home: string }) => Promise<Result<LedgerScan, { readonly message: string }>>;
   readonly readPlans: (request: { home: string }) => Promise<Result<readonly RegisteredPlan[], PlanRegisterError>>;
   readonly lookupThreads: (request: {
     plans: readonly RegisteredPlan[];
@@ -192,17 +190,12 @@ export async function measureAttribution({
     return err(AttributionErrors.readFailed({ detail: scanned.error.join("; "), source: "the transcript corpus" }));
   }
   scanned.value.problems.forEach((problem) => step.gaps.push(`transcript: ${problem}`));
-  const passes = deps.readPasses({ orchestrationRoot: stateHomePaths({ home: request.home }).orchestration });
+  const passes = await deps.readPasses({ home: request.home });
   if (passes.isErr()) {
     return err(AttributionErrors.readFailed({ detail: passes.error.message, source: "the Codex pass ledger" }));
   }
   if (passes.value.unreadable > 0) {
     step.gaps.push(`${String(passes.value.unreadable)} Codex pass record(s) would not parse`);
-  }
-  if (passes.value.withoutSidecar > 0) {
-    notes.push(
-      `${String(passes.value.withoutSidecar)} Codex pass(es) predate the pass record and are counted nowhere — a window reaching back before the record existed undercounts passes`,
-    );
   }
   const records = passes.value.records.filter((record) => passInWindow({ record, window: request.window }));
   const spawns = spawnsOf(step);

@@ -63,7 +63,7 @@ export interface LedgerEntry {
    * Which ARM this pass belongs to, taken from the record's own `scope.mode`.
    *
    * Not derived from {@link pass}'s `p`/`r` prefix, which is what {@link loopFailures} used to read. The two
-   * agree in every record the tool writes, but `scanPassRecords` shallow-decodes disk JSON, so a record
+   * agree in every record the tool writes, but `decodePassRecord` shallow-decodes a stored record, so one
    * pairing `pass: "p1"` with `mode: "review"` parses fine — and a prefix test then counted it as the plan
    * the floor requires. Found by a Codex review of this gate.
    */
@@ -485,15 +485,15 @@ export interface BranchLedger {
 /**
  * `formatPassOutcomeContext`, degraded rather than crashing.
  *
- * `scanPassRecords` only shallow-decodes disk JSON — it checks that `outcome` is an object, not that every
+ * `decodePassRecord` only shallow-decodes a stored record — it checks that `outcome` is an object, not that every
  * field the formatter reads actually exists (a legacy record can have `answer.blockers` genuinely absent,
- * for instance). This is the one call site that hands the formatter a record read from disk rather than one
+ * for instance). This is the one call site that hands the formatter a record read from the store rather than one
  * this process just constructed, so it is the one place a malformed shape can reach it. A crash here would
  * take down `codex status` and, upstream of it, `codex status --check` — before the merge-gate logic that
  * override even runs. The gap is surfaced rather than silently absorbed: a reader sees that context could
  * not be composed, not a row that quietly looks like a clean result.
  *
- * @param record the pass record, as read from disk
+ * @param record the pass record, as read from the store
  * @returns the composed context, or a note that it could not be composed
  */
 function safeOutcomeContext({ record }: { record: CodexArtifactRecord }): string | undefined {
@@ -505,7 +505,7 @@ function safeOutcomeContext({ record }: { record: CodexArtifactRecord }): string
 }
 
 /**
- * A review record's own answer summary, read through `unknown` because `scanPassRecords` shallow-decodes disk JSON.
+ * A review record's own answer summary, read through `unknown` because `decodePassRecord` decodes only shallowly.
  *
  * @param record the pass record, as read from disk
  * @returns the summary of an answered review, else `undefined`

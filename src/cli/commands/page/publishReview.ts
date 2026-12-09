@@ -7,12 +7,8 @@
  * fact, not a policy refusal: the hatch does not turn it into a waiver. Kept out of `./publishRun.ts` so the verb's
  * shell stays a sequence of steps.
  */
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-
-import { RECORD_FILENAME } from "../../../codex/artifactStore.js";
 import { fallbackRegisterPort } from "../../../codex/fallbackPort.js";
-import { isArtifactIdShape, readPassRecord } from "../../../codex/ledgerStore.js";
+import { type CodexPassPort, codexPassPort } from "../../../codex/passPort.js";
 import type { CodexArtifactRecord } from "../../../codex/types.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
@@ -23,33 +19,31 @@ import { fragmentSha256, preparedCommitFacts, readPreparationAt } from "../../..
 import { type PageReviewReads, resolvePageReviews } from "../../../pages/reviewResolve.js";
 
 /**
- * Read one cited Codex pass. The ledger's own reader answers `undefined` for a corrupt record as well as an absent
- * one, which is right for a scan and wrong here: a corrupt pass named by `--review` refuses as unreadable rather
- * than reading as "no such review".
+ * Read one cited Codex pass from the store. A corrupt row named by `--review` refuses as unreadable and an unreachable
+ * store as unavailable, rather than either reading as "no such review".
  *
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
+ * @param home the Slopweaver home whose store holds the passes
  * @param artifactId the cited id
- * @returns the record, `undefined` when no record file exists for the id, or the unreadable refusal
+ * @param port the pass register read; the store's own unless a test hands it another
+ * @returns the record, `undefined` when no row carries the id, or the refusal
  */
-export function readCitedPass({
-  orchestrationRoot,
+export async function readCitedPass({
+  home,
   artifactId,
+  port = codexPassPort(),
 }: {
-  orchestrationRoot: string;
+  home: string;
   artifactId: string;
-}): Result<CodexArtifactRecord | undefined, PageReviewError> {
-  const record = readPassRecord({ artifactId, orchestrationRoot });
-  if (record !== undefined) {
-    return ok(record);
+  port?: CodexPassPort;
+}): Promise<Result<CodexArtifactRecord | undefined, PageReviewError>> {
+  const read = await port.read({ artifactId, home });
+  if (read.isOk()) {
+    return ok(read.value);
   }
-  if (!isArtifactIdShape({ artifactId })) {
-    return ok(undefined);
+  if (read.error.code === "CODEX_PASS_RECORD_UNREADABLE") {
+    return err(PageReviewErrors.reviewUnreadable({ path: `codex_pass/${artifactId}`, reviewId: artifactId }));
   }
-  const path = join(orchestrationRoot, artifactId, RECORD_FILENAME);
-  if (!existsSync(path)) {
-    return ok(undefined);
-  }
-  return err(PageReviewErrors.reviewUnreadable({ path, reviewId: artifactId }));
+  return err(PageReviewErrors.passStoreUnavailable({ detail: read.error.message, reviewId: artifactId }));
 }
 
 /**

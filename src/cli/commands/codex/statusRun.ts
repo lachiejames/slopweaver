@@ -23,18 +23,16 @@
 
 import { readCodexAccountsLive } from "../../../codex/accountLive.js";
 import { type CheckoutLandingFloor, checkoutLandingFloor } from "../../../codex/checkoutLandingFloor.js";
-import { worktreeDiffsForBranch } from "../../../codex/diffsNow.js";
 import type { FallbackReceiptScan } from "../../../codex/fallbackDocuments.js";
-import { fallbackLedgerEntries } from "../../../codex/fallbackPlan.js";
 import { type FallbackRegisterPort, fallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import { shortDigest, type TreeFingerprint } from "../../../codex/fingerprint.js";
 import { type CodexFleetCap, currentCodexFleetCap } from "../../../codex/fleetCap.js";
 import { codexFleetCapPort } from "../../../codex/fleetCapPort.js";
-import { captureTreeFingerprint } from "../../../codex/gitDiff.js";
-import { ledgerForBranch } from "../../../codex/ledger.js";
+import type { ledgerForBranch } from "../../../codex/ledger.js";
 import { renderLedger } from "../../../codex/ledgerRender.js";
 import type { LedgerScan } from "../../../codex/ledgerStore.js";
-import { type OtherCheckoutPassSummary, otherCheckoutPassSummary } from "../../../codex/otherCheckoutPasses.js";
+import type { OtherCheckoutPassSummary } from "../../../codex/otherCheckoutPasses.js";
+import { type CodexPassPort, codexPassPort } from "../../../codex/passPort.js";
 import { renderPolicyRefusalLines, summarizePolicyRefusals } from "../../../codex/policyRefusalSummary.js";
 import { codexSignInPort } from "../../../codex/signInPort.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
@@ -51,7 +49,7 @@ import { booleanFlagsOf, type FlagSpec, type ParsedFlags, parseFlags, stringFlag
 import { leftoverReportLines } from "./leftoverReport.js";
 import { codexRepoRoot, reportedBranch } from "./repoScope.js";
 import { statusContextLines } from "./statusContextLines.js";
-import { readStatusEvidence } from "./statusEvidence.js";
+import { foldStatusLedger, otherCheckoutsOf, readStatusEvidence } from "./statusEvidence.js";
 
 /** How many argv entries precede a verb's own flags (`node`, `slopweaver`, `codex`, `status`). */
 const VERB_ARG_OFFSET = 4;
@@ -140,6 +138,7 @@ export async function runCodexStatus(argv: readonly string[]): Promise<number> {
     // The verb's own shell is the composition root that names the production fallback port.
     fallbackPort: fallbackRegisterPort(),
     home: stringFlag({ name: "home", parsed: parsed.value }),
+    passPort: codexPassPort(),
     repoRoot: repoRoot.value,
     // The verb's composition root: the one place the production supersession port is named.
     supersessions: supersessionPort(),
@@ -251,7 +250,6 @@ function printReport({
     branch,
     entries: ledger.entries,
     headSha: now?.headSha,
-    withoutSidecar: scan.withoutSidecar,
     unattributed: ledger.unattributed,
     unplaceable: ledger.unplaceable,
     unreadable: scan.unreadable,
@@ -302,6 +300,7 @@ async function renderStatus({
   fallbackPort,
   home,
   branchFlag,
+  passPort,
   repoRoot,
   check,
   supersessions,
@@ -309,6 +308,7 @@ async function renderStatus({
   fallbackPort: FallbackRegisterPort;
   home: string | undefined;
   branchFlag: string | undefined;
+  passPort: CodexPassPort;
   repoRoot: string;
   /** Refuse rather than report: exit non-zero when the loop is incomplete. */
   check: boolean;
@@ -320,40 +320,36 @@ async function renderStatus({
     return branch;
   }
   const resolvedHome = resolveHome({ named: home });
-  const evidence = await readStatusEvidence({ branch, fallbackPort, home: resolvedHome, repoRoot, supersessions });
+  const evidence = await readStatusEvidence({
+    branch,
+    fallbackPort,
+    home: resolvedHome,
+    passPort,
+    repoRoot,
+    supersessions,
+  });
   if (typeof evidence === "number") {
     return evidence;
   }
-  const { receipts, retired, scan } = evidence;
-  const captured = captureTreeFingerprint({ cwd: repoRoot });
-  const now = captured.isOk() ? captured.value : undefined;
-  // The SAME fold the landing verbs read (`landingGateRun.ts`): a Claude fallback receipt is a review or plan
-  // row here exactly as it is there, so `codex status` never reports a floor `github enqueue` would then refuse.
-  const ledger = ledgerForBranch({
-    branch,
-    diffsNow: worktreeDiffsForBranch({ branch, records: scan.records, repoRoot }),
-    fallbackEntries: fallbackLedgerEntries({ branch, now, repoRoot, scan: receipts }),
-    now,
-    records: scan.records,
-    repoRoot,
-    supersessions: retired,
-  });
+  const { receipts, scan } = evidence;
+  const { ledger, now } = foldStatusLedger({ branch, evidence, repoRoot });
   // The verb's own shell, beside the real live account read: the composition root that names the production port.
   const signInPort = codexSignInPort();
   const cap = await readFleetCap({ home: resolvedHome, signInPort });
-  // Advisory only: the table stays this checkout's, and the line says where else the branch's rows are.
-  const otherCheckouts = otherCheckoutPassSummary({
-    branch,
-    fallbackScan: receipts,
-    ownRoot: repoRoot,
-    records: scan.records,
-    supersessions: retired,
-  });
+  const otherCheckouts = otherCheckoutsOf({ branch, evidence, repoRoot });
   printReport({ branch, cap, ledger, now, otherCheckouts, receipts, repoRoot, scan });
   if (!check) {
     return EXIT_OK;
   }
-  return enforceLandingFloor({ branch, fallbackPort, home: resolvedHome, repoRoot, signInPort, supersessions });
+  return enforceLandingFloor({
+    branch,
+    fallbackPort,
+    home: resolvedHome,
+    passPort,
+    repoRoot,
+    signInPort,
+    supersessions,
+  });
 }
 
 /**
@@ -369,6 +365,7 @@ async function enforceLandingFloor({
   branch,
   fallbackPort,
   home,
+  passPort,
   repoRoot,
   signInPort,
   supersessions,
@@ -376,13 +373,13 @@ async function enforceLandingFloor({
   branch: string;
   fallbackPort: FallbackRegisterPort;
   home: string;
+  passPort: CodexPassPort;
   repoRoot: string;
   signInPort: ReturnType<typeof codexSignInPort>;
   supersessions: SupersessionPort;
 }): Promise<number> {
-  return enforceLoop({
-    floor: await checkoutLandingFloor({ branch, cwd: repoRoot, fallbackPort, home, signInPort, supersessions }),
-  });
+  const request = { branch, cwd: repoRoot, fallbackPort, home, passPort, signInPort, supersessions };
+  return enforceLoop({ floor: await checkoutLandingFloor(request) });
 }
 
 export const codexStatusCommand = defineCommand({ run: runCodexStatus });

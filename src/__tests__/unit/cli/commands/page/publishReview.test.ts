@@ -3,16 +3,19 @@
  * WAIVED record rather than a silent page, a false citation refuses with its own message, and a cut that moved
  * since its review needs `--review-changed`.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { pagePublishReview, readCitedPass } from "../../../../../cli/commands/page/publishReview.js";
 import type { CodexArtifactRecord } from "../../../../../codex/types.js";
 import { ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { PageReviewErrors } from "../../../../../pages/reviewErrors.js";
 import type { PageReviewReads } from "../../../../../pages/reviewResolve.js";
+import {
+  CODEX_PASS_FIXTURE_OUTAGE,
+  memoryCodexPassPort,
+  memoryCodexPassStore,
+  unavailableCodexPassPort,
+} from "../../../../codexPassFixture.js";
 import {
   FIXTURE_DIFF_SHA,
   FIXTURE_FRAGMENT_SHA,
@@ -26,7 +29,7 @@ const NOW = "2026-11-03T07:00:00.000Z";
 function reads({ passes = {} }: { passes?: Record<string, CodexArtifactRecord> }): PageReviewReads {
   return {
     commitFacts: () => ok({ diffSha256: FIXTURE_DIFF_SHA, fragmentSha256: FIXTURE_FRAGMENT_SHA }),
-    readPass: ({ artifactId }) => ok(passes[artifactId]),
+    readPass: ({ artifactId }) => Promise.resolve(ok(passes[artifactId])),
     readPreparation: () => ok(fixturePreparation()),
     scanFallback: async () =>
       ok({
@@ -96,26 +99,29 @@ describe("pagePublishReview", () => {
 });
 
 describe("readCitedPass", () => {
-  let root = "";
+  const HOME = "/no/home/is/read";
+  const PASS_ID = "00000000-0000-4000-8000-0000000000a9";
 
-  beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "sw-cited-"));
+  it("answers no record for an id the store holds no row for, so the fallback store is asked next", async () => {
+    const port = memoryCodexPassPort();
+    expect(unwrap(await readCitedPass({ artifactId: PASS_ID, home: HOME, port }))).toBe(undefined);
+    expect(unwrap(await readCitedPass({ artifactId: "../escape", home: HOME, port }))).toBe(undefined);
   });
 
-  afterEach(() => {
-    rmSync(root, { force: true, recursive: true });
+  it("refuses a row that is stored but will not decode, rather than calling the pass absent", async () => {
+    const store = memoryCodexPassStore();
+    store.rows.set(PASS_ID, { artifactBytes: null, id: PASS_ID, recordBytes: Buffer.from("{not json") });
+    const port = memoryCodexPassPort({ store });
+    expect(unwrapErr(await readCitedPass({ artifactId: PASS_ID, home: HOME, port }))).toStrictEqual(
+      PageReviewErrors.reviewUnreadable({ path: `codex_pass/${PASS_ID}`, reviewId: PASS_ID }),
+    );
   });
 
-  it("answers no record for an id with no record file, so the fallback store is asked next", () => {
-    expect(unwrap(readCitedPass({ artifactId: "pass-9", orchestrationRoot: root }))).toBe(undefined);
-    expect(unwrap(readCitedPass({ artifactId: "../escape", orchestrationRoot: root }))).toBe(undefined);
-  });
-
-  it("refuses a record that is on disk but will not decode, rather than calling the pass absent", () => {
-    mkdirSync(join(root, "pass-1"));
-    writeFileSync(join(root, "pass-1", "record.json"), "{not json");
-    expect(unwrapErr(readCitedPass({ artifactId: "pass-1", orchestrationRoot: root }))).toStrictEqual(
-      PageReviewErrors.reviewUnreadable({ path: join(root, "pass-1", "record.json"), reviewId: "pass-1" }),
+  it("refuses an unreachable store as unavailable, never as no such review", async () => {
+    expect(
+      unwrapErr(await readCitedPass({ artifactId: PASS_ID, home: HOME, port: unavailableCodexPassPort() })),
+    ).toStrictEqual(
+      PageReviewErrors.passStoreUnavailable({ detail: CODEX_PASS_FIXTURE_OUTAGE.message, reviewId: PASS_ID }),
     );
   });
 });

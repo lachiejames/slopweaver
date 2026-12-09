@@ -169,10 +169,10 @@ function marginalLines({ marginal }: { marginal: MarginalPassReading }): readonl
     "  This is VISIBILITY, not a recommendation: nothing here refuses a pass, and a second BROKEN may repeat",
     "  the first rather than add to it — the record schema cannot tell those apart.",
   );
-  if (marginal.historyGap.withoutSidecar > 0 || marginal.historyGap.unreadable > 0) {
+  if (marginal.historyGap.unreadable > 0) {
     lines.push(
-      `  the ordinal is a RECORDED ordinal: ${String(marginal.historyGap.withoutSidecar)} pass(es) predate the sidecar and` +
-        ` ${String(marginal.historyGap.unreadable)} will not parse, so passes may have run that this cannot see`,
+      `  the ordinal is a RECORDED ordinal: ${String(marginal.historyGap.unreadable)} stored pass(es) will not decode,` +
+        " so passes may have run that this cannot see",
     );
   }
   return lines;
@@ -187,11 +187,9 @@ function marginalLines({ marginal }: { marginal: MarginalPassReading }): readonl
 export function renderCodexUsageReport({ report }: { report: CodexUsageReport }): readonly string[] {
   const lines = [
     `codex usage: ${String(report.coverage.records)} recorded pass(es) in ${scopeOf({ report })}`,
-    // Machine-wide, and said so: a pass with no sidecar has no `repoRoot` to scope it by, so these two counts
-    // cannot be narrowed to the checkout on the line above them. Printed unqualified they read as that
-    // checkout's own, which on a machine with one worktree in scope and 277 legacy passes elsewhere is a
-    // three-hundredfold overstatement of what this scope could not see.
-    `  coverage (every checkout — a pass with no sidecar has no checkout to scope it by): ${String(report.coverage.withoutSidecar)} predate the sidecar (ordinary), ${String(report.coverage.unreadable)} will not parse (a fault)`,
+    // Machine-wide, and said so: a record that will not decode has no `repoRoot` to scope it by, so this count
+    // cannot be narrowed to the checkout on the line above. Printed unqualified it would read as that checkout's own.
+    `  coverage (every checkout — an undecodable record has no checkout to scope it by): ${String(report.coverage.unreadable)} will not decode (a fault)`,
     `  unmeasured: ${String(report.unmeasured.incomplete)} of ${String(report.unmeasured.passes)} pass(es) carry an attempt the SDK never reported usage for — ${percent({ fraction: report.unmeasured.fraction })}`,
   ];
   if (report.pricing.kind === "none") {

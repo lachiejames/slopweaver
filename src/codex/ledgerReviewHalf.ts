@@ -67,7 +67,7 @@ function reviewFailures({ entries, cap }: { entries: readonly LedgerEntry[]; cap
   const reviews = entries.filter((entry) => entry.mode === "review" && reviewLaneOfEntry({ entry }) === "general");
   // A review arm answers CLEAN or BROKEN and nothing else. Testing only for "concluded" let a record whose
   // scope says review carry a PLAN's `READY` answer and satisfy the floor without any diff having been read —
-  // `scanPassRecords` shallow-decodes, so scope and outcome are never checked against each other. Found by a
+  // `decodePassRecord` shallow-decodes, so scope and outcome are never checked against each other. Found by a
   // Codex review of this gate. Naming the two verdicts a review can produce closes it without a schema change.
   // A retired wording counts for NOTHING here, in both directions: it cannot block the landing, and it
   // cannot satisfy the floor either. Letting it do the second would turn the verb into a way to keep a

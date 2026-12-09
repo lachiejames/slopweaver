@@ -24,12 +24,30 @@
  * the `scratch` tier of the three-tier rule — reproducible or dead, never a table.
  */
 import { sql } from "drizzle-orm";
-import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 import type { RunPhase } from "../../handover/ledger.js";
 
 import { storeTablePolicies } from "./rls.js";
 import { tsvector } from "./tsvector.js";
+
+/** Postgres `bytea`, which Drizzle has no builder for. postgres.js returns it as a `Buffer`. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
 
 /**
  * Every phase a run can be in, as the tuple `pgEnum` requires.
@@ -162,6 +180,14 @@ export const codexPassTable = pgTable(
     artifact: text("artifact"),
     /** `record.json` verbatim, so a column this table does not have is still recoverable from the row. */
     record: jsonb("record").$type<Readonly<Record<string, unknown>>>().notNull(),
+    /**
+     * The record's exact UTF-8 bytes, which every gate reads. `record` above is jsonb with each NUL stored as
+     * U+FFFD, a searchable copy and never the evidence. NULL marks a row imported before this column existed:
+     * a reader refuses it and names `store import-fleet --only codex`, which fills it from the legacy file.
+     */
+    recordBytes: bytea("record_bytes"),
+    /** The artifact's exact UTF-8 bytes, NULL only where the pass wrote none or the row predates the column. */
+    artifactBytes: bytea("artifact_bytes"),
     searchable: tsvector("searchable").generatedAlwaysAs(
       (): ReturnType<typeof sql> =>
         sql`to_tsvector('english', coalesce(property, '') || ' ' || coalesce(artifact, ''))`,

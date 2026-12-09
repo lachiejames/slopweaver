@@ -27,6 +27,7 @@ import {
 } from "../../../../../devLint/baselineBump.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryCodexPassPort } from "../../../../codexPassFixture.js";
 import { memoryFallbackRegisterPort } from "../../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../../../landingRegistersFixture.js";
 import { gitInTemp, REAL_GIT_SUITE } from "../../../../tempGitRepo.js";
@@ -141,6 +142,7 @@ function askedWithCapOverride({ properties }: { properties: readonly ReviewPrope
     fallbackPort: memoryFallbackRegisterPort(),
     home: homeWithRecord(),
     pass: "r3",
+    passPort: memoryCodexPassPort(),
     properties,
     supersessions: memorySupersessionPort(),
     verb: "codex review",
@@ -180,6 +182,7 @@ describe("refusedByLaneOrCap with the cap's override open", REAL_GIT_SUITE, () =
       fallbackPort: memoryFallbackRegisterPort(),
       home: scratch({ label: "home" }),
       pass: "r3",
+      passPort: memoryCodexPassPort(),
       properties: [WITNESS],
       supersessions: memorySupersessionPort(),
       verb: "codex review",

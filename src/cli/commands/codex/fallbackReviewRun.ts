@@ -22,18 +22,18 @@
 
 import { randomUUID } from "node:crypto";
 
-import { refusalMessage } from "../../../codex/diff.js";
 import { codexErrorLines } from "../../../codex/errors.js";
 import { discardPacket, writeReviewPacket } from "../../../codex/fallbackPacket.js";
 import { type FallbackRegisterPort, fallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import { fallbackRequestText } from "../../../codex/fallbackRequestRead.js";
 import type { ClaudeFallbackReviewRequest } from "../../../codex/fallbackReview.js";
 import { parseFallbackRequest } from "../../../codex/fallbackReviewParse.js";
-import { captureReviewDiffWithProvenance, type ReviewDiff } from "../../../codex/gitDiff.js";
+import type { ReviewDiff } from "../../../codex/gitDiff.js";
 import { liveOriginRepositoryField } from "../../../codex/originBindingLive.js";
+import { codexPassPort } from "../../../codex/passPort.js";
 import { recordedDiffFields } from "../../../codex/patchIdentity.js";
+import { reviewAttemptPort } from "../../../codex/reviewAttemptStoreRows.js";
 import { supersessionPort } from "../../../codex/supersessionStore.js";
-import type { CodexPassTree } from "../../../codex/types.js";
 import { logger } from "../../../lib/logger.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -41,6 +41,7 @@ import { resolveHome } from "../../optionParsers.js";
 import { booleanFlagsOf, type FlagSpec, type ParsedFlags, parseFlags, stringFlagsOf } from "../../parseFlags.js";
 import { readFallbackGround } from "./fallbackCapRead.js";
 import { type PrepareArgs, preparedLines, prepareInputs, stringFlag } from "./fallbackPrepareArgs.js";
+import { captureFallbackScope, type FallbackScope } from "./fallbackPrepareScope.js";
 import { requestGround } from "./fallbackReviewGround.js";
 import { recordFallbackReview } from "./fallbackReviewRecord.js";
 import { repoDirOf } from "./repoScope.js";
@@ -184,41 +185,6 @@ export async function runCodexReviewFallbackOver({
   });
 }
 
-/** The diff and the tree it was cut from, or the exit code to stop on. */
-function captureScope({
-  args,
-  repo,
-}: {
-  args: PrepareArgs;
-  repo: string;
-}): { readonly diff: ReviewDiff; readonly tree: CodexPassTree } | number {
-  // BRACKETED around the diff read, not taken after it. The tree used to be captured once the diff was
-  // already in hand, which reads the checkout as it stands a few git invocations later — the same subject
-  // error `reviewPassProvenance` (`../../../codex/passProvenance.ts`) exists for, on the arm that stands in
-  // for a review when Codex is capped. A receipt binds to the tree its diff was CUT FROM or to nothing.
-  const captured = captureReviewDiffWithProvenance({ base: args.base, cwd: repo, maxBytes: args.maxDiffBytes });
-  if (captured.isErr()) {
-    logger.error({
-      msg: `codex review-fallback prepare: could not capture the review diff: ${captured.error.message}`,
-    });
-    return EXIT_ERROR;
-  }
-  if (captured.value.capture.isErr()) {
-    logger.error({ msg: refusalMessage({ refusal: captured.value.capture.error }) });
-    return EXIT_USAGE;
-  }
-  const tree = captured.value.tree;
-  if (tree === undefined) {
-    logger.error({
-      msg:
-        "codex review-fallback prepare: the checkout moved while the diff was being read, so no single tree " +
-        "describes it and nothing could bind a receipt to one — re-run on a settled tree",
-    });
-    return EXIT_ERROR;
-  }
-  return { diff: captured.value.capture.value, tree };
-}
-
 /**
  * Asked before the request is written: a Claude review spends one of the branch's two general passes exactly as a
  * Codex one does, so a third is refused here as `codex review` refuses it. A fallback is never a witness, so its
@@ -244,6 +210,7 @@ async function refusedAsThirdPass({
     fallbackPort: port,
     home,
     lane: "general",
+    passPort: codexPassPort(),
     supersessions: supersessionPort(),
     verb: "codex review-fallback prepare",
   });
@@ -277,7 +244,7 @@ async function prepare({
   if (typeof fleetGround === "number") {
     return fleetGround;
   }
-  const scope = captureScope({ args, repo });
+  const scope = captureFallbackScope({ base: args.base, maxDiffBytes: args.maxDiffBytes, repo });
   if (typeof scope === "number") {
     return scope;
   }
@@ -285,16 +252,46 @@ async function prepare({
   if (await refusedAsThirdPass({ diff, home, port, tree })) {
     return EXIT_ERROR;
   }
-  const ground = requestGround({ afterRefusal, args, diff, fleetGround, home, tree });
+  const ground = await requestGround({ afterRefusal, args, diff, fleetGround, home, passPort: codexPassPort(), tree });
   if (typeof ground === "number") {
     return ground;
   }
   const createdAtIso = new Date().toISOString();
-  const ledger = claimFallbackAttempt({ args, diffSha256: diff.sha256, home, nowIso: createdAtIso });
+  const ledger = await claimFallbackAttempt({
+    args,
+    attemptPort: reviewAttemptPort(),
+    diffSha256: diff.sha256,
+    home,
+    nowIso: createdAtIso,
+  });
   if (typeof ledger === "number") {
     return ledger;
   }
-  const request: ClaudeFallbackReviewRequest = {
+  const request = buildRequest({ args, createdAtIso, diff, ground, ledger, tree });
+  const code = await persistRequest({ diffText: diff.text, home, json, port, request: withOrigin({ request }) });
+  if (code !== EXIT_OK) {
+    await releaseClaimedSlot({ atIso: createdAtIso, ledger });
+  }
+  return code;
+}
+
+/** The request a prepare writes: the ground, the captured diff, the claimed ledger and the pass it is for. */
+function buildRequest({
+  args,
+  createdAtIso,
+  diff,
+  ground,
+  ledger,
+  tree,
+}: {
+  args: PrepareArgs;
+  createdAtIso: string;
+  diff: ReviewDiff;
+  ground: Exclude<Awaited<ReturnType<typeof requestGround>>, number>;
+  ledger: Exclude<Awaited<ReturnType<typeof claimFallbackAttempt>>, number>;
+  tree: FallbackScope["tree"];
+}): ClaudeFallbackReviewRequest {
+  return {
     ...ground,
     ...recordedDiffFields({ diff }),
     ...fallbackLedgerFields({ ledger }),
@@ -306,12 +303,20 @@ async function prepare({
     schemaVersion: 1,
     tree,
   };
-  const code = await persistRequest({ diffText: diff.text, home, json, port, request: withOrigin({ request }) });
-  if (code !== EXIT_OK) {
-    // No request was stored, so nothing will ever record against the slot this prepare claimed.
-    ledger.held?.settle({ atIso: createdAtIso, attemptId: "", outcome: "release" });
+}
+
+/** Release the slot a prepare claimed when no request was stored, so nothing will ever record against it. */
+async function releaseClaimedSlot({
+  atIso,
+  ledger,
+}: {
+  atIso: string;
+  ledger: Exclude<Awaited<ReturnType<typeof claimFallbackAttempt>>, number>;
+}): Promise<void> {
+  const released = await ledger.held?.settle({ atIso, attemptId: "", outcome: "release" });
+  if (released?.isErr() === true) {
+    logger.error({ msg: `codex review-fallback: the claimed slot was not released: ${released.error.message}` });
   }
-  return code;
 }
 
 /**

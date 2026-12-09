@@ -4,14 +4,15 @@
  *
  * Zero mocks: the ports are the plain in-memory fixtures the landing-floor tests use.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { readBranchLedger } from "../../../../../cli/commands/codex/branchLedgerRead.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import type { CodexPassPort } from "../../../../../codex/passPort.js";
+import { memoryCodexPassPort, memoryCodexPassStore } from "../../../../codexPassFixture.js";
 import { memoryFallbackRegisterPort } from "../../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../../../landingRegistersFixture.js";
 
@@ -31,11 +32,18 @@ function scratchHome(): string {
 }
 
 /** Read the fold for one branch of a fixed checkout under `home`. */
-async function read({ home }: { home: string }): ReturnType<typeof readBranchLedger> {
+async function read({
+  home,
+  passPort = memoryCodexPassPort(),
+}: {
+  home: string;
+  passPort?: CodexPassPort;
+}): ReturnType<typeof readBranchLedger> {
   return readBranchLedger({
     branch: "feature",
     fallbackPort: memoryFallbackRegisterPort(),
     home,
+    passPort,
     repoRoot: "/repo",
     supersessions: memorySupersessionPort(),
   });
@@ -50,12 +58,14 @@ describe("readBranchLedger", () => {
 
   it("refuses when a completed pass record cannot be parsed, rather than folding it as no pass", async () => {
     const home = scratchHome();
-    const run = join(stateHomePaths({ home }).orchestration, "broken-run");
-    mkdirSync(run, { recursive: true });
-    writeFileSync(join(run, "artifact.md"), "# a pass that completed\n");
-    writeFileSync(join(run, "record.json"), "{ this is not json");
+    const store = memoryCodexPassStore();
+    store.rows.set("broken-run", {
+      artifactBytes: new TextEncoder().encode("# published\n"),
+      id: "broken-run",
+      recordBytes: new TextEncoder().encode("{ this is not json"),
+    });
 
-    const ledger = await read({ home });
+    const ledger = await read({ home, passPort: memoryCodexPassPort({ store }) });
     expect(ledger.isErr()).toBe(true);
     expect(ledger._unsafeUnwrapErr().code).toBe("LEDGER_INCOMPLETE");
     expect(ledger._unsafeUnwrapErr().message).toBe(

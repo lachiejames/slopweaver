@@ -84,7 +84,7 @@ export async function admittedRoutedPass({
   route: PassRouteRequest;
   run: (args: AdmittedRoute) => Promise<CompletedPass>;
 }): Promise<PassInvocation> {
-  const admission = admit();
+  const admission = (await admit())();
   if (admittedPass({ admission }) === undefined) {
     return { admission, kind: "refused" };
   }
@@ -93,12 +93,14 @@ export async function admittedRoutedPass({
     return { exitCode: routed, kind: "unrouted" };
   }
   try {
-    // Asked AGAIN, in the same synchronous step that starts the pass, because the fleet read above awaited: the
-    // checkout can move while it does, and a plan pass freezes the tree as it stands when it STARTS, so a proof
-    // minted for HEAD A must not run HEAD B (found by a Codex review). No await separates this admission from the
-    // pass's own freeze, which is main's admit-then-freeze order; a pass that became a duplicate spends nothing,
-    // and the `finally` releases what it reserved.
-    const recheck = admit();
+    // Asked AGAIN, its decision in the same synchronous step that starts the pass, because the fleet read above
+    // awaited: the checkout can move while it does, and a plan pass freezes the tree as it stands when it STARTS, so
+    // a proof minted for HEAD A must not run HEAD B (found by a Codex review). The ledger read awaits first; the key
+    // and the decision do not, so no await separates them from the pass's own freeze, which is main's
+    // admit-then-freeze order. A pass that became a duplicate spends nothing, and the `finally` releases what it
+    // reserved.
+    const decide = await admit();
+    const recheck = decide();
     const admitted = admittedPass({ admission: recheck });
     if (admitted === undefined) {
       return { admission: recheck, kind: "refused" };

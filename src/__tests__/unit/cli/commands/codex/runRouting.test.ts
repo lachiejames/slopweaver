@@ -26,6 +26,7 @@ import type { ReviewProperty } from "../../../../../codex/types.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import type { PlanRegisterPort } from "../../../../../plans/port.js";
 import { homeRuntimeDir, liveRuntimePaths } from "../../../../../stateRuntime.js";
+import { memoryCodexPassPort, memoryReviewAttemptPort } from "../../../../codexPassFixture.js";
 import {
   loggingReservationPort,
   type ReservationRow,
@@ -56,13 +57,15 @@ const PROPERTIES: readonly ReviewProperty[] = [
   { id: "r1-03", statement: "the third falsifiable claim" },
 ];
 
-const ALLOWED: PassAdmit = () => ({ kind: "allowed", reason: "no conclusive duplicate on file" });
+const ALLOWED: PassAdmit = () =>
+  Promise.resolve(() => ({ kind: "allowed", reason: "no conclusive duplicate on file" }));
 
-const DUPLICATE: PassAdmit = () => ({
-  duplicate: planRecord({ pass: "p2", tree: undefined }),
-  kind: "duplicate",
-  refusal: ["codex plan blocked because an exact conclusive pass is already on file."],
-});
+const DUPLICATE: PassAdmit = () =>
+  Promise.resolve(() => ({
+    duplicate: planRecord({ pass: "p2", tree: undefined }),
+    kind: "duplicate",
+    refusal: ["codex plan blocked because an exact conclusive pass is already on file."],
+  }));
 
 /** A thread the fake client hands back. Nothing here starts one. */
 function noThread(): LockedCodexThread {
@@ -113,8 +116,10 @@ function depsLogging({
 }): CodexDeps {
   const inner = testReservationPort({ byHome, registerPort });
   return {
+    attemptPort: memoryReviewAttemptPort(),
     clientFor: factoryFor({ clientFor, log }),
     fallbackPort: memoryFallbackRegisterPort(),
+    passPort: memoryCodexPassPort(),
     reservationPort: wrap(loggingReservationPort({ inner, log })),
     runtime: RUNTIME,
     supersessions: memorySupersessionPort(),
@@ -139,6 +144,7 @@ function factoryFor({
 function loggedPass({ label, log }: { label: string; log: string[] }): Promise<CompletedPass> {
   log.push(`run:${label}`);
   return Promise.resolve({
+    cacheError: undefined,
     location: undefined,
     persistError: undefined,
     record: planRecord({ pass: "p2", tree: undefined }),
@@ -245,10 +251,11 @@ describe("a planning pass is admitted before it is reserved and routed", () => {
     const asked: string[] = [];
 
     const invocation = await admittedRoutedPass({
-      admit: () => {
-        const admission = answers[asked.length]!();
+      admit: async () => {
+        const decide = await answers[asked.length]!();
+        const admission = decide();
         asked.push(admission.kind);
-        return admission;
+        return () => admission;
       },
       route: { bound: BOUND, deps, home: homeWith({ rows: [{ alias: "plan-one" }] }).home, model: MODEL },
       run: () => loggedPass({ label: "p2", log }),

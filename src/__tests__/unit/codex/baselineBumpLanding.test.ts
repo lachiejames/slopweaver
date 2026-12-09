@@ -10,12 +10,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unwrap } from "#lib/result.js";
-import { RECORD_FILENAME } from "../../../codex/artifactStore.js";
 import { measureLanding } from "../../../codex/baselineBumpLanding.js";
 import { readBaselineBumpWitness } from "../../../codex/baselineBumpWitnessRun.js";
 import { bumpRecordPath, writeBumpRecord } from "../../../codex/bumpRecordStore.js";
 import { commitDiffsNow } from "../../../codex/diffsNow.js";
 import { commitTreeFingerprint, resolveRepoRoot } from "../../../codex/gitDiff.js";
+import type { CodexPassPort } from "../../../codex/passPort.js";
 import {
   type BumpManifest,
   type BumpRow,
@@ -24,7 +24,7 @@ import {
   witnessPropertyId,
 } from "../../../devLint/baselineBump.js";
 import { BaselineComparisonErrors } from "../../../devLint/baselineComparison.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { memoryCodexPassPort, putPasses } from "../../codexPassFixture.js";
 import { memorySupersessionPort } from "../../landingRegistersFixture.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 
@@ -107,7 +107,7 @@ afterAll(() => {
  *   holds at the raised head
  * @returns the home
  */
-function homeWithWitnessedRecord({
+async function homeWithWitnessedRecord({
   repoRoot,
   originRepository,
   stale,
@@ -115,8 +115,9 @@ function homeWithWitnessedRecord({
   repoRoot: string;
   originRepository: string | undefined;
   stale: boolean;
-}): string {
+}): Promise<{ home: string; passPort: CodexPassPort }> {
   const home = scratch();
+  const passPort = memoryCodexPassPort();
   unwrap(writeBumpRecord({ home, manifest }));
   let treeAt = raised;
   let diffSha256 = commitDiffsNow({ baseRefs: [base], commit: raised, cwd: root }).get(base)!;
@@ -126,46 +127,52 @@ function homeWithWitnessedRecord({
   }
   const atHead = unwrap(commitTreeFingerprint({ commit: treeAt, cwd: root }));
   const propertyId = witnessPropertyId({ digest: manifest.digest });
-  const run = join(stateHomePaths({ home }).orchestration, "witness-1");
-  mkdirSync(run, { recursive: true });
-  writeFileSync(join(run, "artifact.md"), "# witness-1\n");
-  writeFileSync(
-    join(run, RECORD_FILENAME),
-    JSON.stringify({
-      artifactId: "witness-1",
-      attempts: [],
-      bound: { conclusionWindowMs: 150, totalMs: 1000, warnAfterMs: 850 },
-      createdAtIso: "2026-11-02T01:00:00.000Z",
-      observedElapsedMs: 10,
-      ...(originRepository === undefined ? {} : { originRepository }),
-      outcome: {
-        answer: { counterexample: "", evidence: "read", propertyId, summary: "", verdict: "CLEAN" },
-        kind: "answered",
-        rawFinalResponse: "{}",
+  await putPasses({
+    home,
+    port: passPort,
+    records: [
+      {
+        artifactId: "witness-1",
+        attempts: [],
+        bound: { conclusionWindowMs: 150, totalMs: 1000, warnAfterMs: 850 },
+        createdAtIso: "2026-11-02T01:00:00.000Z",
+        observedElapsedMs: 10,
+        ...(originRepository === undefined ? {} : { originRepository }),
+        outcome: {
+          answer: { counterexample: "", evidence: "read", propertyId, summary: "", verdict: "CLEAN" },
+          kind: "answered",
+          rawFinalResponse: "{}",
+        },
+        repoRoot,
+        requestedApprovalPolicy: "never",
+        requestedModel: "m",
+        requestedNetworkAccess: true,
+        requestedReasoningEffort: "medium",
+        requestedSandboxMode: "workspace-write",
+        requestedWebSearch: true,
+        requestedWritableRoots: [],
+        schemaVersion: 1,
+        scope: {
+          baseRef: base,
+          baseSha: base,
+          diffBytes: 100,
+          diffSha256,
+          headSha: raised,
+          mode: "review",
+          pass: "r3",
+          property: { id: propertyId, statement: witnessClaim({ manifest }) },
+        },
+        tree: {
+          branch: "feature",
+          dirtyBytes: 0,
+          fingerprint: atHead.digest,
+          headSha: treeAt,
+          treeSha: atHead.treeSha,
+        },
       },
-      repoRoot,
-      requestedApprovalPolicy: "never",
-      requestedModel: "m",
-      requestedNetworkAccess: true,
-      requestedReasoningEffort: "medium",
-      requestedSandboxMode: "workspace-write",
-      requestedWebSearch: true,
-      requestedWritableRoots: [],
-      schemaVersion: 1,
-      scope: {
-        baseRef: base,
-        baseSha: base,
-        diffBytes: 100,
-        diffSha256,
-        headSha: raised,
-        mode: "review",
-        pass: "r3",
-        property: { id: propertyId, statement: witnessClaim({ manifest }) },
-      },
-      tree: { branch: "feature", dirtyBytes: 0, fingerprint: atHead.digest, headSha: treeAt, treeSha: atHead.treeSha },
-    }),
-  );
-  return home;
+    ],
+  });
+  return { home, passPort };
 }
 
 /** The pull request under judgement, on `feature` against the fixture's base. */
@@ -178,14 +185,16 @@ const headOf = ({ headSha }: { headSha: string }) => ({
 
 describe("readBaselineBumpWitness reads records from the state home only", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
   it("clears a rise the home's record declares and its exact Codex witness judged CLEAN", async () => {
+    const { home, passPort } = await homeWithWitnessedRecord({
+      originRepository: undefined,
+      repoRoot: unwrap(resolveRepoRoot({ cwd: root })),
+      stale: false,
+    });
     const verdict = await readBaselineBumpWitness({
       cwd: root,
       head: headOf({ headSha: raised }),
-      home: homeWithWitnessedRecord({
-        originRepository: undefined,
-        repoRoot: unwrap(resolveRepoRoot({ cwd: root })),
-        stale: false,
-      }),
+      home,
+      passPort,
       supersessions: memorySupersessionPort(),
     });
 
@@ -196,10 +205,12 @@ describe("readBaselineBumpWitness reads records from the state home only", { tim
     const gone = join(scratch(), "deleted-worktree");
     const kinds: string[] = [];
     for (const originRepository of ["acme/widget", undefined, "fork/widget"]) {
+      const { home, passPort } = await homeWithWitnessedRecord({ originRepository, repoRoot: gone, stale: false });
       const verdict = await readBaselineBumpWitness({
         cwd: root,
         head: headOf({ headSha: raised }),
-        home: homeWithWitnessedRecord({ originRepository, repoRoot: gone, stale: false }),
+        home,
+        passPort,
         supersessions: memorySupersessionPort(),
       });
       kinds.push(verdict.kind);
@@ -211,10 +222,16 @@ describe("readBaselineBumpWitness reads records from the state home only", { tim
   it("refuses a STALE witness from a deleted worktree exactly as from a standing one: re-proof never freshens", async () => {
     const kinds: string[] = [];
     for (const repoRoot of [unwrap(resolveRepoRoot({ cwd: root })), join(scratch(), "deleted-worktree")]) {
+      const { home, passPort } = await homeWithWitnessedRecord({
+        originRepository: "acme/widget",
+        repoRoot,
+        stale: true,
+      });
       const verdict = await readBaselineBumpWitness({
         cwd: root,
         head: headOf({ headSha: raised }),
-        home: homeWithWitnessedRecord({ originRepository: "acme/widget", repoRoot, stale: true }),
+        home,
+        passPort,
         supersessions: memorySupersessionPort(),
       });
       kinds.push(verdict.kind);
@@ -231,6 +248,7 @@ describe("readBaselineBumpWitness reads records from the state home only", { tim
       cwd: root,
       head: headOf({ headSha: raised }),
       home,
+      passPort: memoryCodexPassPort(),
       supersessions: memorySupersessionPort(),
     });
 
@@ -250,6 +268,7 @@ describe("readBaselineBumpWitness reads records from the state home only", { tim
       cwd: root,
       head: headOf({ headSha: committed }),
       home: scratch(),
+      passPort: memoryCodexPassPort(),
       supersessions: memorySupersessionPort(),
     });
 
@@ -270,6 +289,7 @@ describe("readBaselineBumpWitness reads records from the state home only", { tim
       cwd: root,
       head: headOf({ headSha: addedOnly }),
       home: scratch(),
+      passPort: memoryCodexPassPort(),
       supersessions: memorySupersessionPort(),
     });
 

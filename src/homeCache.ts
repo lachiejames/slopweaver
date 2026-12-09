@@ -34,6 +34,11 @@ export interface HomeCachePaths {
   readonly root: string;
   /** `chatgpt-conversations/` — one `<id>/` per conversation `chatgpt conversation` pulled; ChatGPT re-serves it. */
   readonly chatgptConversations: string;
+  /**
+   * `codex-artifacts/` — one `<pass id>/artifact.md` per Codex pass, rendered from its `codex_pass` row for a session
+   * to read; `codex artifact <id>` writes one again (`./codex/artifactCache.ts`). PRIVATE: a review of private source.
+   */
+  readonly codexArtifacts: string;
   /** `dev-lint-gate-seconds.json` — each gate's last whole-lane seconds; a scheduling hint (`./devLint/gateSeconds.ts`). */
   readonly devLintGateSecondsJson: string;
   /** `fathom/` — the browser relay's working directory for `fathom share` page reads. */
@@ -86,6 +91,7 @@ export interface HomeCachePaths {
 export function homeCachePathsUnder({ directory }: { directory: string }): HomeCachePaths {
   return {
     chatgptConversations: join(directory, "chatgpt-conversations"),
+    codexArtifacts: join(directory, "codex-artifacts"),
     devLintGateSecondsJson: join(directory, "dev-lint-gate-seconds.json"),
     fathomDir: join(directory, "fathom"),
     frictionReviewPublishedJson: join(directory, "friction-review-published.json"),

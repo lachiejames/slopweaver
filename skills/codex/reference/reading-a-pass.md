@@ -14,6 +14,12 @@ never a new confidence concept: it never quotes the model's own prose (summary, 
 counterexample), because that is unbounded and can itself read as more alarming than the actual finding. Read
 the artifact for the full account; the line is only ever a pointer to why it says what it says.
 
+The `→` names one of three destinations. A path is the cached artifact, whole. `STORED, artifact file NOT
+WRITTEN (<why>) — slopweaver codex artifact <id>` means the store kept the pass and only its file is missing: run
+that command and read the path it prints; never re-run the pass. `NOT PERSISTED (<why>)` means the store did not
+keep it, so the answer exists only in that line. The last two both exit non-zero, and the stdout JSON carries the
+same split as `artifactPath`, `cacheError` and `persistError`.
+
 ## The measured evidence behind one-property-per-call, and behind the two bound rules
 
 | shape                                | result                                           |

@@ -14,10 +14,10 @@ import { err, ok, type Result } from "#lib/result.js";
 import { readBranchEvidence } from "../../../codex/branchContinuityGit.js";
 import type { FallbackReceiptScan } from "../../../codex/fallbackDocuments.js";
 import type { FallbackRegisterPort } from "../../../codex/fallbackPort.js";
-import { type LedgerScan, scanPassRecords } from "../../../codex/ledgerStore.js";
+import type { LedgerScan } from "../../../codex/ledgerStore.js";
+import type { CodexPassPort } from "../../../codex/passPort.js";
 import type { Supersession } from "../../../codex/supersession.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
-import { stateHomePaths } from "../../../stateHome.js";
 
 /** The three readings the guard judges, the scans already shown under the judged branch's name. */
 export interface SupersedeEvidence {
@@ -35,6 +35,7 @@ export interface SupersedeEvidence {
  *
  * @param branch the branch the retirement is judged for
  * @param home the state home every source lives under
+ * @param passPort where the Codex pass records are read
  * @param repoRoot the checkout whose reflogs prove which branches `branch` continues
  * @param supersessions the register's port
  * @returns the three readings, or the sentence naming the one that failed
@@ -43,16 +44,18 @@ export async function readSupersedeEvidence({
   branch,
   fallbackPort,
   home,
+  passPort,
   repoRoot,
   supersessions,
 }: {
   branch: string;
   fallbackPort: FallbackRegisterPort;
   home: string;
+  passPort: CodexPassPort;
   repoRoot: string;
   supersessions: SupersessionPort;
 }): Promise<Result<SupersedeEvidence, string>> {
-  const scan = scanPassRecords({ orchestrationRoot: stateHomePaths({ home }).orchestration });
+  const scan = await passPort.scan({ home });
   if (scan.isErr()) {
     return err(scan.error.message);
   }

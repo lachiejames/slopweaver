@@ -25,6 +25,7 @@ import {
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
+import { memoryReviewAttemptPort } from "../../../../codexPassFixture.js";
 
 const UNITS_TEXT = 'title:1\t"fix: a title"\nbody:1\t"Counts once."\n';
 
@@ -90,7 +91,7 @@ describe("readEvidenceContract and claimFallbackAttempt", () => {
     expect(unreadable.message).toContain(`could not read --evidence-units-file ${missing}`);
   });
 
-  it("claims the fallback's initial slot, freezes it with the unit ids, and refuses a second prepare", () => {
+  it("claims the fallback's initial slot, freezes it with the unit ids, and refuses a second prepare", async () => {
     const units = join(dir, "units.txt");
     writeFileSync(units, UNITS_TEXT);
     const args = {
@@ -100,15 +101,22 @@ describe("readEvidenceContract and claimFallbackAttempt", () => {
       pass: "r1" as const,
       property: { id: "description-review", statement: DESCRIPTION_REVIEW_PROPERTY },
     };
+    const attemptPort = memoryReviewAttemptPort();
     const claim = () =>
-      claimFallbackAttempt({ args, diffSha256: "d".repeat(64), home: dir, nowIso: "2026-11-30T00:00:00Z" });
-    const ledger = claim() as LedgerAttempt;
+      claimFallbackAttempt({
+        args,
+        attemptPort,
+        diffSha256: "d".repeat(64),
+        home: dir,
+        nowIso: "2026-11-30T00:00:00Z",
+      });
+    const ledger = (await claim()) as LedgerAttempt;
     expect(fallbackLedgerFields({ ledger })).toStrictEqual({
       attemptSlot: "initial",
       evidenceLedgerShape: "per-check-v2",
       evidenceUnitIds: ["title:1", "body:1"],
     });
-    expect(claim()).toBe(1);
+    expect(await claim()).toBe(1);
   });
 
   it("holds the schema-5 description property to one verdict per unit, and the schema-6 one to every check", () => {

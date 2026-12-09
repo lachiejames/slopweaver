@@ -20,6 +20,8 @@ import { err, ok, type Result } from "#lib/result.js";
 import type { FallbackReceiptScan } from "../../../codex/fallbackDocuments.js";
 import { fallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import type { FallbackStoreError } from "../../../codex/fallbackStoreErrors.js";
+import type { ReviewAttemptPort } from "../../../codex/reviewAttemptStorePort.js";
+import { reviewAttemptPort } from "../../../codex/reviewAttemptStoreRows.js";
 import type { CodexArtifactRecord } from "../../../codex/types.js";
 import type { AttachUploadStanding } from "../../../handover/attachUploadRuling.js";
 import { readAttachUploadStanding } from "../../../handover/attachUploadRulingStore.js";
@@ -70,11 +72,13 @@ export interface GithubPrDescriptionReviewDeps {
   readonly cwd: string;
   /** The running CLI's tree, the written rules' source for any repository but this source repository. */
   readonly installedRulesRoot: string;
+  /** The two-attempt register a description review's verdict is found through — `reviewAttemptPort()` in production. */
+  readonly attemptPort: ReviewAttemptPort;
   /** One Codex pass record by artifact id: undefined when the id names none, an error when it is unreadable. */
   readonly readPass: (args: {
-    orchestrationRoot: string;
+    home: string;
     artifactId: string;
-  }) => Result<CodexArtifactRecord | undefined, { readonly message: string }>;
+  }) => Promise<Result<CodexArtifactRecord | undefined, { readonly message: string }>>;
   /** Every bound Claude fallback receipt in the store. */
   readonly scanFallback: (args: { home: string }) => Promise<Result<FallbackReceiptScan, FallbackStoreError>>;
   /** The comments already on an open pull request, read whole; a prepare for `--new` never calls it. */
@@ -131,7 +135,7 @@ async function candidateFor({
   home: string;
   reviewId: string;
 }): Promise<Result<PageReviewCandidate, DescriptionReviewError>> {
-  const pass = deps.readPass({ artifactId: reviewId, orchestrationRoot: stateHomePaths({ home }).orchestration });
+  const pass = await deps.readPass({ artifactId: reviewId, home });
   if (pass.isErr()) {
     return err(DescriptionReviewErrors.unusable({ reviewId, why: pass.error.message }));
   }
@@ -288,6 +292,7 @@ export async function runGithubPrReviewRecord({
 export function productionGithubPrDescriptionReviewDeps(): GithubPrDescriptionReviewDeps {
   return {
     attachUploadStanding: ({ home }) => readAttachUploadStanding({ runsDir: stateHomePaths({ home }).runs }),
+    attemptPort: reviewAttemptPort(),
     cwd: process.cwd(),
     env: process.env,
     installedRulesRoot: installedRulesRoot(),

@@ -24,6 +24,7 @@ import {
 } from "../../../codex/client.js";
 import { type FallbackRegisterPort, fallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import { type CodexFleetCapPort, codexFleetCapPort } from "../../../codex/fleetCapPort.js";
+import { type CodexPassPort, codexPassPort } from "../../../codex/passPort.js";
 import {
   CODEX_PASS_RESERVATION_LOCK_WAIT_SECONDS,
   type CodexPassReservationPort,
@@ -32,6 +33,8 @@ import {
   fileCodexPassReservationPort,
 } from "../../../codex/passReservationStore.js";
 import { codexHeartbeat, foldCodexEvent, initialCodexActivity } from "../../../codex/progress.js";
+import type { ReviewAttemptPort } from "../../../codex/reviewAttemptStorePort.js";
+import { reviewAttemptPort } from "../../../codex/reviewAttemptStoreRows.js";
 import { type DeadlineRuntime, systemDeadlineRuntime } from "../../../codex/runPass.js";
 import { type CodexSignInPort, codexSignInPort } from "../../../codex/signInPort.js";
 import { openStreamLog } from "../../../codex/streamLog.js";
@@ -59,6 +62,16 @@ export interface CodexDeps {
    * `fallbackRegisterPort()` in production. Required for the same reason as `registerPort`.
    */
   readonly fallbackPort: FallbackRegisterPort;
+  /**
+   * Where every pass is published and the duplicate ledger read — `codexPassPort()` in production, an in-memory
+   * seam in a test. Required for the reason {@link CodexDeps.reservationPort} is.
+   */
+  readonly passPort: CodexPassPort;
+  /**
+   * Where a ledger-contracted review claims and settles its attempt — `reviewAttemptPort()` in production.
+   * Required for the reason {@link CodexDeps.reservationPort} is.
+   */
+  readonly attemptPort: ReviewAttemptPort;
   /**
    * Where every pass is routed and, on a usage-limited account, reserved — the file-backed port over the real
    * register, fleet-cap and sign-in ports in production (`codex/passReservationStore.ts`), a seam in a test.
@@ -281,8 +294,10 @@ function passWatcher({ pass, boundMs }: { pass: CodexPassId; boundMs: number }):
  */
 export function productionDeps(): CodexDeps {
   return {
+    attemptPort: reviewAttemptPort(),
     clientFor: productionCodexClientFor({ posture: "pass" }),
     fallbackPort: fallbackRegisterPort(),
+    passPort: codexPassPort(),
     reservationPort: productionCodexPassReservationPort({
       fleetCap: codexFleetCapPort(),
       port: planRegisterPort(),

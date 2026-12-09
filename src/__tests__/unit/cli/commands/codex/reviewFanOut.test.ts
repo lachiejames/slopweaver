@@ -16,6 +16,7 @@ import type { ReviewPassProfile } from "../../../../../codex/profiles.js";
 import type { DeadlineRuntime } from "../../../../../codex/runPass.js";
 import { err, unwrap } from "../../../../../lib/result.js";
 import { DESCRIPTION_REVIEW_PROPERTY } from "../../../../../outbound/github/descriptionReviewTypes.js";
+import { memoryCodexPassPort, memoryReviewAttemptPort } from "../../../../codexPassFixture.js";
 import { testReservationPort } from "../../../../codexPassReservationFixture.js";
 import { memoryFallbackRegisterPort } from "../../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../../../landingRegistersFixture.js";
@@ -47,11 +48,13 @@ afterEach(() => {
  */
 function recordingDeps({ asked }: { asked: CodexDestination[] }): CodexDeps {
   return {
+    attemptPort: memoryReviewAttemptPort(),
     clientFor: ({ destination }) => {
       asked.push(destination);
       return err("a Codex thread launch blocked because the test never runs a pass");
     },
     fallbackPort: memoryFallbackRegisterPort(),
+    passPort: memoryCodexPassPort(),
     reservationPort: testReservationPort(),
     runtime: RUNTIME,
     supersessions: memorySupersessionPort(),

@@ -18,6 +18,7 @@ import { passProfile } from "../../../codex/profiles.js";
 import type { DeadlineRuntime, ScheduledTask } from "../../../codex/runPass.js";
 import { unwrap } from "../../../lib/result.js";
 import { snapshotPoolRoot } from "../../../worktree/snapshotPoolPath.js";
+import { memoryCodexPassPort } from "../../codexPassFixture.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 
 /** A repository with one committed file — enough for `freezeForPass` to have something to snapshot. */
@@ -96,8 +97,8 @@ describe(
           bound: unwrap(makePassBound({ boundSeconds: 240 })),
           client: THROWING_CLIENT,
           newId: () => "test-artifact",
-          orchestrationRoot,
           profile,
+          publication: { artifactRoot: orchestrationRoot, home: "/memory-home", passPort: memoryCodexPassPort() },
           repoRoot,
           runtime: new InertRuntime(),
           scratchRoot: join(orchestrationRoot, "cp"),

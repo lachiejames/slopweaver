@@ -51,31 +51,29 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { scanBoard } from "../../../handover/store.js";
 import { accountDefaultHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { ownerProtectionFor } from "../../../protectedPaths/ownerEntries.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { preStorePassDir, stateHomePaths } from "../../../stateHome.js";
 import { connectStore, type StoreClient } from "../../../store/client.js";
 import { projectBoardDoc } from "../../../store/fleet/boardRow.js";
 import { resolveCodexHome, resolveDictationsFolder } from "../../../store/fleet/captureSources.js";
-import { projectCodexPass } from "../../../store/fleet/codexPass.js";
 import { FleetImportErrors } from "../../../store/fleet/errors.js";
 import { projectRunJournal } from "../../../store/fleet/runJournal.js";
-import { importBoardRows, importCodexPasses, importRun } from "../../../store/fleet/store.js";
-import type { NewCodexPassRecord } from "../../../store/schema/runs.js";
+import { importBoardRows, importRun } from "../../../store/fleet/store.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 
-import { codexPassDirs, readIfPresent } from "./codexPassDirs.js";
 import { storeTail } from "./core.js";
 import { autonomyImportStoreOver, runAutonomyLeg } from "./importAutonomyLeg.js";
 import { captureWriterFor, runCodexMessagesLeg, runDictationsLeg } from "./importCaptureLegs.js";
+import { runCodexLeg } from "./importCodexLeg.js";
 import { doorImportStoreOver, runDoorLeg } from "./importDoorLeg.js";
 import { type ImportFleetArgs, parseImportFleetArgs } from "./importFleetArgs.js";
-import { FLUSH_ROWS, importFleetLines, type LegOutcome, newTally, outcomeOf } from "./importFleetCore.js";
+import { importFleetLines, type LegOutcome, newTally, outcomeOf } from "./importFleetCore.js";
 import { type FleetLeg, IMPORT_FLEET_USAGE } from "./importFleetUsage.js";
 import { HOME_ROOTED_LEGS } from "./importHomeRootedLegs.js";
 
@@ -171,76 +169,6 @@ async function runRunsLeg({
   return outcomeOf({ leg: "runs", tally });
 }
 
-/**
- * Project every Codex pass directory and write the rows.
- *
- * `.scratch` siblings are skipped by name, which is what keeps the 16 GB out — see the module header.
- *
- * @param client the open connection, or `undefined` on a dry run
- * @param orchestrationDir where the pass directories live
- * @returns what this leg did
- */
-async function runCodexLeg({
-  client,
-  orchestrationDir,
-}: {
-  client: StoreClient | undefined;
-  orchestrationDir: string;
-}): Promise<LegOutcome> {
-  const tally = newTally();
-  if (!existsSync(orchestrationDir)) {
-    tally.absentSource = orchestrationDir;
-    return outcomeOf({ leg: "codex", tally });
-  }
-  const pending: NewCodexPassRecord[] = [];
-  let nulsReplaced = 0;
-  let passesWithNul = 0;
-  const flush = async (): Promise<void> => {
-    const rows = pending.splice(0, pending.length);
-    if (client === undefined || rows.length === 0) {
-      return;
-    }
-    const written = await importCodexPasses({ client, rows });
-    if (written.isErr()) {
-      tally.refused.push(FleetImportErrors.legWriteFailed({ path: orchestrationDir, reason: written.error.message }));
-      return;
-    }
-    tally.written += written.value;
-  };
-  for (const dir of codexPassDirs({ orchestrationDir })) {
-    const projected = projectCodexPass({
-      artifactText: readIfPresent({ path: join(dir, "artifact.md") }),
-      id: basename(dir),
-      path: dir,
-      recordText: readFileSync(join(dir, "record.json"), "utf8"),
-    });
-    if (projected.isErr()) {
-      tally.refused.push(projected.error);
-      continue;
-    }
-    tally.projected += 1;
-    pending.push(projected.value.row);
-    if (projected.value.nulsReplaced > 0) {
-      nulsReplaced += projected.value.nulsReplaced;
-      passesWithNul += 1;
-    }
-    if (pending.length >= FLUSH_ROWS) {
-      await flush();
-    }
-  }
-  await flush();
-  const outcome = outcomeOf({ leg: "codex", tally });
-  if (passesWithNul === 0) {
-    return outcome;
-  }
-  return {
-    ...outcome,
-    notes: [
-      `${String(nulsReplaced)} NUL(s) in ${String(passesWithNul)} pass(es) stored as U+FFFD, which neither Postgres text nor jsonb can hold; the files on disk keep them`,
-    ],
-  };
-}
-
 /** Run one leg by name, so the dispatcher below stays a table rather than a chain of branches. */
 async function runLeg({
   args,
@@ -277,7 +205,7 @@ async function runLeg({
     return runRunsLeg({ client, runsDir: paths.runs });
   }
   if (leg === "codex") {
-    return runCodexLeg({ client, orchestrationDir: paths.orchestration });
+    return runCodexLeg({ client, orchestrationDir: preStorePassDir({ home: paths.root }) });
   }
   const homeRooted = HOME_ROOTED_LEGS[leg];
   if (homeRooted !== undefined) {

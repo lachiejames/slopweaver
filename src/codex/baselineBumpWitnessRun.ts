@@ -38,7 +38,6 @@
 import { rowKey } from "../devLint/baselineBump.js";
 import type { BaselineComparison } from "../devLint/baselineComparison.js";
 import { gitLines } from "../devLint/gitAtCommit.js";
-import { stateHomePaths } from "../stateHome.js";
 import { type CandidateCheckoutRoots, candidateCheckoutRoots } from "./baselineBumpCheckouts.js";
 import { coverageRefusalLines, judgeRecords, recordApplies, setAsideLines } from "./baselineBumpCoverage.js";
 import { readBaselineBumpCarryEvidence } from "./baselineBumpFloor.js";
@@ -52,9 +51,10 @@ import { commitDiffsNow } from "./diffsNow.js";
 import type { PullRequestHead } from "./landingGate.js";
 import { noQualifyingCheckoutReason, type QualifyingCheckout, relevantFirstQualifying } from "./landingGateRun.js";
 import { type BranchLedger, ledgerForBranch } from "./ledger.js";
-import { type LedgerScan, scanPassRecords } from "./ledgerStore.js";
+import type { LedgerScan } from "./ledgerStore.js";
 import { unionLedger } from "./ledgerUnion.js";
 import { reprovedRecords } from "./orphanedEvidenceProbes.js";
+import { type CodexPassPort, codexPassPort } from "./passPort.js";
 import type { Supersession } from "./supersession.js";
 import type { SupersessionPort } from "./supersessionPort.js";
 import { supersessionPort } from "./supersessionStore.js";
@@ -88,11 +88,12 @@ export type BaselineBumpWitnessReader = (args: {
  * @returns the reader a landing verb's production deps carry
  */
 export function productionBaselineBumpWitnessReader(): BaselineBumpWitnessReader {
+  const passPort = codexPassPort();
   const supersessions = supersessionPort();
   return ({ cwd, head, home, landingBranch }) => {
     const subject =
       landingBranch === undefined ? head : { ...head, baseSha: originBranchTip({ branch: landingBranch, cwd }) };
-    return readBaselineBumpWitness({ cwd, head: subject, home, supersessions });
+    return readBaselineBumpWitness({ cwd, head: subject, home, passPort, supersessions });
   };
 }
 
@@ -122,6 +123,7 @@ const refused = ({ detail }: { detail: string }): Extract<BaselineBumpVerdict, {
  * @param cwd the checkout the landing verb runs in — one candidate among several
  * @param home the state home holding the bump records, the pass records and the profile's declared checkouts
  * @param head the pull request being landed, its base commit included
+ * @param passPort where the Codex pass records are read — required, so a test hands a memory port
  * @param supersessions the register of retired passes — required, so a test hands a memory port
  * @returns `clear`, or `refused` with the uncovered rows and why, or the reason nothing could be judged
  */
@@ -129,18 +131,20 @@ export async function readBaselineBumpWitness({
   cwd,
   home,
   head,
+  passPort,
   supersessions,
 }: {
   cwd: string;
   home: string;
   head: PullRequestHead;
+  passPort: CodexPassPort;
   supersessions: SupersessionPort;
 }): Promise<BaselineBumpVerdict> {
   const baseSha = head.baseSha;
   if (baseSha === undefined) {
     return refused({ detail: "the pull request's base commit is unknown, so what it loosens cannot be judged" });
   }
-  const scan = scanPassRecords({ orchestrationRoot: stateHomePaths({ home }).orchestration });
+  const scan = await passPort.scan({ home });
   if (scan.isErr()) {
     return refused({ detail: `could not read the pass records: ${scan.error.message}` });
   }

@@ -82,6 +82,7 @@ describe("declaredPolicyPredicates", () => {
       { bot: "false", count: 3, table: "codex_fallback_receipt" },
       { bot: "false", count: 3, table: "codex_fallback_request" },
       { bot: "true", count: 3, table: "codex_fleet_cap" },
+      { bot: "false", count: 3, table: "codex_review_attempt" },
       { bot: "true", count: 3, table: "codex_sign_in_observation" },
       { bot: "false", count: 3, table: "codex_supersession" },
       { bot: "true", count: 3, table: "container" },

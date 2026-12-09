@@ -7,15 +7,13 @@
  * store.
  */
 
-import { mkdirSync } from "node:fs";
-
 import { afterEach, describe, expect, it } from "vitest";
 
 import { reviewAnnounceLines } from "../../../../../cli/commands/codex/reviewAnnounce.js";
 import type { FallbackRegisterPort } from "../../../../../codex/fallbackPort.js";
 import { resolveRepoRoot } from "../../../../../codex/gitDiff.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryCodexPassPort } from "../../../../codexPassFixture.js";
 import {
   FALLBACK_FIXTURE_OUTAGE,
   memoryFallbackRegisterPort,
@@ -32,7 +30,6 @@ afterEach(() => {
 /** A home and a checkout holding three BROKEN runs of one property and one CLEAN run of another. */
 async function chasedBranch(): Promise<{ home: string; port: FallbackRegisterPort; repoRoot: string }> {
   const home = scratch({ label: "home" });
-  mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
   const dir = scratchRepo();
   const port = memoryFallbackRegisterPort();
   for (const minute of [10, 20, 30]) {
@@ -54,6 +51,7 @@ describe("reviewAnnounceLines", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       diff: { bytes: 42, repoRoot, sha256: "abcdef".repeat(10) },
       fallbackPort: port,
       home,
+      passPort: memoryCodexPassPort(),
       propertyIds: ["r3-07"],
       supersessions: memorySupersessionPort(),
     });
@@ -73,6 +71,7 @@ describe("reviewAnnounceLines", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       diff: { bytes: 42, repoRoot, sha256: "abcdef".repeat(10) },
       fallbackPort: port,
       home,
+      passPort: memoryCodexPassPort(),
       propertyIds: ["r3-08"],
       supersessions: memorySupersessionPort(),
     });
@@ -90,6 +89,7 @@ describe("reviewAnnounceLines", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       diff: { bytes: 42, repoRoot, sha256: "abcdef".repeat(10) },
       fallbackPort: port,
       home,
+      passPort: memoryCodexPassPort(),
       propertyIds: ["r3-07"],
       supersessions,
     });
@@ -105,6 +105,7 @@ describe("reviewAnnounceLines", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       diff: { bytes: 42, repoRoot, sha256: "abcdef".repeat(10) },
       fallbackPort: port,
       home,
+      passPort: memoryCodexPassPort(),
       propertyIds: ["r3-07"],
       supersessions: memorySupersessionPort(),
     });
@@ -120,6 +121,7 @@ describe("reviewAnnounceLines", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       diff: { bytes: 42, repoRoot, sha256: "abcdef".repeat(10) },
       fallbackPort: unavailableFallbackRegisterPort(),
       home,
+      passPort: memoryCodexPassPort(),
       propertyIds: ["r3-07"],
       supersessions: memorySupersessionPort(),
     });

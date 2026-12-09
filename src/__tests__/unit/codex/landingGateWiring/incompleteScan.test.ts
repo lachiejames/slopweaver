@@ -5,7 +5,7 @@
  * Zero mocks: every edge is a plain function the harness writes, per `.claude/rules/testing.md`.
  */
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { resolveRepoRoot } from "../../../../codex/gitDiff.js";
 import { readLocalCodexLoop } from "../../../../codex/landingGateRun.js";
 import { unwrap } from "../../../../lib/result.js";
-import { stateHomePaths } from "../../../../stateHome.js";
+import { memoryCodexPassPort, memoryCodexPassStore } from "../../../codexPassFixture.js";
 import { memoryCodexSignInPort } from "../../../codexSignInFixture.js";
 import {
   FALLBACK_FIXTURE_OUTAGE,
@@ -28,7 +28,7 @@ import { BASE_SHA, BRANCH, headOf, homes, REAL_GIT, REPO, scratchHome } from "./
 /**
  * The reader's own fail-closed rule, proved against a real state home.
  *
- * `scanPassRecords` walks past an unparseable record and reports the count; `ledgerForBranch` does the same
+ * The pass scan walks past an unparseable record and reports the count; `ledgerForBranch` does the same
  * for a record carrying no branch. Either could be the newest plan on this branch, BLOCKED — so reading the
  * survivors as the whole ledger would turn "some evidence is missing" into "the evidence is clean". Found by
  * a Codex review of this change.
@@ -63,10 +63,12 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
 
   it("reports unreadable when a pass record cannot be parsed, rather than judging the survivors", async () => {
     const home = scratchHome({ label: "unparseable" });
-    const run = join(stateHomePaths({ home }).orchestration, "broken-run");
-    mkdirSync(run, { recursive: true });
-    writeFileSync(join(run, "artifact.md"), "# a pass that completed\n");
-    writeFileSync(join(run, "record.json"), "{ this is not json");
+    const store = memoryCodexPassStore();
+    store.rows.set("broken-run", {
+      artifactBytes: new TextEncoder().encode("# published\n"),
+      id: "broken-run",
+      recordBytes: new TextEncoder().encode("{ this is not json"),
+    });
     const dir = scratchRepo({ label: "unparseable" });
 
     const read = await readLocalCodexLoop({
@@ -74,6 +76,7 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
       fallbackPort: memoryFallbackRegisterPort(),
       head: headOf({ cwd: dir }),
       home,
+      passPort: memoryCodexPassPort({ store }),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });
@@ -84,7 +87,6 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
   /** The witness can fire: the same shape with no broken record answers `read` instead. */
   it("answers with evidence when the home holds nothing unparseable", async () => {
     const home = scratchHome({ label: "parseable" });
-    mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
     const dir = scratchRepo({ label: "parseable" });
 
     const read = await readLocalCodexLoop({
@@ -92,6 +94,7 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
       fallbackPort: memoryFallbackRegisterPort(),
       head: headOf({ cwd: dir }),
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });
@@ -102,7 +105,6 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
   /** The same healthy home over a store that cannot be opened refuses — never a read without the receipts. */
   it("reports unreadable when the fallback store is down, rather than judging without its receipts", async () => {
     const home = scratchHome({ label: "store-down" });
-    mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
     const dir = scratchRepo({ label: "store-down" });
 
     const read = await readLocalCodexLoop({
@@ -110,6 +112,7 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
       fallbackPort: unavailableFallbackRegisterPort(),
       head: headOf({ cwd: dir }),
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });
@@ -128,7 +131,6 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
    */
   it("answers over a detached HEAD, which is how a CI runner checks a pull request out", async () => {
     const home = scratchHome({ label: "detached" });
-    mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
     const dir = scratchRepo({ label: "detached" });
     const head = headOf({ cwd: dir });
     gitInTemp({ args: ["checkout", "--detach"], cwd: dir });
@@ -138,6 +140,7 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
       fallbackPort: memoryFallbackRegisterPort(),
       head,
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });
@@ -152,7 +155,6 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
    */
   it("refuses when no checkout on this machine has the pull request's repository as its origin", async () => {
     const home = scratchHome({ label: "foreign" });
-    mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
     const dir = scratchRepo({ label: "foreign" });
 
     const read = await readLocalCodexLoop({
@@ -160,6 +162,7 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
       fallbackPort: memoryFallbackRegisterPort(),
       head: { ...headOf({ cwd: dir }), repository: "acme/somewhere-else" },
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });
@@ -173,7 +176,6 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
   /** The other half of that refusal: the right repository, but this machine has never fetched the commit. */
   it("refuses when a checkout of the repository does not hold the head commit, and names the fetch", async () => {
     const home = scratchHome({ label: "unfetched" });
-    mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
     const dir = scratchRepo({ label: "unfetched" });
 
     const read = await readLocalCodexLoop({
@@ -181,6 +183,7 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
       fallbackPort: memoryFallbackRegisterPort(),
       head: { baseSha: BASE_SHA, branch: BRANCH, headSha: "0".repeat(40), repository: REPO },
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });

@@ -88,8 +88,8 @@ and the three run hooks):
   path takes it to ~0.5s. Keep it: inert by default only helps if it is also free by default
 - `AGENTS.md` — the re-entry block is tier 2 (the harness re-injects it); `skills/orchestrate/SKILL.md` is tier 3
   (prose, lost on compaction). A rule that matters belongs in the ledger or in AGENTS.md, not only in the skill
-- `src/stateHome.ts` — `runs` must stay a SIBLING of `handovers` and outside `orchestration/`, for the same
-  tripwire reason the pair below records
+- `src/stateHome.ts` — `runs` must stay a SIBLING of `handovers` and outside every pass evidence root
+  (`passEvidenceRoots`, `src/stateHome/preStorePassTree.ts`), for the same tripwire reason the pair below records
 
 **If the live Slack app's scopes, name or event subscriptions change** (a template behind the live app
 revokes scopes and renames the app when applied):
@@ -126,8 +126,9 @@ schema: `apps.manifest.validate` wants an app CONFIGURATION token (`xoxe-`), and
 `not_allowed_token_type`. Both gaps are also stated in `templates/README.md`, where someone editing a template
 will actually be looking.
 
-**The load-bearing pair, stated once so it is not rediscovered:** the snapshot must live outside
-`$SLOPWEAVER_HOME/orchestration`, because the tripwire treats reads of that tree as a pass having lost the
+**The load-bearing pair, stated once so it is not rediscovered:** the snapshot must live outside every pass
+evidence root — the cache's `codex-artifacts/` and the pre-store `$SLOPWEAVER_HOME/orchestration` (`passEvidenceRoots`,
+`src/stateHome/preStorePassTree.ts`) — because the tripwire treats reads of those trees as a pass having lost the
 task. Changing either without the other silently breaks the other.
 
 - `src/cli/manifests/codex.ts` — both verb `summary` strings, which `--help` and `catalog` print

@@ -1,7 +1,7 @@
 /**
  * The unit-ledger contract on `codex review` and `codex review-fallback prepare`: read the units file a property's
  * evidence must account for, refuse the ledger property without one, and hold the pass to the shared two-attempt
- * register (`../../../codex/reviewAttemptStore.ts`).
+ * register (`../../../codex/reviewAttemptStorePort.ts`, its rows in the store).
  *
  * The description review's property is the one that owes a ledger today, so a review answering it with no units file
  * is refused before any spend: its answer would be accepted here as a verdict and then refused at `review-record`,
@@ -14,7 +14,7 @@ import { logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
 
 import type { FallbackContractFields } from "../../../codex/fallbackEvidenceContract.js";
-import { claimReviewAttempt, type HeldReviewAttempt } from "../../../codex/reviewAttemptStore.js";
+import type { HeldReviewAttempt, ReviewAttemptPort } from "../../../codex/reviewAttemptStorePort.js";
 import { attemptOutcomeOf } from "../../../codex/reviewAttempts.js";
 import type { ReviewEvidenceContract, ReviewEvidenceLedgerShape } from "../../../codex/reviewEvidenceLedger.js";
 import {
@@ -26,7 +26,6 @@ import {
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../outbound/github/descriptionReviewTypes.js";
 import { parseDescriptionReviewUnits } from "../../../outbound/github/descriptionReviewUnits.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
 import { type CodexCommandError, CodexCommandErrors, codexCommandErrorLines } from "./errors.js";
 import type { PrepareArgs } from "./fallbackPrepareArgs.js";
@@ -122,26 +121,29 @@ export interface LedgerAttempt {
  * @param properties every property the review answers; a contract holds exactly one
  * @param flags the contract's two flags
  * @param diffSha256 the captured diff's digest, which with the property id keys the attempt
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
+ * @param attemptPort the two-attempt register
+ * @param home the Slopweaver home whose store holds the attempts
  * @param reviewer who takes the attempt
  * @param nowIso when the claim is taken
  * @returns the contract and held slot, or {@link EXIT_ERROR} once the refusal is printed
  */
-export function ledgerAttemptOrExit({
+export async function ledgerAttemptOrExit({
+  attemptPort,
   properties,
   flags,
   diffSha256,
-  orchestrationRoot,
+  home,
   reviewer,
   nowIso,
 }: {
+  attemptPort: ReviewAttemptPort;
   properties: readonly { readonly id: string; readonly statement: string }[];
   flags: ReviewContractOptions;
   diffSha256: string;
-  orchestrationRoot: string;
+  home: string;
   reviewer: "codex" | "claude-fallback";
   nowIso: string;
-}): LedgerAttempt | number {
+}): Promise<LedgerAttempt | number> {
   const contract = readEvidenceContract({
     evidenceUnitsFile: flags.evidenceUnitsFile,
     statements: properties.map((property) => property.statement),
@@ -156,10 +158,10 @@ export function ledgerAttemptOrExit({
   if (contract.value === undefined || property === undefined) {
     return { contract: undefined, held: undefined };
   }
-  const held = claimReviewAttempt({
+  const held = await attemptPort.claim({
+    home,
     key: { diffSha256, propertyId: property.id },
     nowIso,
-    orchestrationRoot,
     requestedRetryOf: flags.retryAfterIncomplete,
     reviewer,
   });
@@ -174,27 +176,31 @@ export function ledgerAttemptOrExit({
  * Claim the attempt a ledger-contracted `codex review-fallback prepare` holds, after its every other refusal.
  *
  * @param args the read flags, whose property and contract key the claim
+ * @param attemptPort the two-attempt register
  * @param diffSha256 the captured diff's digest
- * @param home the state home whose orchestration register holds the attempts
+ * @param home the Slopweaver home whose store holds the attempts
  * @param nowIso when the claim is taken
  * @returns the contract and held slot, or the exit code once the refusal is printed
  */
-export function claimFallbackAttempt({
+export async function claimFallbackAttempt({
   args,
+  attemptPort,
   diffSha256,
   home,
   nowIso,
 }: {
   args: PrepareArgs;
+  attemptPort: ReviewAttemptPort;
   diffSha256: string;
   home: string;
   nowIso: string;
-}): LedgerAttempt | number {
+}): Promise<LedgerAttempt | number> {
   return ledgerAttemptOrExit({
+    attemptPort,
     diffSha256,
     flags: args.contract,
+    home,
     nowIso,
-    orchestrationRoot: stateHomePaths({ home }).orchestration,
     properties: [args.property],
     reviewer: "claude-fallback",
   });
@@ -226,7 +232,7 @@ export function fallbackLedgerFields({ ledger }: { ledger: LedgerAttempt }): Fal
  * @param passes what the fan-out produced; a contracted review has exactly one property
  * @param nowIso when it settled
  */
-export function settleHeldAttempt({
+export async function settleHeldAttempt({
   held,
   passes,
   nowIso,
@@ -234,18 +240,21 @@ export function settleHeldAttempt({
   held: HeldReviewAttempt | undefined;
   passes: readonly PassInvocation[];
   nowIso: string;
-}): void {
+}): Promise<void> {
   if (held === undefined) {
     return;
   }
   const only = passes[0];
-  if (passes.length !== 1 || only?.kind !== "completed") {
-    held.settle({ atIso: nowIso, attemptId: "", outcome: "release" });
-    return;
+  const settled =
+    passes.length !== 1 || only?.kind !== "completed"
+      ? await held.settle({ atIso: nowIso, attemptId: "", outcome: "release" })
+      : await held.settle({
+          atIso: nowIso,
+          attemptId: only.pass.record.artifactId,
+          outcome: attemptOutcomeOf({ outcome: only.pass.record.outcome }),
+        });
+  if (settled.isErr()) {
+    // A fact beside the verdict, never inside it: an unsettled Codex claim reads as abandoned once this process exits.
+    logger.error({ msg: `codex review: the attempt slot was not settled: ${settled.error.message}` });
   }
-  held.settle({
-    atIso: nowIso,
-    attemptId: only.pass.record.artifactId,
-    outcome: attemptOutcomeOf({ outcome: only.pass.record.outcome }),
-  });
 }

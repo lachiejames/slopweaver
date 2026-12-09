@@ -1,12 +1,13 @@
-// A scratch beside the record directory is gone; the scratch under the runtime directory is `passScratchStore.test.ts`'s.
-// deleted-with-code: createPassScratch
+// A pass's record is a store row now (`passStorePort.test.ts`); this file keeps the artifact's rendering and its cache.
+// deleted-with-code: writeCodexArtifact
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { fenceFor, formatItems, renderCodexArtifact } from "../../../codex/artifact.js";
-import { writeCodexArtifact } from "../../../codex/artifactStore.js";
+import { materializeCodexArtifact } from "../../../codex/artifactCache.js";
 import type { CodexArtifactRecord, CodexAttempt, CodexPassOutcome, CodexUsage } from "../../../codex/types.js";
+import { unwrap, unwrapErr } from "../../../lib/result.js";
 
 const USAGE: CodexUsage = {
   cache_write_input_tokens: 3,
@@ -352,66 +353,60 @@ describe("renderCodexArtifact", () => {
   });
 });
 
-describe("writeCodexArtifact", () => {
-  it("writes a complete artifact and leaves no partial file behind", () => {
+describe("materializeCodexArtifact", () => {
+  /** The artifact text a stored pass carries, rendered exactly as the pass port renders it. */
+  const textOf = ({ artifactId }: { artifactId: string }): string =>
+    renderCodexArtifact({ record: recordWith({ artifactId, outcome: CLEAN }) });
+
+  it("writes the stored text whole, and only the artifact — no partial sibling survives the rename", () => {
     const root = mkdtempSync(join(tmpdir(), "codex-artifact-"));
     fixtureDirs.push(root);
-    const result = writeCodexArtifact({ orchestrationRoot: root, record: recordWith({ outcome: CLEAN }) });
-    expect(result.isOk()).toBe(true);
-    const location = result._unsafeUnwrap();
+    const artifactText = textOf({ artifactId: "aaaa-1111" });
+    const location = unwrap(materializeCodexArtifact({ artifactId: "aaaa-1111", artifactRoot: root, artifactText }));
     expect(location.artifactPath).toBe(join(root, "aaaa-1111", "artifact.md"));
-    const entries = readdirSync(location.runDir);
-    // Both published files, and NOTHING else — no `.partial` survivor. Sorted because readdir order is
-    // not guaranteed, and a test that depends on it fails on a different filesystem for no real reason.
-    expect(entries.toSorted()).toEqual(["artifact.md", "record.json"]);
-    expect(readFileSync(location.artifactPath, "utf8")).toContain("# Codex pass artifact — r1");
+    // Sorted because readdir order is not guaranteed, and a test that depends on it fails on a different
+    // filesystem for no real reason.
+    expect(readdirSync(location.runDir).toSorted()).toEqual(["artifact.md"]);
+    expect(readFileSync(location.artifactPath, "utf8")).toBe(artifactText);
   });
 
   it("creates the run directory 0700 and the artifact 0600 — a review of private source", () => {
     const root = mkdtempSync(join(tmpdir(), "codex-artifact-"));
     fixtureDirs.push(root);
-    const location = writeCodexArtifact({
-      orchestrationRoot: root,
-      record: recordWith({ outcome: CLEAN }),
-    })._unsafeUnwrap();
+    const location = unwrap(
+      materializeCodexArtifact({ artifactId: "aaaa-1111", artifactRoot: root, artifactText: "x\n" }),
+    );
     expect(statSync(location.runDir).mode & 0o777).toBe(0o700);
     expect(statSync(location.artifactPath).mode & 0o777).toBe(0o600);
   });
 
-  it("REFUSES to write into an id that already exists, so a collision cannot overwrite a result", () => {
+  it("rewrites an existing copy in place, because the store and not the file is the record", () => {
     const root = mkdtempSync(join(tmpdir(), "codex-artifact-"));
     fixtureDirs.push(root);
-    const first = writeCodexArtifact({ orchestrationRoot: root, record: recordWith({ outcome: CLEAN }) });
-    expect(first.isOk()).toBe(true);
-    const second = writeCodexArtifact({ orchestrationRoot: root, record: recordWith({ outcome: CLEAN }) });
-    expect(second.isErr()).toBe(true);
-    expect(second._unsafeUnwrapErr().kind).toBe("io");
+    unwrap(materializeCodexArtifact({ artifactId: "aaaa-1111", artifactRoot: root, artifactText: "stale\n" }));
+    const location = unwrap(
+      materializeCodexArtifact({ artifactId: "aaaa-1111", artifactRoot: root, artifactText: "stored\n" }),
+    );
+    expect(readFileSync(location.artifactPath, "utf8")).toBe("stored\n");
   });
 
-  it("leaves no temporary file and a byte-complete artifact — the write is flushed before rename", () => {
-    // Rename is atomic for visibility, but atomicity is not durability: without an fsync a crash can keep
-    // the rename and lose the bytes. Found by the review verbs on their own diff (r2-atomic-artifact).
-    // A test cannot cut the power, so what is asserted here is the observable part: the published file is
-    // complete, and no partial sibling survives to be mistaken for it.
+  it("refuses an id that is a path, so a caller's argument cannot reach outside the cache", () => {
     const root = mkdtempSync(join(tmpdir(), "codex-artifact-"));
     fixtureDirs.push(root);
-    const location = writeCodexArtifact({
-      orchestrationRoot: root,
-      record: recordWith({ outcome: CLEAN }),
-    })._unsafeUnwrap();
-    expect(readdirSync(location.runDir).toSorted()).toEqual(["artifact.md", "record.json"]);
-    const text = readFileSync(location.artifactPath, "utf8");
-    expect(text.startsWith("# Codex pass artifact — r1")).toBe(true);
-    // The last section is always the raw response, so a truncated write would not reach it.
-    expect(text).toContain("## Raw final response");
-    expect(text.endsWith("\n")).toBe(true);
+    const refused = materializeCodexArtifact({ artifactId: "../escape", artifactRoot: root, artifactText: "x\n" });
+    expect(unwrapErr(refused).message).toContain("not a bare name: ../escape");
+    expect(readdirSync(root)).toEqual([]);
   });
 
   it("keeps two distinct passes in separate directories", () => {
     const root = mkdtempSync(join(tmpdir(), "codex-artifact-"));
     fixtureDirs.push(root);
-    writeCodexArtifact({ orchestrationRoot: root, record: recordWith({ artifactId: "one", outcome: CLEAN }) });
-    writeCodexArtifact({ orchestrationRoot: root, record: recordWith({ artifactId: "two", outcome: CLEAN }) });
+    unwrap(
+      materializeCodexArtifact({ artifactId: "one", artifactRoot: root, artifactText: textOf({ artifactId: "one" }) }),
+    );
+    unwrap(
+      materializeCodexArtifact({ artifactId: "two", artifactRoot: root, artifactText: textOf({ artifactId: "two" }) }),
+    );
     expect(readdirSync(root).toSorted()).toEqual(["one", "two"]);
   });
 });

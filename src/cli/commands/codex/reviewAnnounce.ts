@@ -8,6 +8,7 @@
  */
 
 import type { FallbackRegisterPort } from "../../../codex/fallbackPort.js";
+import type { CodexPassPort } from "../../../codex/passPort.js";
 import { chaseLines, propertyChases } from "../../../codex/propertyChase.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import { readBranchLedger } from "./branchLedgerRead.js";
@@ -22,6 +23,7 @@ import { readBranchLedger } from "./branchLedgerRead.js";
  *   checkout moved mid-capture; either way there is no branch history to read
  * @param propertyIds the property ids about to run, so a chase on some other property stays out of the way
  * @param fallbackPort where the Claude fallback receipts are read; an outage skips the chase, never the review
+ * @param passPort where the Codex pass records are read; an outage skips the chase, never the review
  * @param supersessions the register of retired passes, which ends a chase a retirement replaced
  * @returns the lines to print on stderr, in order — never empty, the scope line always first
  */
@@ -32,6 +34,7 @@ export async function reviewAnnounceLines({
   diff,
   fallbackPort,
   home,
+  passPort,
   propertyIds,
   supersessions,
 }: {
@@ -41,6 +44,7 @@ export async function reviewAnnounceLines({
   diff: { readonly bytes: number; readonly repoRoot: string; readonly sha256: string };
   fallbackPort: FallbackRegisterPort;
   home: string;
+  passPort: CodexPassPort;
   propertyIds: readonly string[];
   supersessions: SupersessionPort;
 }): Promise<readonly string[]> {
@@ -52,7 +56,8 @@ export async function reviewAnnounceLines({
   }
   // The same fold `codex status` and the landing floor read, so a Claude fallback receipt that ended a chase
   // ends it here too and the two verbs can never disagree about one branch (found by the review of this code).
-  const ledger = await readBranchLedger({ branch, fallbackPort, home, repoRoot: diff.repoRoot, supersessions });
+  const ledgerRequest = { branch, fallbackPort, home, passPort, repoRoot: diff.repoRoot, supersessions };
+  const ledger = await readBranchLedger(ledgerRequest);
   if (ledger.isErr()) {
     return [scope, `property-chase reading skipped — ${ledger.error.message}`];
   }

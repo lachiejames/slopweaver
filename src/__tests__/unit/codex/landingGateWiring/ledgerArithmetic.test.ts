@@ -161,7 +161,7 @@ function unplaceable({ artifactId }: { artifactId: string }): UnplaceableRecord 
  * and reached for `SLOPWEAVER_ALLOW_UNREVIEWED` instead.
  */
 describe("incompleteScanReason on a no-tree record", () => {
-  const scan = { records: [], unreadable: 0, withoutSidecar: 0 };
+  const scan = { records: [], unreadable: 0 };
   const receipts: FallbackReceiptScan = {
     foreign: 0,
     foreignModes: [],

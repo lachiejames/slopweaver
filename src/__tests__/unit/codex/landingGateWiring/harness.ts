@@ -19,12 +19,15 @@ import type { TreeFingerprint } from "../../../../codex/fingerprint.js";
 import { captureTreeFingerprint } from "../../../../codex/gitDiff.js";
 import type { PullRequestHead } from "../../../../codex/landingGate.js";
 import type { LocalCodexLoopRead } from "../../../../codex/landingGateTypes.js";
+import type { CodexPassPort } from "../../../../codex/passPort.js";
+import type { CodexArtifactRecord } from "../../../../codex/types.js";
 import type { GithubAsyncMergeState } from "../../../../corpus/github/mergeAsync.js";
 import { ok, type Result, unwrap } from "../../../../lib/result.js";
 import type { RequiredCheckContexts } from "../../../../live/github/branchProtection.js";
 import type { GithubLiveError } from "../../../../live/github/errors.js";
 import type { MergeQueuePrState } from "../../../../live/github/mergeQueue.js";
 import type { GithubMergeQueueApi } from "../../../../outbound/github/mergeQueue.js";
+import { memoryCodexPassPort, putPasses } from "../../../codexPassFixture.js";
 import { type MemoryDoorLedger, memoryDoorLedger } from "../../../doorLedgerFixture.js";
 import { FILLED_PROOF_BODY, NO_ORGANISATION } from "../../../landingProofFixture.js";
 import { memoryMergeHoldDeps } from "../../../mergeHoldFake.js";
@@ -40,11 +43,37 @@ const HEAD_SHA = "cafe1234";
 export const BASE_SHA = "ba5e0000";
 export const homes: string[] = [];
 
+/** One in-memory pass register per scratch home, so a home's passes are only that home's. */
+const passPorts = new Map<string, CodexPassPort>();
+
 afterEach(() => {
   for (const home of homes.splice(0)) {
     rmSync(home, { force: true, recursive: true });
   }
+  passPorts.clear();
 });
+
+/**
+ * The in-memory pass register standing for `home`'s store, created on first use.
+ *
+ * @returns the port every read and write of that home goes through
+ */
+export function passPortFor({ home }: { home: string }): CodexPassPort {
+  const existing = passPorts.get(home);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const created = memoryCodexPassPort();
+  passPorts.set(home, created);
+  return created;
+}
+
+/**
+ * Publish one finished pass into `home`'s register, as a real pass leaves it. Throws on a refusal.
+ */
+export async function recordPass({ home, record }: { home: string; record: CodexArtifactRecord }): Promise<void> {
+  await putPasses({ home, port: passPortFor({ home }), records: [record] });
+}
 
 /**
  * A throwaway state home, so every door write in a case lands inside the test's own sandbox.

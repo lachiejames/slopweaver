@@ -14,13 +14,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { err, unwrap } from "#lib/result.js";
 
-import { RECORD_FILENAME } from "../../../codex/artifactStore.js";
 import { originBranchTip, readBaselineBumpWitness } from "../../../codex/baselineBumpWitnessRun.js";
 import { bumpRecordPath, writeBumpRecord } from "../../../codex/bumpRecordStore.js";
+import type { CodexPassPort } from "../../../codex/passPort.js";
 import { SupersessionStoreErrors } from "../../../codex/supersessionErrors.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import { type BumpManifest, type BumpRow, digestOf, witnessPropertyId } from "../../../devLint/baselineBump.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { memoryCodexPassPort, memoryCodexPassStore } from "../../codexPassFixture.js";
 import { memorySupersessionPort } from "../../landingRegistersFixture.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 
@@ -142,29 +143,31 @@ function homeDeclaring({ paths }: { paths: readonly string[] }): string {
 }
 
 /**
- * A state home holding the given bump records, written by the real writer, and optionally one pass record that
- * does not parse.
+ * A state home holding the given bump records, written by the real writer.
  *
  * @returns the home
  */
-function homeHolding({
-  records,
-  unreadablePass = false,
-}: {
-  records: readonly BumpManifest[];
-  unreadablePass?: boolean;
-}): string {
+function homeHolding({ records }: { records: readonly BumpManifest[] }): string {
   const home = scratch();
   for (const manifest of records) {
     unwrap(writeBumpRecord({ home, manifest }));
   }
-  if (unreadablePass) {
-    const run = join(stateHomePaths({ home }).orchestration, "run-1");
-    mkdirSync(run, { recursive: true });
-    writeFileSync(join(run, "artifact.md"), "# a pass\n", "utf8");
-    writeFileSync(join(run, RECORD_FILENAME), "{ not json", "utf8");
-  }
   return home;
+}
+
+/**
+ * A pass register holding one stored pass whose record bytes will not decode.
+ *
+ * @returns the port
+ */
+function portWithUnreadablePass(): CodexPassPort {
+  const store = memoryCodexPassStore();
+  store.rows.set("run-1", {
+    artifactBytes: new TextEncoder().encode("# published\n"),
+    id: "run-1",
+    recordBytes: new TextEncoder().encode("{ not json"),
+  });
+  return memoryCodexPassPort({ store });
 }
 
 /** A supersession register the store cannot reach — a plain fake, never a mock. */
@@ -202,18 +205,21 @@ function readFor({
   headSha,
   cwd = repo(),
   home = scratch(),
+  passPort = memoryCodexPassPort(),
   supersessions = memorySupersessionPort(),
 }: {
   base: string;
   headSha: string;
   cwd?: string;
   home?: string;
+  passPort?: CodexPassPort;
   supersessions?: SupersessionPort;
 }): ReturnType<typeof readBaselineBumpWitness> {
   return readBaselineBumpWitness({
     cwd,
     head: { baseSha: base, branch: "feature", headSha, repository: "acme/widget" },
     home,
+    passPort,
     supersessions,
   });
 }
@@ -236,6 +242,7 @@ describe("readBaselineBumpWitness", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       cwd: scratch(),
       head: { baseSha: undefined, branch: "feature", headSha: "cafe1234", repository: "acme/widget" },
       home: scratch(),
+      passPort: memoryCodexPassPort(),
       supersessions: memorySupersessionPort(),
     });
 
@@ -428,9 +435,14 @@ describe("readBaselineBumpWitness", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
   });
 
   it("refuses a declared rise when a pass record cannot be parsed, since the missing one may be a BROKEN review", async () => {
-    const home = homeHolding({ records: [recordAgainst({ base: commits.base })], unreadablePass: true });
+    const home = homeHolding({ records: [recordAgainst({ base: commits.base })] });
 
-    const verdict = await readFor({ base: commits.base, headSha: commits.head, home });
+    const verdict = await readFor({
+      base: commits.base,
+      headSha: commits.head,
+      home,
+      passPort: portWithUnreadablePass(),
+    });
 
     expect(verdict).toEqual({
       details: ["1 pass record(s) could not be parsed, so a witness or a BROKEN review may be missing"],
@@ -442,7 +454,8 @@ describe("readBaselineBumpWitness", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
     const verdict = await readFor({
       base: commits.base,
       headSha: commits.head,
-      home: homeHolding({ records: [], unreadablePass: true }),
+      home: homeHolding({ records: [] }),
+      passPort: portWithUnreadablePass(),
     });
 
     expect(verdict).toEqual({

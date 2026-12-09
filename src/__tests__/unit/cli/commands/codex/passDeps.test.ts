@@ -25,6 +25,7 @@ import type { DeadlineRuntime } from "../../../../../codex/runPass.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import type { PlanRegisterPort } from "../../../../../plans/port.js";
 import { homeRuntimeDir, liveRuntimePaths } from "../../../../../stateRuntime.js";
+import { memoryCodexPassPort, memoryReviewAttemptPort } from "../../../../codexPassFixture.js";
 import {
   type ReservationRow,
   reservationHome,
@@ -91,8 +92,10 @@ function depsOver({
   registerPort?: PlanRegisterPort;
 }): CodexDeps {
   return {
+    attemptPort: memoryReviewAttemptPort(),
     clientFor,
     fallbackPort: memoryFallbackRegisterPort(),
+    passPort: memoryCodexPassPort(),
     reservationPort: testReservationPort({ byHome, registerPort }),
     runtime: RUNTIME,
     supersessions: memorySupersessionPort(),

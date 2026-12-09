@@ -156,19 +156,24 @@ kept, so a lossy arm cannot appear silently.
 
 ## Read the artifact, not the terminal
 
-Every pass writes one immutable file:
+Every pass stores one immutable `codex_pass` row — its record's exact bytes and its artifact — and then writes the
+artifact into the home cache:
 
 ```
-$SLOPWEAVER_HOME/orchestration/<id>/artifact.md
+<cache>/codex-artifacts/<id>/artifact.md
 ```
 
-The directory is created exclusively, the file is written to a temporary sibling and renamed into place, and
-the path is printed only after that succeeds. So `artifact.md` never exists half-written: a reader finds a
-complete artifact or finds nothing.
+The row's id is its primary key, so a second pass under the same id is refused rather than joined. The file is
+written to a temporary sibling and renamed into place, and the path is printed only after that succeeds, so
+`artifact.md` never exists half-written: a reader finds a complete artifact or finds nothing.
 
 This is the fix for the failure that motivated the whole capability — answers truncated or lost with the
-process. There is no aggregate index file, on purpose: an artifact plus a separate index is a two-file
-transaction that cannot be made atomic, and one immutable directory per pass has nothing to reconcile.
+process. The row is the only copy; the file is a rendering of it. A pass the store kept whose file could not be
+written says `STORED, artifact file NOT WRITTEN` and exits non-zero, and `slopweaver codex artifact <id>` writes
+the file again — as it does for a cache that was cleared. A store that cannot be reached stops a pass at
+admission, before any spend: an answer it could not keep would be lost with the process, the very failure above.
+Records from before the store live under `$SLOPWEAVER_HOME/orchestration/`, which nothing writes;
+`store import-fleet --only codex` reads them once.
 
 **A review artifact records the base sha, the HEAD sha and the sha256 of the exact diff judged.** Capture is
 sequential across several git commands and cannot be made atomic, so those hashes buy detectability rather

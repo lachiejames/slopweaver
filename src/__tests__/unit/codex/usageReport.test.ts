@@ -172,14 +172,12 @@ function record({
 
 function scanOf({
   records,
-  withoutSidecar = 0,
   unreadable = 0,
 }: {
   records: readonly CodexArtifactRecord[];
-  withoutSidecar?: number;
   unreadable?: number;
 }): LedgerScan {
-  return { withoutSidecar, records, unreadable };
+  return { records, unreadable };
 }
 
 /** One pass kind's row, unwrapped by throwing rather than by a conditional in an assertion. */
@@ -279,7 +277,6 @@ describe("buildCodexUsageReport", () => {
       rateCard: undefined,
       repoRoot: REPO,
       scan: scanOf({
-        withoutSidecar: 277,
         records: [
           record({ artifactId: "mine", attempts: [measured({ usage: counters({ input: 10 }) })], pass: "p1" }),
           record({
@@ -294,7 +291,7 @@ describe("buildCodexUsageReport", () => {
       target: undefined,
     });
 
-    expect(report.coverage).toStrictEqual({ withoutSidecar: 277, records: 1, unreadable: 2 });
+    expect(report.coverage).toStrictEqual({ records: 1, unreadable: 2 });
     expect(rowFor({ pass: "p1", report }).measuredSubtotal.input_tokens).toBe(10);
   });
 
@@ -410,13 +407,13 @@ describe("renderCodexUsageReport", () => {
       report: buildCodexUsageReport({
         rateCard: undefined,
         repoRoot: REPO,
-        scan: scanOf({ withoutSidecar: 277, records: [] }),
+        scan: scanOf({ records: [], unreadable: 277 }),
         target: undefined,
       }),
     });
 
     expect(lines.join("\n")).toContain(
-      "coverage (every checkout — a pass with no sidecar has no checkout to scope it by): 277",
+      "coverage (every checkout — an undecodable record has no checkout to scope it by): 277 will not decode (a fault)",
     );
   });
 

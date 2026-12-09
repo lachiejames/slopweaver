@@ -15,15 +15,17 @@ import { scratchReclaimFailureLines } from "./scratchReclaimReport.js";
 /**
  * The exit code a set of completed passes adds up to. Pure.
  *
- * A pass whose artifact could not be written is a FAULT: the answer exists but was not persisted, and saying
- * otherwise would claim a durable record that is not there. What became of a pass's scratch is deliberately
- * NOT read here — a scratch left behind is disk, not a wrong answer.
+ * A pass the store did not keep is a FAULT: the answer exists but was not persisted, and saying otherwise would
+ * claim a durable record that is not there. A pass the store kept whose artifact file could not be written is a
+ * fault too, of a different kind: the path a caller reads was never printed, so exiting 0 would hand it nothing
+ * to read. What became of a pass's scratch is deliberately NOT read here — a scratch left behind is disk, not a
+ * wrong answer.
  *
  * @param passes every completed pass in this invocation
- * @returns `EXIT_ERROR` on any unpersisted artifact, else what the outcomes aggregate to
+ * @returns `EXIT_ERROR` on any unpersisted pass or unwritten artifact, else what the outcomes aggregate to
  */
 export function completedPassesExitCode({ passes }: { passes: readonly CompletedPass[] }): number {
-  if (passes.some((p) => p.persistError !== undefined)) {
+  if (passes.some((p) => p.persistError !== undefined || p.cacheError !== undefined)) {
     return EXIT_ERROR;
   }
   return aggregateExitCode({ outcomes: passes.map((p) => p.record.outcome) });
@@ -53,7 +55,12 @@ function report({
     }
   }
   if (passes.some((p) => p.persistError !== undefined)) {
-    logger.error({ msg: "an artifact could not be written — the result above exists but was NOT persisted" });
+    logger.error({ msg: "a pass could not be stored — the result above exists but was NOT persisted" });
+  }
+  if (passes.some((p) => p.cacheError !== undefined)) {
+    logger.error({
+      msg: "a pass was stored but its artifact file was not written — `slopweaver codex artifact <id>` writes it",
+    });
   }
   return completedPassesExitCode({ passes });
 }

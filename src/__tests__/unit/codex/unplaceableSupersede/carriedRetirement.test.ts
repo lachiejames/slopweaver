@@ -76,7 +76,7 @@ function childLedger({ continuity }: { continuity: BranchContinuity }): ReturnTy
   const viewed = evidenceForBranch({
     continuity,
     receipts: NO_RECEIPTS,
-    scan: { records: [NO_TREE, REPLACEMENT], unreadable: 0, withoutSidecar: 0 },
+    scan: { records: [NO_TREE, REPLACEMENT], unreadable: 0 },
   });
   return ledgerForBranch({
     branch: CHILD,

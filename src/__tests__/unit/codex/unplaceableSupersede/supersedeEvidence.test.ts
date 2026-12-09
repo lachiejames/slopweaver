@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { readSupersedeEvidence } from "../../../../cli/commands/codex/supersedeEvidence.js";
 import type { Supersession } from "../../../../codex/supersession.js";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
+import { memoryCodexPassPort } from "../../../codexPassFixture.js";
 import { memoryFallbackRegisterPort } from "../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort, unavailableSupersessionPort } from "../../../landingRegistersFixture.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../../tempGitRepo.js";
@@ -66,6 +67,7 @@ describe("the evidence codex supersede judges", { timeout: REAL_GIT_TIMEOUT_MS }
       branch: "feature",
       fallbackPort: memoryFallbackRegisterPort(),
       home,
+      passPort: memoryCodexPassPort(),
       repoRoot: checkout(),
       supersessions,
     });
@@ -79,6 +81,7 @@ describe("the evidence codex supersede judges", { timeout: REAL_GIT_TIMEOUT_MS }
       branch: "feature",
       fallbackPort: memoryFallbackRegisterPort(),
       home: scratch({ label: "home" }),
+      passPort: memoryCodexPassPort(),
       repoRoot: checkout(),
       supersessions: unavailableSupersessionPort(),
     });

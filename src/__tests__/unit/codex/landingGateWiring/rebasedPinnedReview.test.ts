@@ -11,7 +11,7 @@
  * to take one. Zero mocks: real git, real pass-record files, the in-memory ports the harness already uses.
  */
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,13 +22,13 @@ import { treeFingerprint } from "../../../../codex/fingerprint.js";
 import { commitTreeFingerprint, resolveRepoRoot } from "../../../../codex/gitDiff.js";
 import { readLocalCodexLoop } from "../../../../codex/landingGateRun.js";
 import type { LocalCodexLoopRead } from "../../../../codex/landingGateTypes.js";
+import type { CodexArtifactRecord } from "../../../../codex/types.js";
 import { unwrap } from "../../../../lib/result.js";
-import { stateHomePaths } from "../../../../stateHome.js";
 import { memoryCodexSignInPort } from "../../../codexSignInFixture.js";
 import { memoryFallbackRegisterPort } from "../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../../landingRegistersFixture.js";
 import { gitInTemp } from "../../../tempGitRepo.js";
-import { homes, REAL_GIT, REPO, scratchHome } from "./harness.js";
+import { homes, passPortFor, REAL_GIT, REPO, recordPass, scratchHome } from "./harness.js";
 
 /** The full object name `rev` resolves to in `cwd`. */
 function revParse({ cwd, rev }: { cwd: string; rev: string }): string {
@@ -73,7 +73,7 @@ function rebasedRepo({ label }: { label: string }): { b0: string; b1: string; h0
   return { b0, b1, h0, h1: revParse({ cwd: root, rev: "HEAD" }), root };
 }
 
-/** Write one pass record where a real pass would have left it — an `artifact.md` beside a `record.json`. */
+/** Publish one pass record where a real pass would have left it — the home's store. */
 function writeRecord({
   home,
   id,
@@ -88,13 +88,10 @@ function writeRecord({
   scope: Record<string, unknown>;
   tree: { branch: string; dirtyBytes: number; fingerprint: string; headSha: string; treeSha: string };
   verdict: string;
-}): void {
-  const run = join(stateHomePaths({ home }).orchestration, id);
-  mkdirSync(run, { recursive: true });
-  writeFileSync(join(run, "artifact.md"), `# ${id}\n`);
-  writeFileSync(
-    join(run, "record.json"),
-    JSON.stringify({
+}): Promise<void> {
+  return recordPass({
+    home,
+    record: {
       artifactId: id,
       attempts: [],
       bound: { conclusionWindowMs: 150, totalMs: 1000, warnAfterMs: 850 },
@@ -116,8 +113,8 @@ function writeRecord({
       schemaVersion: 1,
       scope,
       tree,
-    }),
-  );
+    } as unknown as CodexArtifactRecord,
+  });
 }
 
 /**
@@ -126,12 +123,22 @@ function writeRecord({
  *
  * @returns the review's recorded digest
  */
-function recordPinnedLoop({ home, b0, h0, root }: { home: string; b0: string; h0: string; root: string }): string {
+async function recordPinnedLoop({
+  home,
+  b0,
+  h0,
+  root,
+}: {
+  home: string;
+  b0: string;
+  h0: string;
+  root: string;
+}): Promise<string> {
   const repoRoot = unwrap(resolveRepoRoot({ cwd: root }));
   const atH0 = unwrap(commitTreeFingerprint({ commit: h0, cwd: root }));
   const before = treeFingerprint({ dirtyPatch: "", headSha: h0, treeSha: `${"9".repeat(38)}ab` });
   const reviewed = unwrap(commitDiffSha256({ base: b0, commit: h0, cwd: root }));
-  writeRecord({
+  await writeRecord({
     home,
     id: "plan-before-the-work",
     repoRoot,
@@ -139,7 +146,7 @@ function recordPinnedLoop({ home, b0, h0, root }: { home: string; b0: string; h0
     tree: { branch: "feature", dirtyBytes: 0, fingerprint: before.digest, headSha: h0, treeSha: before.treeSha },
     verdict: "READY",
   });
-  writeRecord({
+  await writeRecord({
     home,
     id: "review-pinned-to-b0",
     repoRoot,
@@ -176,6 +183,7 @@ async function landingRead({
     fallbackPort: memoryFallbackRegisterPort(),
     head: { baseSha, branch: "feature", headSha, repository: REPO },
     home,
+    passPort: passPortFor({ home }),
     signInPort: memoryCodexSignInPort(),
     supersessions: memorySupersessionPort(),
   });
@@ -204,7 +212,7 @@ describe("a review pinned to a base SHA carries across an unchanged rebase", REA
   it("clears the landing floor at the rebased head against the pull request's new base", async () => {
     const home = scratchHome({ label: "pinned-clear" });
     const { b0, b1, h0, h1, root } = rebasedRepo({ label: "clear" });
-    recordPinnedLoop({ b0, h0, home, root });
+    await recordPinnedLoop({ b0, h0, home, root });
 
     expect(failuresOf({ read: await landingRead({ baseSha: b1, headSha: h1, home, root }) })).toEqual([]);
   });
@@ -213,7 +221,7 @@ describe("a review pinned to a base SHA carries across an unchanged rebase", REA
   it("stays incomplete when no pull request base is known", async () => {
     const home = scratchHome({ label: "pinned-nobase" });
     const { b0, h0, h1, root } = rebasedRepo({ label: "nobase" });
-    recordPinnedLoop({ b0, h0, home, root });
+    await recordPinnedLoop({ b0, h0, home, root });
 
     const failures = failuresOf({ read: await landingRead({ baseSha: undefined, headSha: h1, home, root }) });
 
@@ -228,7 +236,7 @@ describe("a review pinned to a base SHA carries across an unchanged rebase", REA
   it("stays incomplete when a replacement ref dresses a changed head up as the reviewed patch", async () => {
     const home = scratchHome({ label: "pinned-replaced" });
     const { b0, b1, h0, h1, root } = rebasedRepo({ label: "replaced" });
-    recordPinnedLoop({ b0, h0, home, root });
+    await recordPinnedLoop({ b0, h0, home, root });
     writeFileSync(join(root, "a.txt"), "one\nTWO\n");
     gitInTemp({ args: ["commit", "-a", "-m", "change the patch"], cwd: root });
     const changed = revParse({ cwd: root, rev: "HEAD" });
@@ -244,7 +252,7 @@ describe("a review pinned to a base SHA carries across an unchanged rebase", REA
   it("stays incomplete when the rebase changed one line of the patch", async () => {
     const home = scratchHome({ label: "pinned-changed" });
     const { b0, b1, h0, root } = rebasedRepo({ label: "changed" });
-    recordPinnedLoop({ b0, h0, home, root });
+    await recordPinnedLoop({ b0, h0, home, root });
     writeFileSync(join(root, "a.txt"), "one\nTWO\n");
     gitInTemp({ args: ["commit", "-a", "--amend", "--no-edit"], cwd: root });
     const changed = revParse({ cwd: root, rev: "HEAD" });

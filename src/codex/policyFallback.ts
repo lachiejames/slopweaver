@@ -37,7 +37,7 @@ export const POLICY_REFUSAL_REVIEW_MODE = "review-policy-refusal";
 /** What `prepare --after-refusal` saw that justified going to Claude — the pass record, by id and instant. */
 export interface PolicyRefusalEvidence {
   readonly kind: "cyber-policy";
-  /** The refused pass's artifact id — `$SLOPWEAVER_HOME/orchestration/<artifactId>/record.json`. */
+  /** The refused pass's artifact id — its `codex_pass` row, and `slopweaver codex artifact <artifactId>`. */
   readonly artifactId: string;
   /** When the first refusal ended the initial attempt. */
   readonly initialFinishedAtIso: string;

@@ -85,9 +85,9 @@ The written test narrows that gap and does not close it.
 
 ## One retry, over the same packet
 
-Both reviewers share one attempt register under `$SLOPWEAVER_HOME/orchestration/review-attempts/`, keyed by the diff's
-sha256 and the property id (`src/codex/reviewAttempts.ts`, `src/codex/reviewAttemptStore.ts`). The key carries no
-pass id, so `r2` over the same bytes is the same question. A packet is asked at most twice:
+Both reviewers share one attempt register, the store's `codex_review_attempt` table, keyed by the diff's sha256 and
+the property id (`src/codex/reviewAttempts.ts`, `src/codex/reviewAttemptStorePort.ts`). The key carries no pass id,
+so `r2` over the same bytes is the same question; an unreachable store refuses. A packet is asked at most twice:
 
 - an INITIAL attempt;
 - one INCOMPLETE-RETRY, admitted only after the initial came back INCOMPLETE and only with

@@ -114,7 +114,7 @@ export function unboundReceiptScanReason({
 /**
  * Why this scan cannot answer for the pull request at all, or `undefined` when it covered everything.
  *
- * A scan that SUCCEEDED can still have skipped records: `scanPassRecords` counts an unparseable one in
+ * A scan that SUCCEEDED can still have skipped records: the pass port's scan counts an undecodable one in
  * `unreadable` and walks on, and `ledgerForBranch` counts a record whose tree capture FAILED in `unknowable`.
  * Either could be the newest plan on this branch, BLOCKED — so reading the survivors as the whole ledger
  * would turn "some of the evidence is missing" into "the evidence is clean", which is the one thing this

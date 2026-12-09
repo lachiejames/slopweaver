@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { reviewCapVerdict } from "../../../../../cli/commands/codex/reviewCapGate.js";
 import { captureReviewDiff, type ReviewDiff } from "../../../../../codex/gitDiff.js";
 import { unwrap } from "../../../../../lib/result.js";
+import { memoryCodexPassPort } from "../../../../codexPassFixture.js";
 import { memoryFallbackRegisterPort } from "../../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../../../landingRegistersFixture.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../../../tempGitRepo.js";
@@ -131,6 +132,7 @@ function verdictOn({
     env: {},
     fallbackPort: port,
     home,
+    passPort: memoryCodexPassPort(),
     lane: "general",
     supersessions: memorySupersessionPort(),
     verb: "codex review",

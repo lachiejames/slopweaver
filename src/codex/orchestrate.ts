@@ -16,13 +16,14 @@
 import { randomUUID } from "node:crypto";
 import type { IngestError } from "../lib/ingestError.js";
 import { createConcurrencyLimiter } from "../lib/resilience.js";
+import { passEvidenceRoots } from "../stateHome.js";
 import { writePassDiff } from "./artifactStore.js";
 import type { LockedCodexClient } from "./client.js";
 import { scratchUnavailable } from "./fatalOutcome.js";
 import { capturePassTree, type ReviewDiff } from "./gitDiff.js";
 import { parseContractedReviewAnswer, REVIEW_OUTPUT_SCHEMA } from "./output.js";
 import type { AdmittedPass } from "./passAdmission.js";
-import { type CompletedPass, persistPass } from "./passPersist.js";
+import { type CompletedPass, type PassPublication, persistPass } from "./passPersist.js";
 import { reviewPassProvenance, stableTree, withSnapshotCommit } from "./passProvenance.js";
 import { reviewScope } from "./passRecord.js";
 import { mintPassScratch } from "./passScratchStore.js";
@@ -150,8 +151,8 @@ async function runReviewTurn({
   client,
   contract,
   diff,
+  evidenceRoots,
   onEvent,
-  orchestrationRoot,
   profile,
   property,
   runtime,
@@ -162,8 +163,8 @@ async function runReviewTurn({
   client: LockedCodexClient;
   contract: ReviewEvidenceContract | undefined;
   diff: ReviewDiff;
+  evidenceRoots: readonly string[];
   onEvent?: CodexEventSink | undefined;
-  orchestrationRoot: string;
   profile: PassProfile;
   property: ReviewProperty;
   runtime: DeadlineRuntime;
@@ -193,7 +194,7 @@ async function runReviewTurn({
   const passResult = await runReviewPassWithPolicyRetry({
     bound,
     client,
-    evidenceRoots: [orchestrationRoot],
+    evidenceRoots,
     onEvent,
     outputSchema: REVIEW_OUTPUT_SCHEMA,
     prompt: reviewPrompt({ contract, diff, diffPath: diffFile.value, profile, property, repoRoot: readRoot }),
@@ -222,8 +223,8 @@ async function runReviewTurn({
  * @param baseRef the base ref the diff came from
  * @param bound the explicit bound
  * @param runtime the clock/timer seam
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`, where the record is published — and where the
- *   tripwire treats a read as the pass prying into other passes' verdicts
+ * @param publication the store the record is published to and the cache its artifact is written into — where,
+ *   with the legacy tree, the tripwire treats a read as the pass prying into other passes' verdicts
  * @param scratchRoot `<runtime>/cp`, where the pass's own scratch is made and, once its record is published, removed
  * @param newId an id generator
  * @param onEvent receives each step of the pass as it happens; omit to run blind
@@ -239,7 +240,7 @@ export async function runReviewProperty({
   baseRef,
   bound,
   runtime,
-  orchestrationRoot,
+  publication,
   scratchRoot,
   onEvent,
   contract,
@@ -255,15 +256,16 @@ export async function runReviewProperty({
   baseRef: string;
   bound: PassBound;
   runtime: DeadlineRuntime;
-  orchestrationRoot: string;
+  publication: PassPublication;
   scratchRoot: string;
   onEvent?: CodexEventSink | undefined;
   newId?: () => string;
 }): Promise<CompletedPass> {
   const artifactId = newId();
-  const turnArgs = { artifactId, bound, client, contract, diff, onEvent, orchestrationRoot, profile, property };
+  const evidenceRoots = passEvidenceRoots({ artifactRoot: publication.artifactRoot, home: publication.home });
+  const turnArgs = { artifactId, bound, client, contract, diff, evidenceRoots, onEvent, profile, property };
   const turn = await runReviewTurn({ ...turnArgs, runtime, scratchRoot });
-  const completed = persistPass({
+  const completed = await persistPass({
     fields: {
       artifactId,
       bound,
@@ -275,7 +277,7 @@ export async function runReviewProperty({
       tree: reviewPassProvenance({ diffTree, snapshotCommit: turn.snapshotCommit }),
       workspace: turn.workspace,
     },
-    orchestrationRoot,
+    publication,
     scratchRoot,
   });
   return { ...completed, snapshotPoolRoot: turn.snapshotPoolRoot };

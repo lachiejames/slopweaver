@@ -6,12 +6,13 @@
 import { randomUUID } from "node:crypto";
 import type { IngestError } from "../lib/ingestError.js";
 import type { Result } from "../lib/result.js";
+import { passEvidenceRoots } from "../stateHome.js";
 import type { LockedCodexClient } from "./client.js";
 import { scratchUnavailable } from "./fatalOutcome.js";
 import { freezeWithProvenance } from "./orchestrate.js";
 import { PLAN_OUTPUT_SCHEMA, parsePlanAnswer } from "./output.js";
 import type { AdmittedPass } from "./passAdmission.js";
-import { type CompletedPass, persistPass } from "./passPersist.js";
+import { type CompletedPass, type PassPublication, persistPass } from "./passPersist.js";
 import { planScope } from "./passRecord.js";
 import { mintPassScratch } from "./passScratchStore.js";
 import type { PassProfile } from "./profiles.js";
@@ -76,8 +77,8 @@ async function runPlanTurn({
  * @param bound the explicit bound
  * @param repoRoot the repository the pass reads
  * @param runtime the clock/timer seam
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`, where the record is published — and where the
- *   tripwire treats a read as the pass prying into other passes' verdicts
+ * @param publication the store the record is published to and the cache its artifact is written into — where,
+ *   with the legacy tree, the tripwire treats a read as the pass prying into other passes' verdicts
  * @param scratchRoot `<runtime>/cp`, where the pass's own scratch is made and, once its record is published, removed
  * @param newId an id generator (injected so tests are deterministic)
  * @param onEvent receives each step of the pass as it happens; omit to run blind
@@ -90,7 +91,7 @@ export async function runPlanPass({
   bound,
   repoRoot,
   runtime,
-  orchestrationRoot,
+  publication,
   scratchRoot,
   onEvent,
   newId = () => randomUUID(),
@@ -102,7 +103,7 @@ export async function runPlanPass({
   bound: PassBound;
   repoRoot: string;
   runtime: DeadlineRuntime;
-  orchestrationRoot: string;
+  publication: PassPublication;
   scratchRoot: string;
   /** Receives each step of the pass as it happens. Omit to run blind. */
   onEvent?: CodexEventSink | undefined;
@@ -114,7 +115,7 @@ export async function runPlanPass({
   const scratch = mintPassScratch({ artifactId, scratchRoot });
   const { frozen, readRoot, tree } = freezeWithProvenance({ repoRoot });
   const prompt = buildPlanPrompt({ profile, repoRoot: readRoot, task });
-  const evidenceRoots = [orchestrationRoot];
+  const evidenceRoots = passEvidenceRoots({ artifactRoot: publication.artifactRoot, home: publication.home });
   const turn = { bound, client, evidenceRoots, frozen, onEvent, prompt, readRoot, runtime, scratch };
   const passResult = await runPlanTurn(turn);
   const scope = planScope({ profile, prompt });
@@ -130,7 +131,7 @@ export async function runPlanPass({
       tree,
       workspace: scratch.isErr() ? null : scratch.value,
     },
-    orchestrationRoot,
+    publication,
     scratchRoot,
   });
 }

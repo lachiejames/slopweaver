@@ -12,7 +12,7 @@
  * in-memory fallback store per home.
  */
 
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -32,7 +32,7 @@ import { readLocalCodexLoop } from "../../../codex/landingGateRun.js";
 import { type LedgerEntry, ledgerForBranch, loopFailures } from "../../../codex/ledger.js";
 import type { CodexPassTree } from "../../../codex/types.js";
 import { unwrap } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { memoryCodexPassPort } from "../../codexPassFixture.js";
 import { memoryCodexSignInPort } from "../../codexSignInFixture.js";
 import { memoryFallbackRegisterPort, putFallbackReceipt, putFallbackRequest } from "../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../landingRegistersFixture.js";
@@ -212,13 +212,9 @@ async function recordReview({
   return receipt;
 }
 
-/**
- * A state home with an orchestration directory, so the pass-record scan reads an empty set rather than none,
- * and its own empty fallback store.
- */
+/** A state home with its own empty fallback store. */
 function scratchHome(): string {
   const home = scratch({ label: "home" });
-  mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
   ports.set(home, memoryFallbackRegisterPort());
   return home;
 }
@@ -257,6 +253,7 @@ async function landingFailures({ dir, home }: { dir: string; home: string }): Pr
     fallbackPort: portFor({ home }),
     head,
     home,
+    passPort: memoryCodexPassPort(),
     signInPort: memoryCodexSignInPort(),
     supersessions: memorySupersessionPort(),
   });
@@ -274,6 +271,7 @@ async function checkFailures({ dir, home }: { dir: string; home: string }): Prom
       cwd: dir,
       fallbackPort: portFor({ home }),
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     })
@@ -374,6 +372,7 @@ describe("codex status --check and github enqueue agree on review currency", REA
       cwd: dir,
       fallbackPort: portFor({ home }),
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });

@@ -1,10 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { requestGround } from "../../../../../cli/commands/codex/fallbackReviewGround.js";
-import { EXIT_USAGE } from "../../../../../cli/exitCodes.js";
+import { EXIT_ERROR, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import type { FallbackCapEvidence } from "../../../../../codex/fallbackReview.js";
 import type { ReviewDiff } from "../../../../../codex/gitDiff.js";
 import {
@@ -12,6 +9,7 @@ import {
   type CodexProviderUnregisteredEvidence,
 } from "../../../../../codex/providerUnregistered.js";
 import type { CodexPassTree } from "../../../../../codex/types.js";
+import { memoryCodexPassPort, unavailableCodexPassPort } from "../../../../codexPassFixture.js";
 
 const CAP: FallbackCapEvidence = {
   blockedBy: "spend cap",
@@ -34,49 +32,63 @@ const DIFF: ReviewDiff = {
 };
 const TREE: CodexPassTree = { branch: "feature", dirtyBytes: 0, fingerprint: "fp-1", headSha: "a".repeat(40) };
 const ARGS = { pass: "r3" as const, property: { id: "r3-01", statement: "a claim" } };
-
-let home: string | undefined;
-
-afterEach(() => {
-  if (home !== undefined) {
-    rmSync(home, { force: true, recursive: true });
-  }
-  home = undefined;
-});
+/** The memory ports never touch disk, so the home is a label. */
+const HOME = "/h/slopweaver";
 
 describe("requestGround", () => {
-  it("stands on the cap prepare already read when no --after-refusal was given", () => {
-    home = mkdtempSync(join(tmpdir(), "sw-fbground-"));
+  it("stands on the cap prepare already read when no --after-refusal was given", async () => {
     expect(
-      requestGround({
+      await requestGround({
         afterRefusal: undefined,
         args: ARGS,
         diff: DIFF,
         fleetGround: { evidence: CAP, kind: "cap" },
-        home,
+        home: HOME,
+        passPort: memoryCodexPassPort(),
         tree: TREE,
       }),
     ).toEqual({ capEvidence: CAP });
   });
 
-  it("stands on the unregistered ground under its own mode, carrying no cap evidence", () => {
-    home = mkdtempSync(join(tmpdir(), "sw-fbground-"));
+  it("stands on the unregistered ground under its own mode, carrying no cap evidence", async () => {
     expect(
-      requestGround({
+      await requestGround({
         afterRefusal: undefined,
         args: ARGS,
         diff: DIFF,
         fleetGround: { evidence: UNREGISTERED, kind: "unregistered" },
-        home,
+        home: HOME,
+        passPort: memoryCodexPassPort(),
         tree: TREE,
       }),
     ).toEqual({ ground: UNREGISTERED, mode: CODEX_UNREGISTERED_REVIEW_MODE });
   });
 
-  it("refuses as a usage error an --after-refusal naming no readable pass record", () => {
-    home = mkdtempSync(join(tmpdir(), "sw-fbground-"));
+  it("refuses as a usage error an --after-refusal naming no stored pass record", async () => {
     expect(
-      requestGround({ afterRefusal: "no-such-pass", args: ARGS, diff: DIFF, fleetGround: undefined, home, tree: TREE }),
+      await requestGround({
+        afterRefusal: "no-such-pass",
+        args: ARGS,
+        diff: DIFF,
+        fleetGround: undefined,
+        home: HOME,
+        passPort: memoryCodexPassPort(),
+        tree: TREE,
+      }),
     ).toBe(EXIT_USAGE);
+  });
+
+  it("refuses as an error, not a usage mistake, an --after-refusal read while the store is down", async () => {
+    expect(
+      await requestGround({
+        afterRefusal: "any-pass",
+        args: ARGS,
+        diff: DIFF,
+        fleetGround: undefined,
+        home: HOME,
+        passPort: unavailableCodexPassPort(),
+        tree: TREE,
+      }),
+    ).toBe(EXIT_ERROR);
   });
 });

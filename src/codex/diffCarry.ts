@@ -34,7 +34,7 @@ export interface LandingBaseDiff {
 
 /**
  * The diff digest a REVIEW record carries, when it carries a usable one. Read through `unknown`, because
- * `scanPassRecords` shallow-decodes disk JSON. Shared by both carries (this module's and the ratchet-bump
+ * `decodePassRecord` decodes a stored record only shallowly. Shared by both carries (this module's and the ratchet-bump
  * witness's, `./baselineBumpWitness.ts`), so the two can never disagree on what a usable digest is.
  *
  * @param record the pass record
@@ -89,8 +89,8 @@ export function carriedReviewReason({
  * The distinct base refs this checkout's REVIEW passes on `branch` were taken against — the only refs a
  * caller needs a current diff for before building the ledger.
  *
- * A value that is not a non-empty string, or that begins with `-`, is dropped: `scanPassRecords` shallow-
- * decodes disk JSON, and this value is about to reach git's argv.
+ * A value that is not a non-empty string, or that begins with `-`, is dropped: `decodePassRecord` decodes
+ * a stored record only shallowly, and this value is about to reach git's argv.
  *
  * @param records every pass record that could be read
  * @param repoRoot the checkout the ledger is about
