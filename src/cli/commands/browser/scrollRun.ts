@@ -19,6 +19,7 @@ import { notPerformedLines } from "../../../admit/doorRefusal.js";
 import { throughDoor } from "../../../admit/effects.js";
 import { admitBrowserAction } from "../../../browser/action.js";
 import { type BrowserActionError, BrowserActionErrors } from "../../../browser/actionErrors.js";
+import type { BrowserBreakGlassPort } from "../../../browser/breakGlassPort.js";
 import type { InteractionSession } from "../../../browser/interactionSession.js";
 import type { RecordedProfilePort } from "../../../browser/recordedProfile.js";
 import {
@@ -36,7 +37,7 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { type BrowserScrollOptions, renderScrollWalk } from "./actionCore.js";
 import { claimLiveSession, fileLook, keptAliveDeps } from "./sessionHold.js";
-import { fail, observe, pageWaiver, sessionClientDeps } from "./sessionShell.js";
+import { fail, loadPageWaivers, observe, pageWaiver, sessionClientDeps } from "./sessionShell.js";
 
 /**
  * Run `browser scroll`: move the page a screen at a time, photographing each screen and saying where it is.
@@ -56,21 +57,29 @@ import { fail, observe, pageWaiver, sessionClientDeps } from "./sessionShell.js"
  * @param options the validated invocation
  * @param home the state home
  * @param profiles the door the recorded work profile is read through
+ * @param breakGlass the door this session's break-glass grants are read through, once, before the page is touched
  * @returns the process exit code
  */
 export async function runBrowserScroll({
   options,
   home,
   profiles,
+  breakGlass,
 }: {
   options: BrowserScrollOptions;
   home: string;
   profiles: RecordedProfilePort;
+  breakGlass: BrowserBreakGlassPort;
 }): Promise<number> {
   const nowIso = new Date().toISOString();
   const live = claimLiveSession({ home, nowIso, sessionId: options.sessionId });
   if (live.isErr()) {
     return fail({ problems: [live.error.message] });
+  }
+  // Before the browser is reached at all: a waiver state the store could not establish stops the walk here.
+  const waivers = await loadPageWaivers({ breakGlass, home, nowIso });
+  if (waivers.isErr()) {
+    return fail({ problems: [waivers.error.message] });
   }
   // A walk has no ceiling on its screens, so every command claims the session again.
   const deps = (await sessionClientDeps({ home, profiles, session: live.value.session })).map((resolved) =>
@@ -84,7 +93,7 @@ export async function runBrowserScroll({
     return fail({ problems: [seen.error.message] });
   }
   const url = seen.value.url;
-  const waiver = pageWaiver({ home, nowIso, url });
+  const waiver = pageWaiver({ url, waivers: waivers.value });
   const admitted = admitBrowserAction({ kind: "scroll", nowIso: new Date().toISOString(), url, waiver });
   if (admitted.isErr()) {
     return fail({ problems: [admitted.error.message] });

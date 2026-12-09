@@ -22,6 +22,7 @@ type TreePathKey =
 
 /** The path keys {@link recordPathOf} resolves: the identity, plan, Codex, landing and knowledge-domain record files. */
 type RecordPathKey =
+  | "runs"
   | "knowledgeLessonsJsonl"
   | "identityJson"
   | "profileJson"
@@ -51,7 +52,8 @@ type FleetPathKey =
   | "gmailTriageRulesJson"
   | "browserJson"
   | "alignmentBoardJson"
-  | "staleSeatNoticesJson";
+  | "staleSeatNoticesJson"
+  | "browserBreakGlassJsonl";
 
 /**
  * Resolve a register's absolute path through the one state-home contract.
@@ -82,7 +84,6 @@ export function registerPathOf({
     case "handovers":
       return paths.handovers;
     case "runs":
-      return paths.runs;
     case "knowledgeLessonsJsonl":
     case "identityJson":
     case "profileJson":
@@ -111,6 +112,7 @@ export function registerPathOf({
     case "browserJson":
     case "alignmentBoardJson":
     case "staleSeatNoticesJson":
+    case "browserBreakGlassJsonl":
       return fleetPathOf({ pathKey, paths });
     case undefined:
       return undefined;
@@ -146,6 +148,8 @@ function recordPathOf({
   paths: ReturnType<typeof stateHomePaths>;
 }): string {
   switch (pathKey) {
+    case "runs":
+      return paths.runs;
     case "knowledgeLessonsJsonl":
       return paths.knowledgeLessonsJsonl;
     case "identityJson":
@@ -182,7 +186,7 @@ function recordPathOf({
 }
 
 /**
- * The fleet half of {@link registerPathOf}: the cmux, fleet, org-health and singleton record files.
+ * The fleet half of {@link registerPathOf}: the cmux, fleet, org-health, browser break-glass and singleton record files.
  *
  * @param pathKey a fleet key the record-file switch names and hands over, so a key added to neither fails to compile
  * @param paths the resolved state-home contract
@@ -216,6 +220,8 @@ function fleetPathOf({ pathKey, paths }: { pathKey: FleetPathKey; paths: ReturnT
       return paths.alignmentBoardJson;
     case "staleSeatNoticesJson":
       return paths.staleSeatNoticesJson;
+    case "browserBreakGlassJsonl":
+      return paths.browserBreakGlassJsonl;
     default: {
       const exhaustive: never = pathKey;
       return exhaustive;

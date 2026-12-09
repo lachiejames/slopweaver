@@ -76,6 +76,7 @@ describe("declaredPolicyPredicates", () => {
       { bot: "false", count: 3, table: "authored_body" },
       { bot: "false", count: 3, table: "authored_file" },
       { bot: "false", count: 3, table: "board_row" },
+      { bot: "false", count: 3, table: "browser_break_glass_grant" },
       { bot: "false", count: 3, table: "claude_drawdown_event" },
       { bot: "true", count: 3, table: "cmux_event_state" },
       { bot: "false", count: 3, table: "codex_fallback_receipt" },

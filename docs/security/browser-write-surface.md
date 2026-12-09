@@ -20,7 +20,10 @@ against the live page's URL by `admitBrowserAction` (`src/browser/action.ts`) ov
 
 **The one break-glass names a page, and leaves a row.** `slopweaver browser break-glass --page <url> --reason
 "<why>"` records a thirty-minute waiver against the session for that exact page, and only that lifts a page
-rule on `browser act`. Nothing reopens a retired Claude in Chrome call.
+rule on `browser act`. The row is in the local store's `browser_break_glass_grant` table, read once per verb
+before the page is touched; a store that cannot answer stops `aim`, `act` and `scroll` rather than reading as no
+waiver, and the old `ledgers/browser-break-glass.jsonl` is only imported once. Nothing reopens a retired Claude in
+Chrome call.
 
 Two things this is NOT. It is not a ban on browsers: a doorless surface — a dashboard, a logs or metrics
 query, an atlas page — is untouched, and that is where the operator's own screenshot evidence overwhelmingly

@@ -89,7 +89,7 @@ export const OTHER_CLASS_DIRECTORY_ROWS: readonly HomeDirectoryClassification[] 
   exact({ because: "a one-time import into the store", directoryClass: "other-class", name: "grants" }),
   exact({ because: "the memories table and the backup's files leg", directoryClass: "other-class", name: "knowledge" }),
   exact({
-    because: "the door and autonomy legs, and the three-of-six-door-ledgers row",
+    because: "the door and autonomy legs, the browser break-glass register, and the three-of-six-door-ledgers row",
     directoryClass: "other-class",
     name: "ledgers",
   }),

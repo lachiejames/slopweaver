@@ -90,6 +90,7 @@ export type HomeRegisterPathKey =
   | "browserJson"
   | "alignmentBoardJson"
   | "staleSeatNoticesJson"
+  | "browserBreakGlassJsonl"
   | "landingPressesJsonl"
   | "landingReadsJson"
   | "codexSupersessionsJsonl"

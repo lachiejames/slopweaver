@@ -165,10 +165,6 @@ export const OPERATIONAL_SEAMS = {
   // Writes only `$SLOPWEAVER_HOME/capability-profile.json`, never an external provider — same reasoning as
   // `judgementProfileStore.ts` above.
   "src/route/profileStore.ts": "local-state",
-  // The browser break-glass journal. An append-only local record of a human decision to lift ONE read-only
-  // page's rule for thirty minutes — same class and same treatment as
-  // `src/hatch/grantStore.ts`. What the waiver later ADMITS may reach a provider; recording it does not.
-  "src/browser/breakGlassStore.ts": "local-state",
   // The profile pin: `$SLOPWEAVER_HOME/chrome-pin.sh`, `0700`, generated from the record above. Bytes under
   // the home and nothing else — it WRITES a launcher and never runs one, and what eventually executes it is
   // `playwrightCli.ts`, already classified. The pin is what stops a browser leg landing in whichever profile
@@ -225,13 +221,13 @@ export const OPERATIONAL_SEAMS = {
   // pre-fetches nothing — a local record of a read that already happened, never a provider write.
   "src/datadog/detective/hitsCache.ts": "local-state",
   // The CODERABBIT NUDGE register — one `0600` claim file per head `github landing --press` re-requested a stuck
-  // CodeRabbit review on, under `$SLOPWEAVER_HOME`. Same class as the break-glass journal above: a local claim made
+  // CodeRabbit review on, under `$SLOPWEAVER_HOME`. Same class as the hatch-grant journal (`src/hatch/grantStore.ts`): a local claim made
   // BEFORE the act so one head is re-requested once. The comment itself goes through the door as
   // `github comment create` (`src/review/codeRabbitNudgeJournal.ts`).
   "src/review/codeRabbitNudgeJournal.ts": "local-state",
   // The REVIEWER register — every review ask `github landing --record-reading` saw, and the owner's approve/decline
   // on a suggested reviewer, appended to `ledgers/reviewers.jsonl` under `$SLOPWEAVER_HOME`. Same class as the
-  // break-glass journal above: a local record of what a doored read printed and what the owner decided about it. A pick
+  // hatch-grant journal (`src/hatch/grantStore.ts`): a local record of what a doored read printed and what the owner decided about it. A pick
   // SENDS NOTHING — asking the person stays the owner's, in Slack (`src/review/reviewerRegisterStore.ts`).
   "src/review/reviewerRegisterStore.ts": "local-state",
   // Writes a Claude fallback request's PACKET — the frozen diff or plan prompt the visible session reads — into
@@ -240,7 +236,7 @@ export const OPERATIONAL_SEAMS = {
   // written.
   "src/codex/fallbackPacket.ts": "local-state",
   // The KNOWLEDGE REGISTER — what an investigation learned, appended one line at a time at `0700`/`0600`
-  // under `$SLOPWEAVER_HOME/knowledge`. Same class as the break-glass journal above: an append-only local record,
+  // under `$SLOPWEAVER_HOME/knowledge`. Same class as the hatch-grant journal (`src/hatch/grantStore.ts`): an append-only local record,
   // never a provider write, and nothing here reaches a network at all. Append-only is load-bearing rather
   // than incidental — a repeated id is the consolidation signal, so a writer that rewrote a row in place
   // would destroy the count that signal is made of (`src/knowledge/types.ts`).
@@ -374,7 +370,7 @@ export const OPERATIONAL_SEAMS = {
   // PreToolUse hook reads, never a provider write.
   "src/sessions/agentToolBanStore.ts": "local-state",
   // The intake ledger — what an owner turn in the supervisor became when it did not become a board row.
-  // Same directory, class and `0700`/`0600` treatment as the break-glass journal above: an append-only local
+  // Same directory, class and `0700`/`0600` treatment as the hatch-grant journal (`src/hatch/grantStore.ts`): an append-only local
   // record of a decision, never a provider write.
   "src/supervisor/intakeStore.ts": "local-state",
   // The typed console intake ledger beside it — pointers and instants of the owner's typed console turns, never a

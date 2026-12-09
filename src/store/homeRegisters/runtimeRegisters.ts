@@ -131,6 +131,18 @@ export const RUNTIME_REGISTERS: readonly HomeRegister[] = [
     unmirroredBecause: undefined,
   },
   {
+    // Import-only, as the fleet's journals are: the store rows are the authority from the first read or record on,
+    // and nothing writes the file (`src/browser/breakGlassPort.ts`); still measured while it is on disk.
+    kind: "browser break-glass grants",
+    measure: "walk",
+    pathKey: "browserBreakGlassJsonl",
+    relativePath: "ledgers/browser-break-glass.jsonl",
+    shape: "jsonl",
+    table: "browser_break_glass_grant",
+    tier: "durable",
+    unmirroredBecause: undefined,
+  },
+  {
     // The three fleet registers are pre-store files: the store rows are the authority, the two journals imported once
     // and the capacity file never read, and nothing projects back (`src/fleet/port.ts`). Still measured, because a
     // home that predates the store holds them.

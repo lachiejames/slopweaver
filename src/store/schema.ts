@@ -50,6 +50,7 @@ export {
   boardStatusEnum,
   type NewBoardRowRecord,
 } from "./schema/board.js";
+export { type BrowserBreakGlassGrantRow, browserBreakGlassGrantTable } from "./schema/browserBreakGlass.js";
 export { type ClaudeDrawdownEventRow, claudeDrawdownEventTable } from "./schema/claudeDrawdown.js";
 export {
   CMUX_EVENTS_CONSUMER,

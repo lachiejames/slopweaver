@@ -24,7 +24,7 @@ describe("home register categories", () => {
     ]);
   });
 
-  it("runtime registers are the singletons, cmux, fleet and org-health files", () => {
+  it("runtime registers are the singletons, cmux, browser break-glass, fleet and org-health files", () => {
     expect(RUNTIME_REGISTERS.length).toBeGreaterThan(0);
     expect(RUNTIME_REGISTERS.map((register) => register.kind)).toEqual([
       "gmail triage rules",
@@ -37,6 +37,7 @@ describe("home register categories", () => {
       "cmux session-watch fold",
       "cmux event cursor",
       "hand-step register",
+      "browser break-glass grants",
       "fleet capacity",
       "fleet recovery journal",
       "cmux revive journal",
@@ -98,6 +99,6 @@ describe("home register categories", () => {
       ...CORPUS_REGISTERS,
       ...DECLARED_ONLY_REGISTERS,
     ]);
-    expect(HOME_REGISTERS.length).toBe(42);
+    expect(HOME_REGISTERS.length).toBe(43);
   });
 });

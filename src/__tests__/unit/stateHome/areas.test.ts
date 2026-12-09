@@ -200,6 +200,7 @@ describe("ledgersStateHomePaths", () => {
     expect(Object.keys(area).toSorted()).toEqual([
       "autonomyLedgerJsonl",
       "baselineBumps",
+      "browserBreakGlassJsonl",
       "goldDebtLedgerJsonl",
       "handoverWakeJournalJsonl",
       "handoverWakeTurnsJson",
@@ -218,6 +219,7 @@ describe("ledgersStateHomePaths", () => {
       "walkthroughThreadsJsonl",
     ]);
     expect(area.sweepLedgerJsonl).toBe("/tmp/sw-home/ledgers/sweep.jsonl");
+    expect(area.browserBreakGlassJsonl).toBe("/tmp/sw-home/ledgers/browser-break-glass.jsonl");
     expect(area.valueSamples).toBe("/tmp/sw-home/ledgers/value-samples");
     expect(area.baselineBumps).toBe("/tmp/sw-home/ledgers/baseline-bumps");
     expect(area.landingPressResealsJsonl).toBe("/tmp/sw-home/ledgers/landing-press-reseals.jsonl");
