@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   handImportSource,
+  type LegacyHandRegister,
   legacyHandPaths,
   legacyHandRegisterOf,
   legacyHandWitness,
@@ -44,49 +45,82 @@ describe("splitLines", () => {
   });
 });
 
+/** One well-formed retirement line, as `hand line-retire` writes it, for the line it names. */
+function retirementLine({ lineNumber }: { lineNumber: number }): string {
+  return JSON.stringify({
+    bySession: null,
+    kind: "unreadable-line-retired",
+    lineNumber,
+    lineSha256: "a".repeat(64),
+    reason: "settled by a later line",
+    retiredIso: "2026-12-09T00:00:00.000Z",
+    settledByLine: lineNumber + 1,
+    settledByLineSha256: "b".repeat(64),
+    sourceSha256: "c".repeat(64),
+    stepId: "gcloud-signin",
+  });
+}
+
+/** The present arm of a read, or a thrown failure naming the absent one. */
+function present({ legacy }: { legacy: LegacyHandRegister }): Extract<LegacyHandRegister, { state: "present" }> {
+  if (legacy.state !== "present") {
+    throw new Error("expected the old files to read as present");
+  }
+  return legacy;
+}
+
+/** Each record as a plain tuple, so one assertion compares them all. */
+function recordTuples({ legacy }: { legacy: LegacyHandRegister }): readonly (readonly (number | string)[])[] {
+  return present({ legacy }).records.map((record) =>
+    record.kind === "line"
+      ? ["line", record.lineNumber, record.line.toString("utf8")]
+      : ["retirement", record.ordinal, record.body],
+  );
+}
+
 describe("legacyHandRegisterOf", () => {
   it("is absent only when neither old file is there", () => {
     expect(legacyHandRegisterOf({ register: null, sidecar: null })).toEqual({ state: "absent" });
   });
 
   it("is present, with no records, for an old register that is there and empty", () => {
-    const legacy = legacyHandRegisterOf({ register: Buffer.alloc(0), sidecar: null });
-
-    expect(legacy.state).toBe("present");
-    expect(legacy.state === "present" ? legacy.records : "absent").toEqual([]);
+    expect(present({ legacy: legacyHandRegisterOf({ register: Buffer.alloc(0), sidecar: null }) }).records).toEqual([]);
   });
 
-  it("records every nonblank register line at its number and every nonblank sidecar line at its position", () => {
-    const legacy = legacyHandRegisterOf({ register: bytes("one\n\n  \ntwo\n"), sidecar: bytes("r1\n\nr3") });
+  it("records every nonblank register line at its number and every well-formed retirement at its position", () => {
+    const sidecar = bytes(`${retirementLine({ lineNumber: 1 })}\n\n${retirementLine({ lineNumber: 4 })}`);
+    const legacy = legacyHandRegisterOf({ register: bytes("one\n\n  \ntwo\n"), sidecar });
 
-    expect(
-      legacy.state === "present"
-        ? legacy.records.map((record) => {
-            return record.kind === "line"
-              ? ["line", record.lineNumber, record.line.toString("utf8")]
-              : ["retirement", record.ordinal, record.body];
-          })
-        : "absent",
-    ).toEqual([
+    expect(recordTuples({ legacy })).toEqual([
       ["line", 1, "one"],
       ["line", 4, "two"],
-      ["retirement", 1, "r1"],
-      ["retirement", 3, "r3"],
+      ["retirement", 1, retirementLine({ lineNumber: 1 })],
+      ["retirement", 3, retirementLine({ lineNumber: 4 })],
     ]);
   });
 
-  it("reads a sidecar with no register as present", () => {
-    const legacy = legacyHandRegisterOf({ register: null, sidecar: bytes("r1\n") });
+  it("imports no sidecar line the file reader never honoured, a NUL the store cannot hold among them", () => {
+    const sidecar = Buffer.concat([
+      bytes("not a retirement\n"),
+      Buffer.from([0x00, 0x0a]),
+      bytes(retirementLine({ lineNumber: 2 })),
+    ]);
+    const legacy = legacyHandRegisterOf({ register: null, sidecar });
 
-    expect(legacy.state).toBe("present");
+    expect(recordTuples({ legacy })).toEqual([["retirement", 3, retirementLine({ lineNumber: 2 })]]);
+  });
+
+  it("reads a sidecar with no register as present", () => {
+    expect(legacyHandRegisterOf({ register: null, sidecar: bytes("r1\n") }).state).toBe("present");
   });
 
   it("carries the witness of both files", () => {
     const register = bytes("one\n");
     const sidecar = bytes("r1\n");
-    const legacy = legacyHandRegisterOf({ register, sidecar });
 
-    expect(legacy.state === "present" ? legacy.witness : "absent").toEqual(legacyHandWitness({ register, sidecar }));
+    expect(present({ legacy: legacyHandRegisterOf({ register, sidecar }) }).witness).toEqual(
+      legacyHandWitness({ register, sidecar }),
+    );
   });
 });
 

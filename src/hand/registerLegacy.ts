@@ -25,6 +25,7 @@ import { stateHomePaths } from "../stateHome.js";
 import type { ImportSource, ImportSourceWitness } from "../store/registerImport.js";
 
 import { type HandStepError, HandStepErrors } from "./errors.js";
+import { parseLineRetirement } from "./lineRetirement.js";
 import { RETIREMENT_SIDECAR_FILE } from "./lineRetirementSidecar.js";
 
 /** One record the import writes: a register line, or a retirement line. */
@@ -178,8 +179,11 @@ export function legacyHandRegisterOf({
     }
   }
   for (const { number, line } of splitLines({ bytes: sidecar === null ? Buffer.alloc(0) : sidecar })) {
-    if (!blank({ line })) {
-      records.push({ body: line.toString("utf8"), kind: "retirement", ordinal: number });
+    // Only a well-formed retirement is imported: the file reader honoured nothing else, so the register reads the
+    // same. That also keeps a stray byte the store's text column cannot hold, a NUL say, out of the import.
+    const body = line.toString("utf8");
+    if (!blank({ line }) && parseLineRetirement({ text: body }) !== undefined) {
+      records.push({ body, kind: "retirement", ordinal: number });
     }
   }
   return { records, state: "present", witness: legacyHandWitness({ register, sidecar }) };

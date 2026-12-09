@@ -18,7 +18,19 @@ import type { ImportMarker, ImportSource, MarkedSource } from "../../../store/re
 
 const LINE_ONE = '{"kind":"posted","step":"one"}';
 const LINE_TWO = '{"kind":"posted","step":"two"}';
-const RETIREMENT = '{"retired":true}';
+/** A well-formed retirement line: the import carries only those, as the file reader honoured only those. */
+const RETIREMENT = JSON.stringify({
+  bySession: null,
+  kind: "unreadable-line-retired",
+  lineNumber: 1,
+  lineSha256: "a".repeat(64),
+  reason: "settled by a later line",
+  retiredIso: "2026-12-09T00:00:00.000Z",
+  settledByLine: 2,
+  settledByLineSha256: "b".repeat(64),
+  sourceSha256: "c".repeat(64),
+  stepId: "gcloud-signin",
+});
 
 /** What the fake store holds, and how often it was touched. */
 interface FakeStore {
