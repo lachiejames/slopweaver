@@ -6,11 +6,10 @@ import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import { handNoteAppsDir } from "../../../../../../cacheHome.js";
 import { runHandList } from "../../../../../../cli/commands/hand/list.js";
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../../cli/exitCodes.js";
+import { handNoteAppsDir } from "../../../../../../hand/note/noteAppsDir.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { freshHand, handHarness } from "./harness.js";

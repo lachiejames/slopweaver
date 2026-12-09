@@ -82,7 +82,7 @@ describe("foldKeyedRegister", () => {
 
 describe("keyedRegisterImportOf", () => {
   const keyOf = (record: { id: string }): string => record.id;
-  const whyOf = (problem: string): string => problem;
+  const whyOf: (problem: string) => string = (problem) => problem;
 
   it("imports every record under its key and every unreadable file with why", () => {
     const read = { problems: ["torn"], records: [{ id: "a" }], unreadable: ["b"] };

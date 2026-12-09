@@ -88,10 +88,10 @@ afterEach(() => {
 /** The seams, with both output channels recorded instead of written, and the console at `consoleBase`. */
 function deps({ consoleBase = "http://localhost:3000" }: { consoleBase?: string } = {}): MonitorDeps {
   // Both channels read the file's bindings at each write, so an array a case reassigned still receives it.
-  const writeDiagnostic = (line: string): void => {
+  const writeDiagnostic: MonitorDeps["writeDiagnostic"] = (line) => {
     diagnostics.push(line);
   };
-  const writeOut = (line: string): void => {
+  const writeOut: MonitorDeps["writeOut"] = (line) => {
     out.push(line);
   };
   return {

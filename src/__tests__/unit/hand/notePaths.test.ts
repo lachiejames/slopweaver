@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { handNoteAppsDir } from "../../../cacheHome.js";
+import { handNoteAppsDir } from "../../../hand/note/noteAppsDir.js";
 import { handNoteDismissDir, handNotePaths, handNoteRuntime } from "../../../hand/note/notePaths.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { handRuntimePaths } from "../../../stateRuntime.js";

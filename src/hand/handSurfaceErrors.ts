@@ -56,7 +56,7 @@ export interface InvalidSnoozeError {
 
 /**
  * The runtime or cache directory the floating note's process-lifetime files sit in could not be named or trusted
- * (`../stateRuntime.ts` `handRuntimePaths`, `../cacheHome.ts` `handNoteAppsDir`). Its own kind because nothing falls
+ * (`../stateRuntime.ts` `handRuntimePaths`, `./note/noteAppsDir.ts` `handNoteAppsDir`). Its own kind because nothing falls
  * back to the home: a note that cannot find those directories is refused, and the step is still recorded.
  */
 export interface NoteFilesUnavailableError {

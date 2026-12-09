@@ -17,11 +17,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import { handNoteAppsDir } from "../../../cacheHome.js";
 import { NO_KIND_ANSWERS } from "../../../hand/kindAnswers.js";
 import { CLOSED_BEAT } from "../../../hand/note/liveness.js";
 import { dismissHandNote } from "../../../hand/note/markers.js";
+import { handNoteAppsDir } from "../../../hand/note/noteAppsDir.js";
 import { handNotePanelBuild } from "../../../hand/note/panel.js";
 import { type RaisedNote, raiseHandNote } from "../../../hand/note/raise.js";
 import { noteStanding } from "../../../hand/note/standing.js";

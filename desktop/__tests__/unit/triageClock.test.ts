@@ -6,7 +6,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import type { Result } from "neverthrow";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -146,7 +145,7 @@ let homeKeyOf: (input: { realHome: string }) => string;
 
 beforeAll(async () => {
   // The shell is its own project and cannot import `src/` statically, so the CLI's module is loaded at run time.
-  const path = fileURLToPath(new URL("../../../src/stateRuntime.ts", import.meta.url));
+  const path = join(__dirname, "..", "..", "..", "src", "stateRuntime.ts");
   const cli = (await import(path)) as { handRuntimePaths: typeof handRuntimePaths; homeKeyOf: typeof homeKeyOf };
   handRuntimePaths = cli.handRuntimePaths;
   homeKeyOf = cli.homeKeyOf;

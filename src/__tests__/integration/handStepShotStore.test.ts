@@ -21,12 +21,12 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { eq, inArray } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { handShotRowAt, serveHandShot } from "../../../site/lib/handShotStore.js";
 import { HandStepErrors } from "../../hand/errors.js";
 import { appendHandPost } from "../../hand/multiAppend.js";
 import { handHomeFilePaths } from "../../hand/registerHomeFiles.js";
@@ -324,7 +324,19 @@ describe.skipIf(PROOF_URL === undefined)("a hand step's picture in a real store"
       { body: shot.body, byteLength: shot.body.length, sha256: shot.sha256 },
       { body: swapped.body, byteLength: swapped.body.length, sha256: "e".repeat(64) },
     ]);
-    const readRow = ({ sha256 }: { sha256: string }) => handShotRowAt({ sha256, url: PROOF_URL! });
+    // The console is its own project, outside the root build's `rootDir`, so its module is loaded at run time.
+    const site = (await import(fileURLToPath(new URL("../../../site/lib/handShotStore.ts", import.meta.url)))) as {
+      handShotRowAt: (request: {
+        url: string;
+        sha256: string;
+      }) => Promise<{ body: Uint8Array; byteLength: number } | undefined>;
+      serveHandShot: (request: {
+        sha256: string;
+        readRow: (row: { readonly sha256: string }) => Promise<{ body: Uint8Array; byteLength: number } | undefined>;
+      }) => Promise<Response>;
+    };
+    const { serveHandShot } = site;
+    const readRow = ({ sha256 }: { sha256: string }) => site.handShotRowAt({ sha256, url: PROOF_URL! });
 
     const served = await serveHandShot({ readRow, sha256: shot.sha256 });
     const refused = await serveHandShot({ readRow, sha256: "e".repeat(64) });

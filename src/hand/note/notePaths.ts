@@ -1,17 +1,17 @@
 /**
  * Where one state home's floating-note files sit, resolved once and handed down as plain paths: the liveness files,
  * the answer markers and the triage pair in the home's runtime directory (`../../stateRuntime.ts`
- * `handRuntimePaths`), and the per-raise bundles in the cache (`../../cacheHome.ts` `handNoteAppsDir`).
+ * `handRuntimePaths`), and the per-raise bundles in the cache (`./noteAppsDir.ts` `handNoteAppsDir`).
  *
  * Every one of them is process-lifetime or rebuildable, so none belongs in the home. A directory that cannot be
  * named or trusted is a typed refusal here, never a fall back to the home: a note written there would be the very
  * writer this layout removes.
  */
-import { handNoteAppsDir } from "../../cacheHome.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { type HandRuntimePaths, handRuntimePaths } from "../../stateRuntime.js";
 import { type HandStepError, HandStepErrors } from "../errors.js";
 
+import { handNoteAppsDir } from "./noteAppsDir.js";
 import { type TriageNotePaths, triageNotePaths } from "./triagePaths.js";
 
 /** Everything a raise writes and a panel reads, already resolved for one home. */

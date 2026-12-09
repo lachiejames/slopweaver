@@ -39,7 +39,7 @@ None of them sit in the home: each is process-lifetime or rebuildable. The liven
 pair and recheck scratch are under the home's runtime directory, `<runtime>/hand/{live,dismiss,triage,recheck}`,
 where `<runtime>` is `/tmp/slopweaver-<uid>/<home key>` (`src/stateRuntime.ts` `handRuntimePaths`); the desktop shell
 spells the triage pair itself (`desktop/src/triageRuntime.ts`). The bundles are in the cache,
-`<cache>/hand-note-apps/<home key>/<token>/note.app` (`src/cacheHome.ts` `handNoteAppsDir`). The home key is the
+`<cache>/hand-note-apps/<home key>/<token>/note.app` (`src/hand/note/noteAppsDir.ts` `handNoteAppsDir`). The home key is the
 first 32 hex of the SHA-256 of the home's real path. A directory that cannot be named or trusted refuses the raise
 (`NOTE_FILES_UNAVAILABLE`); nothing falls back to the home.
 
