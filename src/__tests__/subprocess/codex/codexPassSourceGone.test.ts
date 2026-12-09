@@ -309,5 +309,34 @@ describe.skipIf(ADMIN_URL === undefined)(
       expect([filled.refused, filled.notes]).toEqual([[], [FILLED_NOTE]]);
       expect(unwrap(await passPort().scan({ home: HOME })).records.map((read) => read.artifactId)).toEqual([ID.back]);
     });
+
+    it("counts only a stamp in the import's own shape, and a fill strips a source record's same-named key", async () => {
+      // The record's own top-level key of the same name, which no import wrote: present directory, so never retired.
+      const foreign = { ...planRecord({ artifactId: ID.back, summary: "kept" }), [SOURCE_GONE_KEY]: false };
+      const held = bytelessRow({ artifactId: ID.back, summary: "kept" });
+      const malformed = bytelessRow({ artifactId: ID.gone, summary: "gone" });
+      await client.db.insert(codexPassTable).values([
+        { ...held, record: { ...held.record, [SOURCE_GONE_KEY]: false } },
+        { ...malformed, record: { ...malformed.record, [SOURCE_GONE_KEY]: { home: HOME } } },
+      ]);
+      mkdirSync(join(tree, ID.back));
+      writeFileSync(join(tree, ID.back, "artifact.md"), "# kept\n");
+      writeFileSync(join(tree, ID.back, "record.json"), passRecordText({ record: foreign }));
+
+      expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
+      expect(unwrapErr(await passPort().read({ artifactId: ID.back, home: HOME })).code).toBe(
+        "CODEX_PASS_IMPORT_REQUIRED",
+      );
+      expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe(
+        "CODEX_PASS_IMPORT_REQUIRED",
+      );
+
+      const imported = await importLeg({ expectRetired: undefined });
+      expect([imported.refused, imported.notes]).toEqual([[], [FILLED_NOTE, RETIRED_NOTE]]);
+      expect(await stampOf({ artifactId: ID.back })).toBe(undefined);
+      const stamp = (await stampOf({ artifactId: ID.gone })) as { home: string; judgedAtIso: string };
+      expect([Object.keys(stamp).toSorted(), stamp.home]).toEqual([["home", "judgedAtIso"], HOME]);
+      expect(unwrap(await passPort().scan({ home: HOME })).records.map((read) => read.artifactId)).toEqual([ID.back]);
+    });
   },
 );

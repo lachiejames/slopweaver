@@ -16,7 +16,7 @@ import { type StoreError, StoreErrors } from "../errors.js";
 import { codexPassTable, type NewCodexPassRecord } from "../schema/runs.js";
 
 import { UNPROJECTABLE_PASS_OUTCOME } from "./codexPassSentinel.js";
-import { SOURCE_GONE_KEY } from "./codexPassSourceGone.js";
+import { SOURCE_GONE_KEY, SOURCE_GONE_STAMPED_SQL } from "./codexPassSourceGone.js";
 import { batched } from "./store.js";
 
 /** What one Codex import wrote, filled and refused to call the same pass. */
@@ -95,7 +95,8 @@ async function upsertBatch({
         pass: sql`excluded.pass`,
         property: sql`excluded.property`,
         propertyId: sql`excluded.property_id`,
-        record: sql`excluded.record`,
+        // The source record's own key of the stamp's name never survives a fill, so a fill always removes a stamp.
+        record: sql`excluded.record - ${sql.raw(`'${SOURCE_GONE_KEY}'`)}`,
         recordBytes: sql`excluded.record_bytes`,
         repoRoot: sql`excluded.repo_root`,
       },
@@ -146,7 +147,8 @@ export async function clearStaleSentinels({
 }
 
 /**
- * The rows a retirement would stamp: both byte columns NULL, no stamp yet, and no UUID directory in the tree read.
+ * The rows a retirement would stamp: both byte columns NULL, no stamp in the import's own shape yet, and no UUID
+ * directory in the tree read. A malformed key of the stamp's name is overwritten by the real stamp.
  *
  * @param present the pass ids the tree holds a directory for, lowercased
  * @returns the predicate the stamping transaction both counts and updates by
@@ -155,7 +157,7 @@ function sourceGoneCandidates({ present }: { present: readonly string[] }): SQL 
   const byteless = and(
     isNull(codexPassTable.recordBytes),
     isNull(codexPassTable.artifactBytes),
-    sql`NOT coalesce(jsonb_exists(${codexPassTable.record}, ${SOURCE_GONE_KEY}), false)`,
+    sql`NOT ${sql.raw(SOURCE_GONE_STAMPED_SQL)}`,
   );
   if (present.length === 0) {
     return byteless;

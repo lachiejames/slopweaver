@@ -13,7 +13,7 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import { connectStore, type StoreClient } from "../store/client.js";
 import { UNPROJECTABLE_PASS_OUTCOME } from "../store/fleet/codexPassSentinel.js";
-import { SOURCE_GONE_KEY } from "../store/fleet/codexPassSourceGone.js";
+import { SOURCE_GONE_STAMPED_SQL } from "../store/fleet/codexPassSourceGone.js";
 import { codexPassTable, type NewCodexPassRecord } from "../store/schema/runs.js";
 import { isStoredPassIdShape } from "./ledgerStore.js";
 import { CodexPassStoreErrors, type CodexPassStoreUnavailableError } from "./passStoreErrors.js";
@@ -42,10 +42,11 @@ async function attempt<T>({
 }
 
 /**
- * Whether a row is RETIRED: both byte columns NULL and its `record` carrying the import's source-gone stamp. A stamp
- * on a row holding either byte column means nothing, so no byte-bearing row can ever be hidden by one.
+ * Whether a row is RETIRED: both byte columns NULL and its `record` carrying the import's source-gone stamp in exactly
+ * the shape the import writes. A stamp on a row holding either byte column means nothing, so no byte-bearing row can
+ * ever be hidden by one, and a source record's own key of that name is no stamp.
  */
-const SOURCE_GONE = sql<boolean>`(${codexPassTable.recordBytes} IS NULL AND ${codexPassTable.artifactBytes} IS NULL AND coalesce(jsonb_exists(${codexPassTable.record}, ${SOURCE_GONE_KEY}), false))`;
+const SOURCE_GONE = sql<boolean>`(${codexPassTable.recordBytes} IS NULL AND ${codexPassTable.artifactBytes} IS NULL AND ${sql.raw(SOURCE_GONE_STAMPED_SQL)})`;
 
 /** A selected row as a read returns it, its sentinel marker read off the outcome column. */
 function storedRowOf({
