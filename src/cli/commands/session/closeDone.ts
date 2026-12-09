@@ -42,7 +42,9 @@ import { type StandingSessionRuling, standingSessionRuling } from "../../../hand
 import { scanBoard } from "../../../handover/store.js";
 import { logger } from "../../../lib/logger.js";
 import { parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
+import { err, ok, type Result } from "#lib/result.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
+import { type AskLifecyclePort, slackAskLedgers } from "../../../live/ask/ports.js";
 import { githubReadGraphql } from "../../../live/github/read.js";
 import { readProcessTableWhole } from "../../../live/standing/inspect.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
@@ -82,6 +84,8 @@ import { boolFlag, parseSessionArgs, sessionUsage, stringFlag, VERB_ARG_OFFSET }
 
 /** What one sweep needs from its environment, so a test can hand it a fake client and a temp home. */
 export interface CloseDoneDeps {
+  /** The ask-lifecycle ledger the sweep reads each seat's ask from. */
+  readonly asks: AskLifecyclePort;
   readonly client: CmuxHostSurface;
   /** The state home holding the session ledger and the run journals. */
   readonly home: string;
@@ -208,23 +212,32 @@ function journalReaders({ docs, home }: { docs: readonly HandoverDoc[]; home: st
  * @param home the state home both logs live under
  * @returns the folded rows and the ask events
  */
-function readCloseDoneLedgers({ home }: { home: string }): {
-  readonly asks: ReturnType<typeof parseAskLifecycleLog>;
-  readonly rows: ReturnType<typeof foldSessions>;
-} {
+async function readCloseDoneLedgers({ asks: asksPort, home }: { asks: AskLifecyclePort; home: string }): Promise<
+  Result<
+    {
+      readonly asks: ReturnType<typeof parseAskLifecycleLog>;
+      readonly rows: ReturnType<typeof foldSessions>;
+    },
+    AskLedgerError
+  >
+> {
   const { events, unreadable } = parseSessionLog({ text: readSessionLogText({ home }) });
   if (unreadable.length > 0) {
     logger.error({
       msg: `session close-done: ${String(unreadable.length)} line(s) of the session ledger could not be read`,
     });
   }
-  const asks = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
+  const text = await asksPort.readAll({ home });
+  if (text.isErr()) {
+    return err(text.error);
+  }
+  const asks = parseAskLifecycleLog({ text: text.value });
   if (asks.unreadable.length > 0) {
     logger.error({
       msg: `session close-done: ${String(asks.unreadable.length)} line(s) of the ask-lifecycle log could not be read`,
     });
   }
-  return { asks, rows: foldSessions({ events }) };
+  return ok({ asks, rows: foldSessions({ events }) });
 }
 
 /**
@@ -250,7 +263,11 @@ export async function closeDoneWithClient({
   if (board.isErr()) {
     return { error: `the board at ${deps.handoverDir} could not be read — ${board.error.message}` };
   }
-  const { asks, rows } = readCloseDoneLedgers({ home: deps.home });
+  const ledgers = await readCloseDoneLedgers({ asks: deps.asks, home: deps.home });
+  if (ledgers.isErr()) {
+    return { error: `the ask ledger could not be read — ${ledgers.error.message}` };
+  }
+  const { asks, rows } = ledgers.value;
   const { evidenceFor, openRunsIn, standingFor } = journalReaders({ docs: board.value.docs, home: deps.home });
   const appSweep = { deps: deps.app, dryRun: deps.dryRun, evidenceFor, home: deps.home, nowIso: deps.nowIso };
   if (workspaces.isErr()) {
@@ -401,6 +418,7 @@ export async function runSessionCloseDone(argv: readonly string[]): Promise<numb
     body: ({ host }) =>
       closeDoneWithClient({
         deps: {
+          asks: slackAskLedgers().asks,
           client: host,
           dryRun,
           fleet: fleetPort(),

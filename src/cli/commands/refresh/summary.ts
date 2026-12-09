@@ -80,27 +80,27 @@ export function emitRefreshSummary({
  * other than a stderr line in a run nobody was watching.
  *
  * A failed publish is narrated as a warning and never sinks the refresh: the stream is an observability
- * surface bolted beside real work, and a refresh that discarded rows it had already written because a
- * notification file was unwritable would be strictly worse than one that carried on.
+ * surface bolted beside real work, and a refresh that discarded rows it had already written because the
+ * stream's store was unreachable would be strictly worse than one that carried on.
  *
- * @param deps the effectful seams (the logger the warning goes to)
- * @param home the Slopweaver home, which owns the stream file
+ * @param deps the effectful seams (the stream's port, and the logger the warning goes to)
+ * @param home the Slopweaver home, whose store holds the stream
  * @param nowIso the instant to stamp the events with
  * @param results the per-source ingest results, in run order
  */
-export function publishRefreshEvents({
+export async function publishRefreshEvents({
   deps,
   home,
   nowIso,
   results,
 }: {
-  deps: Pick<RefreshDeps, "logger">;
+  deps: Pick<RefreshDeps, "events" | "logger">;
   home: string;
   nowIso: string;
   results: readonly RefreshResult[];
-}): void {
+}): Promise<void> {
   for (const event of refreshStreamEvents({ nowIso, results })) {
-    const failure = publishSupervisorEvent({ event, home });
+    const failure = await publishSupervisorEvent({ event, events: deps.events, home });
     if (failure !== undefined) {
       deps.logger.warn({
         msg: `refresh could not publish its ${event.kind} event for ${event.corpusSource}: ${failure}`,

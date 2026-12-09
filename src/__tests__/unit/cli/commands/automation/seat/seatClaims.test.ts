@@ -33,7 +33,7 @@ describe("claimPlannedRows and releaseSeatedRows — the ledger half of a seat",
     const deps = seatDeps();
 
     const taken = unwrap(await claimPlannedRows({ deps, home, plan: PLAN }));
-    releaseSeatedRows({ deps, home, taken });
+    await releaseSeatedRows({ deps, home, taken });
 
     expect(taken.map((row) => row.recipeId)).toEqual(["resync-atlas-trelica"]);
     expect(deps.out).toEqual(["recipe resync-atlas-trelica · claim released — no session was opened for it"]);

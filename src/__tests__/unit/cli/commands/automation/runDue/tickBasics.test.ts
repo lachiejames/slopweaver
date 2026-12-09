@@ -7,21 +7,19 @@
  * `./harness.ts`'s, and why none of them is a mock is said there.
  */
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { RecipeRunDueDeps } from "../../../../../../cli/commands/automation/rowRunners.js";
 import { unwrap } from "../../../../../../lib/result.js";
-import { readRecipeDefinitionRuns } from "../../../../../../live/automation/definitionRunStore.js";
 import { failureFindingSlug } from "../../../../../../live/automation/failureHold.js";
 import { recordFindingDebt } from "../../../../../../live/automation/findingDebt.js";
-import { beginSlotAttempt, readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
+import { beginSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
 import { settleSlotAttempt } from "../../../../../../live/automation/slotSettlement.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { alertRow, argvFor, row } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, recipeStore, removeHomes, storedRuns, storedSlot } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -51,7 +49,7 @@ describe("recipe run-due", () => {
   it("stamps the run, so the same row is not due again on the next tick", async () => {
     const home = homeWith({ rows: [row()] });
     await runDueUnderFake({ argv: argvFor({ home }), deps: deps() });
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs["atlas-rolling-window"]).toEqual({
       exitCode: 0,
       firstSucceededIso: "2026-09-08T12:05:00.000Z",
@@ -69,7 +67,13 @@ describe("recipe run-due", () => {
     const home = homeWith({ rows: [] });
     const finding = "recipe-failing-vanta-a1";
     const argv = ["--slug", finding, "--home", home];
-    recordFindingDebt({ debt: { argv, finding, recipeId: "vanta", recordedIso: "2026-09-08T11:00:00.000Z" }, home });
+    unwrap(
+      await recordFindingDebt({
+        debt: { argv, finding, recipeId: "vanta", recordedIso: "2026-09-08T11:00:00.000Z" },
+        findingDebts: recipeStore().findingDebts,
+        home,
+      }),
+    );
     const injected = deps({ registerWritesRow: false });
 
     const code = await runDueUnderFake({ argv: argvFor({ home }), deps: injected });
@@ -87,7 +91,13 @@ describe("recipe run-due", () => {
     writeFileSync(stateHomePaths({ home }).live.recipe.definitionRunsJson, "{", "utf8");
     const finding = "recipe-failing-vanta-a1";
     const argv = ["--slug", finding, "--home", home];
-    recordFindingDebt({ debt: { argv, finding, recipeId: "vanta", recordedIso: "2026-09-08T11:00:00.000Z" }, home });
+    unwrap(
+      await recordFindingDebt({
+        debt: { argv, finding, recipeId: "vanta", recordedIso: "2026-09-08T11:00:00.000Z" },
+        findingDebts: recipeStore().findingDebts,
+        home,
+      }),
+    );
     const injected = deps({ registerWritesRow: true });
 
     const code = await runDueUnderFake({ argv: argvFor({ home }), deps: injected });
@@ -104,9 +114,16 @@ describe("recipe run-due", () => {
     });
     const home = homeWith({ rows: [held, row()] });
     const slotIso = "2026-09-08T10:00:00.000Z";
-    const take = { holderPid: null, holderToken: "tok", home, recipeId: "vanta-sync", slotIso } as const;
+    const take = {
+      holderPid: null,
+      holderToken: "tok",
+      home,
+      recipeId: "vanta-sync",
+      slotAttempts: recipeStore().slotAttempts,
+      slotIso,
+    } as const;
     unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
         ...take,
         holder: "recipe run-due",
         leaseExpiresIso: "2026-09-09T00:00:00.000Z",
@@ -116,7 +133,7 @@ describe("recipe run-due", () => {
     );
     const settledAtIso = "2026-09-08T11:30:00.000Z";
     const outcome = { detail: "exit 1", kind: "dead", reason: "ATTEMPTS_EXHAUSTED", settledAtIso } as const;
-    unwrap(settleSlotAttempt({ ...take, nowIso: settledAtIso, outcome }));
+    unwrap(await settleSlotAttempt({ ...take, nowIso: settledAtIso, outcome }));
     const injected = deps();
 
     const code = await runDueUnderFake({
@@ -141,7 +158,7 @@ describe("recipe run-due", () => {
     expect(injected.out).toContain(
       "recipe atlas-rolling-window · would run · slopweaver atlas freshness --behind-only",
     );
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 
@@ -154,7 +171,7 @@ describe("recipe run-due", () => {
     const injected = deps({ exitCode: 1 });
     const code = await runDueUnderFake({ argv: argvFor({ home }), deps: injected });
     expect(code).toBe(1);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs["atlas-rolling-window"]).toBe(undefined);
   });
 
@@ -162,9 +179,7 @@ describe("recipe run-due", () => {
     const home = homeWith({ rows: [row()] });
     const code = await runDueUnderFake({ argv: argvFor({ home }), deps: deps({ exitCode: 1 }) });
     expect(code).toBe(1);
-    const held = unwrap(
-      readSlotAttempt({ home, recipeId: "atlas-rolling-window", slotIso: "2026-09-08T12:00:00.000Z" }),
-    );
+    const held = await storedSlot({ home, recipeId: "atlas-rolling-window", slotIso: "2026-09-08T12:00:00.000Z" });
     expect(held!.attempt).toBe(1);
     expect(held!.outcome!.kind).toBe("failed");
   });

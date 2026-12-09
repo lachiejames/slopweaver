@@ -150,24 +150,20 @@ const APP_ADDRESS: HarnessPreparedAddress = {
  * "sends" its text; every step lands in `steps`, so the order is the assertion.
  */
 function fakeLauncher({ steps }: { steps: string[] }): SessionLauncher {
-  const open: SessionLauncher["open"] = ({ resolveInitialMessage }) => {
+  const open: SessionLauncher["open"] = async ({ resolveInitialMessage }) => {
     steps.push("prepared");
-    const resolved = resolveInitialMessage!({ address: APP_ADDRESS });
+    const resolved = await resolveInitialMessage!({ address: APP_ADDRESS });
     if (resolved.isErr()) {
       steps.push("aborted");
-      return Promise.resolve(
-        err(SessionHarnessErrors.launchFailed({ message: `nothing was sent: ${resolved.error}`, operation: "open" })),
-      );
+      return err(SessionHarnessErrors.launchFailed({ message: `nothing was sent: ${resolved.error}`, operation: "open" }));
     }
     steps.push(`sent: ${resolved.value.text}`);
-    return Promise.resolve(
-      ok({
-        ...APP_ADDRESS,
-        bootEvidence: { by: "screen", confirmed: true },
-        delivery: { kind: "unwitnessed" },
-        initialMessage: resolved.value.text,
-      }),
-    );
+    return ok({
+      ...APP_ADDRESS,
+      bootEvidence: { by: "screen", confirmed: true },
+      delivery: { kind: "unwitnessed" },
+      initialMessage: resolved.value.text,
+    });
   };
   return { open, resume: open };
 }
@@ -189,7 +185,7 @@ describe("launchFreshVisibleSession", () => {
     const steps: string[] = [];
 
     const outcome = await launchFreshVisibleSession({
-      beforeDelivery: ({ session }) => {
+      beforeDelivery: async ({ session }) => {
         steps.push(`recorded ${session.handle}`);
         return ok(undefined);
       },
@@ -208,7 +204,7 @@ describe("launchFreshVisibleSession", () => {
     const steps: string[] = [];
 
     const outcome = await launchFreshVisibleSession({
-      beforeDelivery: () => err("the disk is full"),
+      beforeDelivery: async () => err("the disk is full"),
       harness: "app",
       launcher: fakeLauncher({ steps }),
       plan: PLAN,

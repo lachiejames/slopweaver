@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { PENDING_ROUTE_STEPS } from "../../../../../live/turn/answer.js";
 import type { TerminalReaction } from "../../../../../live/turn/indicators.js";
 import { liveIndicatorSeams } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import { reactingTransport } from "../../../../reactingTransportFake.js";
 import { CAPTURE, CHROME, COMPLETION, PROVENANCE, STOPPED, tempHome, useTempHomes } from "./harness.js";
@@ -34,6 +35,7 @@ describe("convergesLifecycleReact — failure, then retry", () => {
     const askIdentity = { channel: "C_TAGGED", messageTs: "1787540563.699759", threadTs: "1787540563.699759" };
     const seams = liveIndicatorSeams({
       askIdentity,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home,
       provenance: PROVENANCE,

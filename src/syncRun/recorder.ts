@@ -1,14 +1,19 @@
 /**
- * The writer half of the sync-run ledger: one recorder per `slopweaver refresh` run, holding one run file per
+ * The writer half of the sync-run ledger: one recorder per `slopweaver refresh` run, holding one ledger stream per
  * source it fetches, fed by the observer scope (`./observerScope.ts`) and closed with the run's own results.
  *
- * Two properties are the design rather than details.
+ * Three properties are the design rather than details.
  *
  * **It never fails the sync.** A ledger row that cannot be written is counted and reported on the `finished` row,
- * and the refresh carries on — a run that threw away rows it had fetched because an observability file was
- * unwritable would be strictly worse than one with a gap in its record. The count is best-effort by construction:
+ * and the refresh carries on — a run that threw away rows it had fetched because an observability store was
+ * unreachable would be strictly worse than one with a gap in its record. The count is best-effort by construction:
  * a failure to write the `finished` row itself cannot be recorded on it, and the fold reads that run as
- * `ended-unfinished` once the slot is released, which is the honest reading of a file with no end.
+ * `ended-unfinished` once the slot is released, which is the honest reading of a run with no end.
+ *
+ * **Rows are written in order, off the caller's path.** The observer is called synchronously from inside a commit
+ * or a heartbeat, and an append is a store round trip, so each row joins ONE queue and the caller returns at once.
+ * The queue keeps a run's rows in the order they happened, and `finish` drains it before it counts the failures its
+ * own rows report — so the count covers every row written before them.
  *
  * **Each new record counts once.** Notion and Fathom commit mid-crawl and then offer the same records again to the
  * closing bulk write. Bronze already dedups the second offer, so `written` cannot double; `offered` would, and a
@@ -17,10 +22,12 @@
  */
 import type { SourceProgressEvent } from "../corpus/progress.js";
 import type { CorpusRecord, ExportWindow } from "../corpus/types.js";
+import { errorMessage } from "../lib/errorMessage.js";
 import type { Result } from "../lib/result.js";
+import type { SyncRunStoreError } from "./errors.js";
 import { SYNC_RUN_SCHEMA_VERSION, type SyncRunEvent } from "./event.js";
 import type { SyncRunObserver } from "./observerScope.js";
-import { appendSyncRunEvent, syncRunFileName } from "./store.js";
+import { type SyncRunPort, syncRunStream } from "./store.js";
 import { tallyCommit } from "./tally.js";
 
 /** How often a source's heartbeat is written, at most, unless its phase changed — the terminal's own heartbeat. */
@@ -38,30 +45,45 @@ export interface SyncRunOutcome {
   readonly gaps: number;
 }
 
-/** The appender the recorder writes through — the real store in production, a fake in a test. */
-export type SyncRunAppend = (args: { source: string; fileName: string; event: SyncRunEvent }) => Result<void>;
+/** The appender the recorder writes through — the real store in production, an in-memory one in a test. */
+export type SyncRunAppend = (args: {
+  runStream: string;
+  event: SyncRunEvent;
+}) => Promise<Result<void, SyncRunStoreError>>;
 
 /** A recorder for one refresh run. */
 export interface SyncRunRecorder {
   readonly observer: SyncRunObserver;
-  /** Write each source's `finished` row. Sources with no outcome get one saying the run did not report them. */
-  readonly finish: (args: { outcomes: readonly SyncRunOutcome[] }) => void;
+  /**
+   * Wait for every row written so far, then write each source's `finished` row and wait for those. Sources with no
+   * outcome get one saying the run did not report them. Never rejects.
+   */
+  readonly finish: (args: { outcomes: readonly SyncRunOutcome[] }) => Promise<void>;
 }
 
-/** One source's open run file and its write bookkeeping. */
+/** One source's open run stream and its write bookkeeping. */
 interface SourceRun {
-  readonly fileName: string;
+  readonly runStream: string;
   readonly seen: Set<string>;
   lastProgressMs: number | null;
   lastPhase: string | null;
   ledgerFailures: number;
 }
 
-/** One row's write: a failed append is counted against its source and narrated, never thrown into the refresh. */
+/**
+ * One row's write: queued behind every earlier row, and a failed append counted against its source and narrated,
+ * never thrown into the refresh.
+ */
 type LedgerWrite = (args: { source: string; event: SyncRunEvent }) => void;
 
-/** The write every row of one run goes through; a source the run never opened writes nothing. */
-function ledgerWriter({
+/** The run's write queue: the write rows go through, and the promise that settles once every queued row has. */
+interface LedgerQueue {
+  readonly write: LedgerWrite;
+  readonly drained: () => Promise<void>;
+}
+
+/** The queue every row of one run goes through; a source the run never opened writes nothing. */
+function ledgerQueue({
   append,
   runs,
   warn,
@@ -69,17 +91,33 @@ function ledgerWriter({
   append: SyncRunAppend;
   runs: Map<string, SourceRun>;
   warn: (args: { msg: string }) => void;
-}): LedgerWrite {
-  return ({ source, event }) => {
-    const run = runs.get(source);
-    if (run === undefined) {
-      return;
+}): LedgerQueue {
+  let tail: Promise<void> = Promise.resolve();
+  const failed = ({ run, reason }: { run: SourceRun; reason: string }): void => {
+    run.ledgerFailures += 1;
+    warn({ msg: `sync-run ledger: ${reason}` });
+  };
+  const writeOne = async ({ run, event }: { run: SourceRun; event: SyncRunEvent }): Promise<void> => {
+    try {
+      const appended = await append({ event, runStream: run.runStream });
+      if (appended.isErr()) {
+        failed({ reason: appended.error.message, run });
+      }
+    } catch (cause: unknown) {
+      // An append that rejects rather than refusing is a defect in the store layer; it is still one lost row, and
+      // it must not poison the queue for every row behind it.
+      failed({ reason: errorMessage({ error: cause }), run });
     }
-    const appended = append({ event, fileName: run.fileName, source });
-    if (appended.isErr()) {
-      run.ledgerFailures += 1;
-      warn({ msg: `sync-run ledger: ${appended.error.join("; ")}` });
-    }
+  };
+  return {
+    drained: () => tail,
+    write: ({ source, event }) => {
+      const run = runs.get(source);
+      if (run === undefined) {
+        return;
+      }
+      tail = tail.then(() => writeOne({ event, run }));
+    },
   };
 }
 
@@ -104,10 +142,10 @@ function openRuns({
       continue;
     }
     runs.set(source, {
-      fileName: syncRunFileName({ runId, startedAtIso }),
       lastPhase: null,
       lastProgressMs: null,
       ledgerFailures: 0,
+      runStream: syncRunStream({ runId, source, startedAtIso }),
       seen: new Set(),
     });
     const { since, until } = window;
@@ -169,7 +207,7 @@ export function createSyncRunRecorder({
   warn: (args: { msg: string }) => void;
 }): SyncRunRecorder {
   const runs = new Map<string, SourceRun>();
-  const write = ledgerWriter({ append, runs, warn });
+  const { write, drained } = ledgerQueue({ append, runs, warn });
   openRuns({ jobs, pid, runId, runs, startedAtIso: nowIso(), write });
 
   const commit = commitWriter({ nowIso, runId, runs, write });
@@ -188,12 +226,15 @@ export function createSyncRunRecorder({
     write({ event: progressRow({ atIso, event, runId }), source: event.source });
   };
 
-  const finish: SyncRunRecorder["finish"] = ({ outcomes }) => {
+  const finish: SyncRunRecorder["finish"] = async ({ outcomes }) => {
     const atIso = nowIso();
+    // Every earlier row first, so each source's failure count covers all of them.
+    await drained();
     for (const [source, run] of runs) {
       const outcome = outcomes.find((candidate) => candidate.source === source);
       write({ event: finishedRow({ atIso, ledgerFailures: run.ledgerFailures, outcome, runId }), source });
     }
+    await drained();
   };
 
   return { finish, observer: { commit, progress } };
@@ -290,11 +331,12 @@ function finishedRow({
 }
 
 /**
- * The production appender: the real store under `home`.
+ * The appender over the sync-run ledger's port: production's store, or a test's in-memory one.
  *
  * @param home the Slopweaver home
+ * @param syncRuns the ledger's port
  * @returns the appender
  */
-export function storeAppend({ home }: { home: string }): SyncRunAppend {
-  return ({ source, fileName, event }) => appendSyncRunEvent({ event, fileName, home, source });
+export function storeAppend({ home, syncRuns }: { home: string; syncRuns: SyncRunPort }): SyncRunAppend {
+  return ({ runStream, event }) => syncRuns.append({ event, home, runStream });
 }

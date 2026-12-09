@@ -23,6 +23,7 @@
  * neither of which this ruling lets a bot turn use.
  */
 import { hatchFor } from "../hatch/lookup.js";
+import { type TurnStores, turnStores } from "../live/turn/ports.js";
 import { hatchRefusal } from "../hatch/render.js";
 import { slopweaverHomeOf } from "../homeDir.js";
 import { ownerUserIdFromProfile } from "../profileStore.js";
@@ -81,11 +82,11 @@ export function botLiveWriteRefusal({
 }
 
 /**
- * The hold when the bot-turn state is there but unreadable, so whose turn this is cannot be told. No hatch: a
- * hatch would open it for a colleague's turn too, and the fix — read access, or a torn line repaired — names itself.
+ * The hold when the bot-turn state cannot be read, so whose turn this is cannot be told. No hatch: a hatch would
+ * open it for a colleague's turn too, and the fix — the store reachable, or a torn line repaired — names itself.
  *
  * @param finding what the classifier found, and the segment it sits in
- * @param what the state file, or the ask-log line, that exists and could not be read
+ * @param what the store refusal, or the ask-ledger line, that could not be read
  * @returns the hold text, newline-joined
  */
 function botTurnStateUnreadableHold({
@@ -98,21 +99,22 @@ function botTurnStateUnreadableHold({
   const hatch = hatchFor({ id: "bot-live-write" });
   return [
     `${hatch.command} held because \`${finding.segment.slice(0, 120)}\` is ${finding.tool} ${finding.operation}, ` +
-      `and whether this session is a bot turn cannot be told: ${what} exists but cannot be read.`,
-    `This hold has no escape hatch: make that state readable, then re-run.`,
+      `and whether this session is a bot turn cannot be told: ${what}.`,
+    `This hold has no escape hatch: make that state readable (the store reachable), then re-run.`,
     INSTEAD,
   ].join("\n");
 }
 
 /**
- * Run the guard over one `PreToolUse` payload.
+ * Run the guard over one `PreToolUse` payload against the production store — the composition root the hook registry
+ * calls. The turn stores are built only after a command classifies as a live write, so a read opens no connection.
  *
+ * @param env the hook process's environment — the hatch and the state home are read from it
  * @param readStdin reads the raw payload
  * @param writeError writes the refusal (stderr in production)
- * @param env the hook process's environment — the hatch and the state home are read from it
  * @returns the exit code (2 refuse, 0 allow)
  */
-export async function runBotLiveWriteGuard({
+export function runBotLiveWriteGuard({
   env,
   readStdin,
   writeError,
@@ -121,12 +123,35 @@ export async function runBotLiveWriteGuard({
   readStdin: () => Promise<string>;
   writeError: (line: string) => void;
 }): Promise<number> {
+  return runBotLiveWriteGuardOver({ env, openStores: turnStores, readStdin, writeError });
+}
+
+/**
+ * Run the guard over one `PreToolUse` payload, over whichever turn stores it is handed.
+ *
+ * @param env the hook process's environment — the hatch and the state home are read from it
+ * @param readStdin reads the raw payload
+ * @param writeError writes the refusal (stderr in production)
+ * @param openStores builds the turn stores; called only once a command classifies as a live write
+ * @returns the exit code (2 refuse, 0 allow)
+ */
+export async function runBotLiveWriteGuardOver({
+  env,
+  readStdin,
+  writeError,
+  openStores,
+}: {
+  env: Readonly<Record<string, string | undefined>>;
+  readStdin: () => Promise<string>;
+  writeError: (line: string) => void;
+  openStores: () => TurnStores;
+}): Promise<number> {
   const call = await readShellSessionCommand({ readStdin });
   if (call === undefined) return EXIT_ALLOW;
   const verdict = classifyLiveWrite({ command: call.command });
   if (verdict.kind === "allowed") return EXIT_ALLOW;
   const home = slopweaverHomeOf({ env });
-  const match = botTurnAskForSession({ home, sessionId: call.sessionId });
+  const match = await botTurnAskForSession({ home, sessionId: call.sessionId, stores: openStores() });
   if (match.kind === "not-bot-turn") return EXIT_ALLOW;
   if (match.kind === "unreadable") {
     writeError(`${botTurnStateUnreadableHold({ finding: verdict, what: match.what })}\n`);

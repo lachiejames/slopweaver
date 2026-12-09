@@ -33,6 +33,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayAskLogText, replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -47,7 +48,9 @@ let briefPath: string;
 let decisionPath: string;
 let ask: { channel: string; messageTs: string; threadTs: string; askedBy: string };
 
-beforeEach(() => {
+const lane = replayStoreLane({ prefix: "dispatched_no_live_card" });
+
+beforeEach(async () => {
   workspace = mkdtempSync(join(tmpdir(), "slop-replay-no-card-"));
   home = join(workspace, "home");
   const manifest = materialiseFixture({ into: home, slug: SLUG });
@@ -68,6 +71,11 @@ beforeEach(() => {
     capabilityId: offered[index]!.id,
   }));
   writeFileSync(decisionPath, JSON.stringify(record.decision), "utf8");
+  // The frozen files were read above while they are still the store's starting state; the verb's first store
+  // operation imports them.
+  if (!replayStoreAbsent()) {
+    await lane.select({ home });
+  }
 });
 
 afterEach(() => {
@@ -99,16 +107,16 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   return { status: result.status!, stderr: result.stderr, stdout: result.stdout };
 }
 
-/** Every `kind` in the ask's lifecycle log, in order — what the dispatch did or did not commit. */
-function lifecycleKinds(): readonly string[] {
-  return readFileSync(join(home, "live", "slack", "asks.jsonl"), "utf8")
+/** Every `kind` in the ask's lifecycle ledger, in order — what the dispatch did or did not commit. */
+async function lifecycleKinds(): Promise<readonly string[]> {
+  return (await replayAskLogText({ home }))
     .split("\n")
     .filter((line) => line.length > 0)
     .map((line) => (JSON.parse(line) as { kind: string }).kind);
 }
 
-describe("replay: dispatched-with-no-live-card-21sep", () => {
-  it("REFUSES the whole dispatch when no card exists and none can be posted", { timeout: 60_000 }, () => {
+describe.skipIf(replayStoreAbsent())("replay: dispatched-with-no-live-card-21sep", () => {
+  it("REFUSES the whole dispatch when no card exists and none can be posted", { timeout: 60_000 }, async () => {
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--home", home, "--brief", briefPath, "--decision", decisionPath],
     });
@@ -121,7 +129,7 @@ describe("replay: dispatched-with-no-live-card-21sep", () => {
     expect(result.stderr).toContain("a public ask never reaches a worker without a card standing in its thread");
     // And the whole point of refusing BEFORE the lease: the old code's `dispatched` row is not written, so no
     // worker is ever told it owns this ask.
-    expect(lifecycleKinds()).toEqual(["captured"]);
+    expect(await lifecycleKinds()).toEqual(["captured"]);
   });
 
   it("proceeds past that gate when the brief carries a card, which is the control", { timeout: 60_000 }, () => {

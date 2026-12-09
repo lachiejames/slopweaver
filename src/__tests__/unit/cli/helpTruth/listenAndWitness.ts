@@ -60,7 +60,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],
     "--once": ["--once"],
-    "--queue": ["--queue", "/tmp/listen-queue.jsonl"],
+    "--queue": ["--queue"],
     "--thread-replies": ["--thread-replies", "C0ALERTS"],
   },
   "listen arm": {
@@ -69,7 +69,6 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--dm-only": ["--dm-only"],
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],
-    "--queue": ["--queue", "/tmp/listen-queue.jsonl"],
     "--thread-replies": ["--thread-replies", "C0ALERTS"],
   },
   "listen disarm": { "--home": ["--home", "/tmp"] },
@@ -82,7 +81,6 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   "listen supervise": {
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],
-    "--queue": ["--queue", "/tmp/listen-queue.jsonl"],
   },
   "listen recover": {
     "--bot-user": ["--bot-user", "U_BOT"],

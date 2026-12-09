@@ -13,6 +13,7 @@ import { throughDoor } from "../../admit/effects.js";
 import type { SlackWriteTransport } from "../../corpus/slack/writeTransport.js";
 import type { StartedChecklist } from "../ask/checklist.js";
 import type { AskIdentity } from "../ask/identity.js";
+import type { AskLifecyclePort } from "../ask/ports.js";
 import { cardStaysForAnotherAsk } from "../ask/sharedCard.js";
 import { turnDoorRequest } from "./posterDoor.js";
 import type { PostedRef } from "./run.js";
@@ -50,6 +51,7 @@ export async function deleteWorkingImpl({
  * {@link DoorRecordingRefusedError} instead.
  *
  * @param askIdentity the exact ask whose capture checklist this deletes
+ * @param asks the ask lifecycle port, read for another ask still holding the card
  * @param doorLedger where the door's decision is recorded
  * @param home the resolved state home
  * @param started the checklist's own `turnId`/`workingTs`, from capture
@@ -58,19 +60,21 @@ export async function deleteWorkingImpl({
  */
 export async function deleteCapturedChecklist({
   askIdentity,
+  asks,
   doorLedger,
   home,
   started,
   transport,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   doorLedger: DoorLedgerPort;
   home: string;
   started: StartedChecklist;
   transport: SlackWriteTransport;
 }): Promise<boolean> {
   const posted: PostedRef = { channel: askIdentity.channel, ts: started.workingTs };
-  if (cardStaysForAnotherAsk({ askIdentity, home, what: "triage cleanup", workingTs: posted.ts })) {
+  if (await cardStaysForAnotherAsk({ askIdentity, asks, home, what: "triage cleanup", workingTs: posted.ts })) {
     return true;
   }
   const outcome = await throughDoor({

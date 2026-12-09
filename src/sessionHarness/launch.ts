@@ -145,11 +145,12 @@ export interface HarnessPreparedAddress extends HarnessLaunchAddress {
  * Re-resolve the initial message immediately before it is sent, when it depends on state the boot may have moved.
  * It is handed the address the session was prepared at, so a caller can write the record a fast session will look
  * for BEFORE the message that sends it looking (`../live/turn/freshSession.ts`); an `err` sends nothing, and the
- * launcher ends the prepared session where its host can (the app aborts it).
+ * launcher ends the prepared session where its host can (the app aborts it). It may answer a promise — the record it
+ * writes is a store row — and every launcher awaits it before a single character is sent.
  */
 export type InitialMessageResolver = (options: {
   readonly address: HarnessPreparedAddress;
-}) => Result<ResolvedInitialMessage, string>;
+}) => Result<ResolvedInitialMessage, string> | Promise<Result<ResolvedInitialMessage, string>>;
 
 /** The two launch acts, both answering the same shape. */
 export interface SessionLauncher {

@@ -2,7 +2,7 @@
  * The SUPERVISOR STREAM's event model — what a long-running Slopweaver surface publishes about itself, as
  * pure functions. No filesystem, no clock.
  *
- * ## Why Slopweaver owns this file rather than publishing into cmux's stream
+ * ## Why Slopweaver owns this stream rather than publishing into cmux's
  *
  * The alternative was real and was measured before it was rejected, against cmux 0.64.22,
  * through `cmux/socket.ts`'s own client (`system.capabilities`):
@@ -21,15 +21,13 @@
  * So this is not a preference between two workable designs; publishing into cmux's stream has no method to
  * do it with. What cmux's stream keeps is its own job — agent hook firings — and a supervisor reads both.
  *
- * ## The cursor is a BYTE OFFSET, and there is no sequence number
+ * ## The cursor is the store's SEQ
  *
- * Two surfaces append to this file concurrently (the listener's death-watch tick, the recipe scheduler's
- * lifecycle writes). A monotonic sequence number would need one of them to read the other's last line before
- * writing its own, and two ticks that read the same last line assign the same number. A byte offset needs no
- * write-side coordination at all: the file is append-only, so the offset of a line never moves, and a reader
- * resumes by seeking to the offset it stopped at. A file that has SHRUNK below a reader's offset is the one
- * honest failure — it means the stream was truncated or replaced, and the reader says `gap` rather than
- * silently re-reading from a byte that now means something else.
+ * Many surfaces append concurrently (the listener's death-watch tick, a standing check, a merge hold). The
+ * stream is the store's `supervisor-events` ledger, so the database hands each line its `seq` as the insert
+ * commits and no publisher coordinates with another. A reader resumes after the last seq it consumed; a
+ * position PAST the ledger's highest seq is the one honest failure — the store was reset under the reader —
+ * and the reader says `gap` rather than waiting for a seq that will never come (`./store.ts`).
  */
 
 import { isRecord } from "../lib/parsers.js";
@@ -56,10 +54,10 @@ export type ListenerEventKind = (typeof LISTENER_EVENT_KINDS)[number];
  * dispatcher that wrote every one of them: the lifecycle log the first four projected off, the ignore
  * registry `backoff-parked` named, and the claim-history gauge behind `cadence-silent`. The kinds stay
  * because the STREAM IS HISTORY and the parser is what reads it. MEASURED on one install:
- * 345 of the 3,446 lines in `$SLOPWEAVER_HOME/live/events/stream.jsonl` carry `source: "recipe-scheduler"`,
+ * 345 of the 3,446 lines in the (then file-backed) supervisor stream carry `source: "recipe-scheduler"`,
  * so removing the source would make a tenth of the owner's own supervisor stream unreadable to
  * `slopweaver events tail`. Reproduce it with
- * `grep -c recipe-scheduler "$SLOPWEAVER_HOME/live/events/stream.jsonl"`.
+ * `slopweaver events tail --source recipe-scheduler --json | wc -l`.
  *
  * Do not add a publisher back. A row that has quietly stopped running is read from `automation due` and
  * `live/recipe/resync-state/`, at a supervisor pass — `skills/automation/SKILL.md` carries why.
@@ -841,8 +839,8 @@ export function parseSupervisorEvent({ line }: { line: string }): SupervisorEven
  * One event as the exact line the stream stores — no trailing newline.
  *
  * The property that matters here is that one event is one PHYSICAL line: a `lastLog` carries a dying
- * process's narration, newlines and all, and a record that spans lines is a record a byte-offset cursor can
- * land in the middle of. `JSON.stringify` escapes every newline inside a string, so the property holds by
+ * process's narration, newlines and all, and the stream's ledger refuses a line carrying a newline (and its
+ * import splits the retired file on them). `JSON.stringify` escapes every newline inside a string, so the property holds by
  * construction rather than by a scrub — it is named here because it is load-bearing, not decorative.
  *
  * @param event the event to encode

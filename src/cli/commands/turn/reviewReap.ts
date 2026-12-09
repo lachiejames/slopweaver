@@ -13,7 +13,7 @@ import { logger } from "../../../lib/logger.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import type { ReviewRecord } from "../../../live/turn/review.js";
 import { reviewerReaping, reviewerReapLine } from "../../../live/turn/reviewRelease.js";
-import { markReviewerReleased, readReviewRecord } from "../../../live/turn/reviewStore.js";
+import { markReviewerReleased, readReviewRecord, type ReviewStores } from "../../../live/turn/reviewStore.js";
 import { closeDispatchedSession } from "../../../live/turn/sessionLedger.js";
 import { type RecordedSessionCloser, recordedSessionCloser } from "./sessionClose.js";
 
@@ -53,7 +53,9 @@ const releaseNowIso: ReviewerReleaseNow = () => new Date().toISOString();
  * @param record the review whose reviewer is being released
  * @param closeReviewer how the session is torn down; omitted, through the guarded harness its record names
  * @param nowIso the clock the release is stamped from, sampled after the close; omitted, the wall clock
- * @returns the close failure text, or `undefined` when there was nothing to close or the close succeeded
+ * @param turnRecords the review port the `releasedAt` stamp is written through
+ * @returns the close failure text (or the store's refusal to stamp the release), or `undefined` when there was
+ *   nothing to close and the stamp landed
  */
 export async function releaseReviewerWorkspace({
   closeWorkspace,
@@ -61,12 +63,14 @@ export async function releaseReviewerWorkspace({
   record,
   closeReviewer,
   nowIso = releaseNowIso,
+  turnRecords,
 }: {
   closeWorkspace: boolean;
   home: string;
   record: ReviewRecord;
   closeReviewer?: RecordedSessionCloser;
   nowIso?: ReviewerReleaseNow;
+  turnRecords: ReviewStores;
 }): Promise<string | undefined> {
   let failure: string | undefined;
   if (closeWorkspace) {
@@ -82,7 +86,11 @@ export async function releaseReviewerWorkspace({
     tsIso,
     workspaceRef: record.reviewer.handle,
   });
-  markReviewerReleased({ atIso: tsIso, home, record });
+  const stamped = await markReviewerReleased({ atIso: tsIso, home, record, turnRecords });
+  if (stamped.isErr()) {
+    const unstamped = `the release could not be recorded: ${stamped.error.message}`;
+    return failure === undefined ? unstamped : `${failure}; ${unstamped}`;
+  }
   return failure;
 }
 
@@ -96,23 +104,31 @@ export async function releaseReviewerWorkspace({
  * @param askIdentity the ask that ended
  * @param home the resolved state home
  * @param terminal how the ask ended, in the words the reported line carries
+ * @param turnRecords the review port the record is read and stamped through
  */
 export async function reapAskReviewer({
   askIdentity,
   home,
   terminal,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   home: string;
   terminal: string;
+  turnRecords: ReviewStores;
 }): Promise<void> {
-  const reaping = reviewerReaping({ record: readReviewRecord({ askIdentity, home }), terminal });
+  const stored = await readReviewRecord({ askIdentity, home, turnRecords });
+  if (stored.isErr()) {
+    logger.error({ msg: `the ask's reviewer could not be looked up to release it: ${stored.error.message}` });
+    return;
+  }
+  const reaping = reviewerReaping({ record: stored.value, terminal });
   if (reaping.kind === "nothing") {
     return;
   }
   let outcome: string | undefined;
   try {
-    outcome = await releaseReviewerWorkspace({ closeWorkspace: true, home, record: reaping.record });
+    outcome = await releaseReviewerWorkspace({ closeWorkspace: true, home, record: reaping.record, turnRecords });
   } catch (error) {
     outcome = error instanceof Error ? error.message : String(error);
   }

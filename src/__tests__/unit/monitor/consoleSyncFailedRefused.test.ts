@@ -5,21 +5,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { err } from "../../../lib/result.js";
+import { ConsoleSyncFailureStoreErrors } from "../../../live/consoleSyncFailureErrors.js";
 import { type ConsoleSyncFailure, readConsoleSyncAppendFailures } from "../../../live/consoleSyncFailureStore.js";
 import { evaluateConsoleSyncFailed } from "../../../monitor/consoleSyncFailed.js";
 import type { FiringReading } from "../../../monitor/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
 
-import {
-  NEW_GENERATION,
-  NOW,
-  OLD_GENERATION,
-  ROW_BYTES,
-  refusalsInGeneration,
-  refusedOf,
-  rowsInGeneration,
-  rowsOf,
-} from "./consoleSyncFailedFixtures.js";
+import { NOW, refusedOf, rowsOf } from "./consoleSyncFailedFixtures.js";
 
 const homes: string[] = [];
 
@@ -33,7 +25,7 @@ function home(): string {
   return path;
 }
 
-describe("a failure the ledger refused still reaches the card", () => {
+describe("a failure the store refused still reaches the card", () => {
   const REFUSED: ConsoleSyncFailure = {
     failureId: "refused-1",
     slug: "landing",
@@ -50,33 +42,32 @@ describe("a failure the ledger refused still reaches the card", () => {
     tookMs: 1_000,
     why: "timed out",
   };
-  const EISDIR = "EISDIR: illegal operation on a directory, read";
-  const EACCES = "EACCES: permission denied, open '/home/live/console-sync-failures.jsonl'";
+  const REFUSAL = "the store would not take the row: connect ECONNREFUSED 127.0.0.1:54322";
+  const URL_MISSING = "no store is selected";
+  const OUTAGE = ConsoleSyncFailureStoreErrors.storeUnavailable({ doing: "be opened", reason: "connect ECONNREFUSED" });
   const refusalLine = ({ count, error }: { count: number; error: string }): string =>
-    `the console sync failure ledger refused ${String(count)} failure(s), read from its fallback instead; the latest refusal: ${error}`;
+    `the store refused ${String(count)} console sync failure(s), read from its fallback file instead; the latest refusal: ${error}`;
 
-  it("cards a refused failure when the ledger is a directory, naming the unread ledger as the blind spot", () => {
+  it("cards a refused failure while the store is down, naming the unread ledger as the blind spot", () => {
     const reading = evaluateConsoleSyncFailed({
-      appendFailures: refusedOf({ appendError: EISDIR, failure: REFUSED }),
-      ledger: err([
-        `the console sync failure ledger at /home/live/console-sync-failures.jsonl could not be read: ${EISDIR}`,
-      ]),
+      appendFailures: refusedOf({ appendError: REFUSAL, failure: REFUSED }),
+      ledger: err(OUTAGE),
       nowIso: NOW,
     });
 
     expect(reading).toStrictEqual({
-      blindSpot: `the console sync failure ledger at /home/live/console-sync-failures.jsonl could not be read: ${EISDIR}`,
+      blindSpot: OUTAGE.message,
       monitorId: "console-sync-failed",
       state: "firing",
       subjects: [
         {
           checkIn: true,
           details: [
-            refusalLine({ count: 1, error: EISDIR }),
+            refusalLine({ count: 1, error: REFUSAL }),
             "slopweaver github landing failed at 2026-11-12T09:58:00.000Z: GitHub answered 502",
           ],
           detailsInFull: [
-            refusalLine({ count: 1, error: EISDIR }),
+            refusalLine({ count: 1, error: REFUSAL }),
             "slopweaver github landing failed at 2026-11-12T09:58:00.000Z: GitHub answered 502",
           ],
           id: "console sync refused-1",
@@ -87,9 +78,9 @@ describe("a failure the ledger refused still reaches the card", () => {
     });
   });
 
-  it("cards a refused failure when no ledger exists because live/ cannot be written, with no blind spot", () => {
+  it("cards a refused failure when no store is selected and the ledger reads empty, with no blind spot", () => {
     const reading = evaluateConsoleSyncFailed({
-      appendFailures: refusedOf({ appendError: EACCES, failure: REFUSED }),
+      appendFailures: refusedOf({ appendError: URL_MISSING, failure: REFUSED }),
       ledger: rowsOf(),
       nowIso: NOW,
     }) as FiringReading;
@@ -97,17 +88,17 @@ describe("a failure the ledger refused still reaches the card", () => {
     expect(reading.state).toBe("firing");
     expect(reading.blindSpot).toBeUndefined();
     expect(reading.subjects[0]!.key).toBe("refused-1");
-    expect(reading.subjects[0]!.details![0]).toBe(refusalLine({ count: 1, error: EACCES }));
+    expect(reading.subjects[0]!.details![0]).toBe(refusalLine({ count: 1, error: URL_MISSING }));
   });
 
   it("keys the card on whichever failure finished last across the two ledgers", () => {
     const refusedLater = evaluateConsoleSyncFailed({
-      appendFailures: refusedOf({ appendError: EACCES, failure: REFUSED }),
+      appendFailures: refusedOf({ appendError: URL_MISSING, failure: REFUSED }),
       ledger: rowsOf(KEPT),
       nowIso: NOW,
     }) as FiringReading;
     const keptLater = evaluateConsoleSyncFailed({
-      appendFailures: refusedOf({ appendError: EACCES, failure: REFUSED }),
+      appendFailures: refusedOf({ appendError: URL_MISSING, failure: REFUSED }),
       ledger: rowsOf({ ...KEPT, tookMs: 120_000 }),
       nowIso: NOW,
     }) as FiringReading;
@@ -118,96 +109,16 @@ describe("a failure the ledger refused still reaches the card", () => {
     );
     expect(keptLater.subjects[0]!.key).toBe("kept-1");
     expect(keptLater.subjects[0]!.detailsInFull).toStrictEqual([
-      refusalLine({ count: 1, error: EACCES }),
+      refusalLine({ count: 1, error: URL_MISSING }),
       "slopweaver github landing failed at 2026-11-12T09:58:00.000Z: GitHub answered 502",
       "slopweaver handover currency failed at 2026-11-12T09:57:00.000Z: timed out",
     ]);
   });
 
-  it("keys a ledger row written after a refused one on a millisecond tie, by the fallback size it recorded", () => {
-    // The ledger row was appended when the fallback already held the refused row's bytes.
-    const tied = {
-      ...KEPT,
-      fallbackBytes: ROW_BYTES,
-      fallbackGeneration: NEW_GENERATION,
-      startedAtIso: REFUSED.startedAtIso,
-      tookMs: REFUSED.tookMs,
-    };
-    const reading = evaluateConsoleSyncFailed({
-      appendFailures: refusalsInGeneration({
-        failures: [{ appendError: EACCES, failure: REFUSED }],
-        generation: NEW_GENERATION,
-      }),
-      ledger: rowsOf(tied),
-      nowIso: NOW,
-    }) as FiringReading;
-
-    expect(reading.subjects[0]!.key).toBe("kept-1");
-  });
-
-  it("keys a ledger row written after a refused one across a clock stepped back, by the fallback size it recorded", () => {
-    const steppedBack = {
-      ...KEPT,
-      fallbackBytes: ROW_BYTES,
-      fallbackGeneration: NEW_GENERATION,
-      startedAtIso: "2026-11-12T09:56:00.000Z",
-    };
-    const reading = evaluateConsoleSyncFailed({
-      appendFailures: refusalsInGeneration({
-        failures: [{ appendError: EACCES, failure: REFUSED }],
-        generation: NEW_GENERATION,
-      }),
-      ledger: rowsOf(steppedBack),
-      nowIso: NOW,
-    }) as FiringReading;
-
-    expect(reading.subjects[0]!.key).toBe("kept-1");
-    expect(reading.subjects[0]!.label).toBe(
-      "2 console refreshes failed in 24 hours; the latest to fail: slopweaver handover currency failed at 2026-11-12T09:56:00.000Z: timed out",
-    );
-  });
-
-  it("keys a refused row written after a ledger row across a clock stepped back, by the fallback size the ledger row recorded", () => {
-    // The ledger row was appended while the fallback was still empty; the refused row came later with an earlier clock.
-    const first = { ...KEPT, fallbackBytes: 0, startedAtIso: "2026-11-12T09:59:00.000Z" };
-    const reading = evaluateConsoleSyncFailed({
-      appendFailures: refusedOf({ appendError: EACCES, failure: REFUSED }),
-      ledger: rowsOf(first),
-      nowIso: NOW,
-    }) as FiringReading;
-
-    expect(reading.subjects[0]!.key).toBe("refused-1");
-  });
-
-  it("orders by the ledger size a refused row recorded when the ledger row recorded no fallback size", () => {
-    const steppedBack = { ...KEPT, startedAtIso: "2026-11-12T09:56:00.000Z" };
-    const afterKept = evaluateConsoleSyncFailed({
-      appendFailures: refusedOf({
-        appendError: EACCES,
-        failure: REFUSED,
-        ledgerBytes: ROW_BYTES,
-        ledgerGeneration: NEW_GENERATION,
-      }),
-      ledger: rowsInGeneration({
-        failures: [{ ...KEPT, startedAtIso: "2026-11-12T09:59:30.000Z" }],
-        generation: NEW_GENERATION,
-      }),
-      nowIso: NOW,
-    }) as FiringReading;
-    const beforeKept = evaluateConsoleSyncFailed({
-      appendFailures: refusedOf({ appendError: EACCES, failure: REFUSED, ledgerBytes: 0 }),
-      ledger: rowsOf(steppedBack),
-      nowIso: NOW,
-    }) as FiringReading;
-
-    expect(afterKept.subjects[0]!.key).toBe("refused-1");
-    expect(beforeKept.subjects[0]!.key).toBe("kept-1");
-  });
-
-  it("falls back to the clock when neither row recorded the other file, a tie taking the refused row as the later", () => {
+  it("orders across the two records by when each run finished, a tie taking the refused row as the later", () => {
     const tied = { ...KEPT, startedAtIso: REFUSED.startedAtIso, tookMs: REFUSED.tookMs };
     const reading = evaluateConsoleSyncFailed({
-      appendFailures: refusedOf({ appendError: EACCES, failure: REFUSED }),
+      appendFailures: refusedOf({ appendError: URL_MISSING, failure: REFUSED }),
       ledger: rowsOf(tied),
       nowIso: NOW,
     }) as FiringReading;
@@ -215,142 +126,15 @@ describe("a failure the ledger refused still reaches the card", () => {
     expect(reading.subjects[0]!.key).toBe("refused-1");
   });
 
-  describe("a recorded size orders the two files only under the generation it was recorded for", () => {
-    // Each case sets the clock against the right answer, so only the recorded size it names can produce the key.
-    const earlier = "2026-11-12T09:56:00.000Z";
-    const later = "2026-11-12T09:59:00.000Z";
+  it("orders a kept row whose run finished after a refused one's as the later, whatever its start", () => {
+    const keptStartedEarlierFinishedLater = { ...KEPT, startedAtIso: "2026-11-12T09:56:00.000Z", tookMs: 180_000 };
+    const reading = evaluateConsoleSyncFailed({
+      appendFailures: refusedOf({ appendError: URL_MISSING, failure: REFUSED }),
+      ledger: rowsOf(keptStartedEarlierFinishedLater),
+      nowIso: NOW,
+    }) as FiringReading;
 
-    it("orders by a fallback size recorded under the fallback's current generation", () => {
-      const kept = { ...KEPT, fallbackBytes: ROW_BYTES, fallbackGeneration: NEW_GENERATION, startedAtIso: earlier };
-      const reading = evaluateConsoleSyncFailed({
-        appendFailures: refusalsInGeneration({
-          failures: [{ appendError: EACCES, failure: REFUSED }],
-          generation: NEW_GENERATION,
-        }),
-        ledger: rowsOf(kept),
-        nowIso: NOW,
-      }) as FiringReading;
-
-      expect(reading.subjects[0]!.key).toBe("kept-1");
-    });
-
-    it("skips a fallback size recorded for a fallback since replaced, ordering by the ledger size the refused row recorded", () => {
-      const kept = { ...KEPT, fallbackBytes: ROW_BYTES, fallbackGeneration: OLD_GENERATION, startedAtIso: later };
-      const refused = { ...REFUSED, startedAtIso: earlier };
-      const reading = evaluateConsoleSyncFailed({
-        appendFailures: refusalsInGeneration({
-          failures: [
-            { appendError: EACCES, failure: refused, ledgerBytes: ROW_BYTES, ledgerGeneration: NEW_GENERATION },
-          ],
-          generation: NEW_GENERATION,
-        }),
-        ledger: rowsInGeneration({ failures: [kept], generation: NEW_GENERATION }),
-        nowIso: NOW,
-      }) as FiringReading;
-
-      expect(reading.subjects[0]!.key).toBe("refused-1");
-    });
-
-    it("skips a fallback size recorded for a fallback since replaced, falling to the clock when nothing else applies", () => {
-      const kept = { ...KEPT, fallbackBytes: ROW_BYTES, fallbackGeneration: OLD_GENERATION, startedAtIso: earlier };
-      const reading = evaluateConsoleSyncFailed({
-        appendFailures: refusalsInGeneration({
-          failures: [{ appendError: EACCES, failure: REFUSED }],
-          generation: NEW_GENERATION,
-        }),
-        ledger: rowsOf(kept),
-        nowIso: NOW,
-      }) as FiringReading;
-
-      expect(reading.subjects[0]!.key).toBe("refused-1");
-    });
-
-    it("skips a nonzero size recorded with no generation, a row written before the field existed", () => {
-      const kept = { ...KEPT, fallbackBytes: ROW_BYTES, startedAtIso: earlier };
-      const reading = evaluateConsoleSyncFailed({
-        appendFailures: refusalsInGeneration({
-          failures: [{ appendError: EACCES, failure: REFUSED }],
-          generation: NEW_GENERATION,
-        }),
-        ledger: rowsOf(kept),
-        nowIso: NOW,
-      }) as FiringReading;
-
-      expect(reading.subjects[0]!.key).toBe("refused-1");
-    });
-
-    it("skips a nonzero ledger size recorded with no generation, even against a file read with none", () => {
-      // The ledger row's own fallback record is absent, so only the refused row's size or the clock can order them.
-      const refused = { ...REFUSED, startedAtIso: earlier };
-      const reading = evaluateConsoleSyncFailed({
-        appendFailures: refusedOf({ appendError: EACCES, failure: refused, ledgerBytes: ROW_BYTES }),
-        ledger: rowsOf({ ...KEPT, startedAtIso: later }),
-        nowIso: NOW,
-      }) as FiringReading;
-
-      expect(reading.subjects[0]!.key).toBe("kept-1");
-    });
-
-    it("orders by a ledger size recorded under the ledger's current generation", () => {
-      const refused = { ...REFUSED, startedAtIso: earlier };
-      const reading = evaluateConsoleSyncFailed({
-        appendFailures: refusedOf({
-          appendError: EACCES,
-          failure: refused,
-          ledgerBytes: ROW_BYTES,
-          ledgerGeneration: NEW_GENERATION,
-        }),
-        ledger: rowsInGeneration({ failures: [{ ...KEPT, startedAtIso: later }], generation: NEW_GENERATION }),
-        nowIso: NOW,
-      }) as FiringReading;
-
-      expect(reading.subjects[0]!.key).toBe("refused-1");
-    });
-
-    it("skips a ledger size recorded for a ledger since replaced, falling to the clock", () => {
-      const refused = { ...REFUSED, startedAtIso: earlier };
-      const reading = evaluateConsoleSyncFailed({
-        appendFailures: refusedOf({
-          appendError: EACCES,
-          failure: refused,
-          ledgerBytes: ROW_BYTES,
-          ledgerGeneration: OLD_GENERATION,
-        }),
-        ledger: rowsInGeneration({ failures: [{ ...KEPT, startedAtIso: later }], generation: NEW_GENERATION }),
-        nowIso: NOW,
-      }) as FiringReading;
-
-      expect(reading.subjects[0]!.key).toBe("kept-1");
-    });
-
-    it("keeps a recorded fallback size of zero whatever generation the fallback carries now", () => {
-      const kept = { ...KEPT, fallbackBytes: 0, fallbackGeneration: OLD_GENERATION, startedAtIso: later };
-      const refused = { ...REFUSED, startedAtIso: earlier };
-      const reading = evaluateConsoleSyncFailed({
-        appendFailures: refusalsInGeneration({
-          failures: [{ appendError: EACCES, failure: refused }],
-          generation: NEW_GENERATION,
-        }),
-        ledger: rowsOf(kept),
-        nowIso: NOW,
-      }) as FiringReading;
-
-      expect(reading.subjects[0]!.key).toBe("refused-1");
-    });
-
-    it("keeps a recorded ledger size of zero whatever generation the ledger carries now", () => {
-      const reading = evaluateConsoleSyncFailed({
-        appendFailures: refusedOf({
-          appendError: EACCES,
-          failure: { ...REFUSED, startedAtIso: later },
-          ledgerBytes: 0,
-        }),
-        ledger: rowsInGeneration({ failures: [{ ...KEPT, startedAtIso: earlier }], generation: NEW_GENERATION }),
-        nowIso: NOW,
-      }) as FiringReading;
-
-      expect(reading.subjects[0]!.key).toBe("kept-1");
-    });
+    expect(reading.subjects[0]!.key).toBe("kept-1");
   });
 
   it("counts a failure both ledgers hold once, still naming the refusal", () => {
@@ -375,14 +159,14 @@ describe("a failure the ledger refused still reaches the card", () => {
 
     expect(
       evaluateConsoleSyncFailed({
-        appendFailures: refusedOf({ appendError: EACCES, failure: atEdge }),
+        appendFailures: refusedOf({ appendError: URL_MISSING, failure: atEdge }),
         ledger: rowsOf(),
         nowIso: NOW,
       }).state,
     ).toBe("firing");
     expect(
       evaluateConsoleSyncFailed({
-        appendFailures: refusedOf({ appendError: EACCES, failure: past }),
+        appendFailures: refusedOf({ appendError: URL_MISSING, failure: past }),
         ledger: rowsOf(),
         nowIso: NOW,
       }),
@@ -404,11 +188,11 @@ describe("a failure the ledger refused still reaches the card", () => {
     expect(
       evaluateConsoleSyncFailed({
         appendFailures: err(["fallback unreadable"]),
-        ledger: err(["ledger unreadable"]),
+        ledger: err(OUTAGE),
         nowIso: NOW,
       }),
     ).toStrictEqual({
-      because: "ledger unreadable; fallback unreadable, and no failure inside 24 hours decodes",
+      because: `${OUTAGE.message}; fallback unreadable, and no failure inside 24 hours decodes`,
       monitorId: "console-sync-failed",
       state: "unmeasurable",
     });

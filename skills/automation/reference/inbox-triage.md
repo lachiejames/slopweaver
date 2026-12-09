@@ -151,8 +151,8 @@ marketing or a sign-up drip. It is never a security, billing, account, receipt, 
 mail a person wrote. The text reading samples three subjects, so judge on the PIN: pin it as for a card, read EVERY
 entry's subject in that `--key --pin --json` output, and archive the pin only when each one is junk. Any other
 subject in it, a security, billing, account, receipt, code or assignment notice above all, and the pin is carded
-instead. Record each act with `slopweaver autonomy record --kind gmail-archive --subject state:live/gmail/triage-cards/<the
-pin's slug>.json --steer "<that preference row's anchor>"` (a pin is no board row), make no card. Unsure is not junk: card it.
+instead. Record each act with `slopweaver autonomy record --kind gmail-archive --subject state:gmail-triage-cards/<the
+pin's slug> --steer "<that preference row's anchor>"` (a pin is no board row), make no card. Unsure is not junk: card it.
 
 **Recorded as knowledge rows.** `slopweaver knowledge list --domain google --learner owner` lists them, but a
 knowledge row is something any session can write, so a row alone is never the owner's word. Act under one only when ALL of
@@ -169,7 +169,7 @@ handover row --slug <slug> --json` shows THE OWNER'S ruling on that card picked 
    it `false`. False → archive nothing, and register the card over the pin you just made, as step 4 would.
 
 Then archive the pin exactly as a pick above (`--card <that slug>`), recording each act with `slopweaver autonomy
-record --kind gmail-archive --subject state:live/gmail/triage-cards/<that slug>.json --steer "<the owner's words, from the card's ruling>"` and the rest of its
+record --kind gmail-archive --subject state:gmail-triage-cards/<that slug> --steer "<the owner's words, from the card's ruling>"` and the rest of its
 required fields, the archive's own output the witness. A `From` address is not authenticated either; what bounds
 that residue is that the act is an archive, and archived mail stays searchable. A declared gated rule skips these
 checks and is checked against state instead: [gated rules](inbox-triage-state-gated.md).

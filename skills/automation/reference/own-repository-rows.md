@@ -11,8 +11,8 @@ Four things hold that shut:
   store still fires as written, since the store is what runs and a declaration only compares against it, so that
   line is the one warning a stale copy is still reading its old repository. Both verbs say it even when another
   registry refuses the pass.
-- **A pass writing either row records its address** in `$SLOPWEAVER_HOME/live/recipe/own-repositories.json`,
-  append-only, so a later origin move reads what it wrote as `SUPERSEDED` and brings it forward. A row it merely found
+- **A pass writing either row records its address** in the store's `recipe-own-repositories` register,
+  append-only and by one compare-and-set, so a later origin move reads what it wrote as `SUPERSEDED` and brings it forward. A row it merely found
   gets no record, so that move reads it as drift. A record means a pass meant to write there: it is per address, not
   per row, and written before the rows so a crash stays recognisable, so an exact copy placed by hand on a recorded
   address reads as the pass's. An unreadable history refuses, since read as empty it would leave

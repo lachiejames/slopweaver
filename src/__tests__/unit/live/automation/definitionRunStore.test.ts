@@ -1,39 +1,48 @@
 /**
- * `readRecipeDefinitionRuns` / `recordRecipeDefinitionRun` — the last-run stamp `definitionDue.ts` needs.
- *
- * A genuine round-trip through a `mkdtempSync` directory, which `testing.md` admits as a fixture rather
- * than as I/O: the thing under test IS the file, so a fake would be testing the fake.
+ * `readRecipeDefinitionRuns` / `recordRecipeDefinitionRun` — the last-run stamp `definitionDue.ts` needs — over
+ * the REAL port and register orchestration with an in-memory store (`recipeStore/definitionRunFake.ts`), plus the
+ * pure merge they share.
  *
  * The concurrency cases are the reason this file matters more than its size suggests. `recordRecipeDefinitionRun`
  * used to merge the row into a map its CALLER had read, so a stamp written between that read and this write
  * was erased — and an erased stamp makes the row due again, which for an `alert-summary` row is a second
  * card in a channel. Each case below is written so it goes RED against that shape.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { acquireOperationLock } from "../../../../admit/operationLock.js";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
+import { RECIPE_DEFINITION_RUNS_LOCK_KEY } from "../../../../live/automation/definitionRunPort.js";
 import {
   lastRecipeRun,
   mergeRecipeDefinitionRun,
-  RECIPE_DEFINITION_RUNS_LOCK_KEY,
   RECIPE_DEFINITION_RUNS_SCHEMA_VERSION,
   readRecipeDefinitionRuns,
   recordRecipeDefinitionRun,
 } from "../../../../live/automation/definitionRunStore.js";
 import { RecipeErrors, recipeErrorLines } from "../../../../live/automation/errors.js";
+import { stateHomePaths } from "../../../../stateHome.js";
+import { memoryDefinitionRunPort } from "../../../recipeStore/definitionRunFake.js";
 
 const dirs: string[] = [];
 
-/** One throwaway directory, removed after the test that minted it. */
+/** One throwaway home, removed after the test that minted it. */
 function sandbox(): string {
   const dir = mkdtempSync(join(tmpdir(), "runs-"));
   dirs.push(dir);
   return dir;
+}
+
+/** The retired runs file under `home`, written as a build before the move left it. */
+function retiredRunsFile({ home, text }: { home: string; text: string }): string {
+  const path = stateHomePaths({ home }).live.recipe.definitionRunsJson;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text, "utf8");
+  return path;
 }
 
 /** The instant every lock attempt in this file is judged at; no case here depends on lock staleness. */
@@ -46,139 +55,230 @@ afterEach(() => {
 });
 
 describe("readRecipeDefinitionRuns", () => {
-  it("reads an absent file as an empty map rather than a failure", () => {
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(sandbox(), "definition-runs.json") }));
+  it("reads no row and no retired file as an empty map rather than a failure", async () => {
+    const runs = unwrap(await readRecipeDefinitionRuns({ definitionRuns: memoryDefinitionRunPort(), home: sandbox() }));
     expect(runs).toEqual({});
   });
 
-  it("reads back what was recorded", () => {
+  it("reads back a dead firing's cause, so it outlives the ledger row it was settled from", async () => {
     const home = sandbox();
-    const path = join(home, "definition-runs.json");
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "atlas-rolling-window",
-        run: { exitCode: 0, lastRunAtIso: "2026-09-08T12:00:00.000Z", watermarkIso: "2026-09-08T12:00:00.000Z" },
-      }),
-    );
-    const runs = unwrap(readRecipeDefinitionRuns({ path }));
-    expect(runs["atlas-rolling-window"]).toEqual({
-      exitCode: 0,
-      firstSucceededIso: "2026-09-08T12:00:00.000Z",
-      lastRunAtIso: "2026-09-08T12:00:00.000Z",
-      watermarkIso: "2026-09-08T12:00:00.000Z",
-    });
-  });
-
-  it("reads back a dead firing's cause, so it outlives the ledger row it was settled from", () => {
-    const home = sandbox();
-    const path = join(home, "definition-runs.json");
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "knock-alerts",
-        run: {
-          exitCode: 1,
-          failureCause: "ATTEMPTS_EXHAUSTED: slack post: channel_not_found",
-          failureSlotIso: "2026-09-08T12:00:00.000Z",
-          lastRunAtIso: "2026-09-08T12:05:00.000Z",
-          watermarkIso: "2026-09-08T12:00:00.000Z",
-        },
-      }),
-    );
-    expect(unwrap(readRecipeDefinitionRuns({ path }))["knock-alerts"]).toEqual({
+    const definitionRuns = memoryDefinitionRunPort();
+    const run = {
       exitCode: 1,
       failureCause: "ATTEMPTS_EXHAUSTED: slack post: channel_not_found",
       failureSlotIso: "2026-09-08T12:00:00.000Z",
       lastRunAtIso: "2026-09-08T12:05:00.000Z",
       watermarkIso: "2026-09-08T12:00:00.000Z",
-    });
+    };
+    unwrap(await recordRecipeDefinitionRun({ definitionRuns, home, nowIso: AT, recipeId: "knock-alerts", run }));
+    expect(unwrap(await readRecipeDefinitionRuns({ definitionRuns, home }))["knock-alerts"]).toEqual(run);
   });
 
-  it("reads an entry written before the cause existed as carrying none, never refusing it", () => {
-    const path = join(sandbox(), "definition-runs.json");
-    writeFileSync(
-      path,
-      JSON.stringify({
+  it("imports an entry written before the cause existed as carrying none, never refusing it", async () => {
+    const home = sandbox();
+    retiredRunsFile({
+      home,
+      text: JSON.stringify({
         runs: {
           one: { exitCode: 1, lastRunAtIso: "2026-09-08T12:05:00.000Z", watermarkIso: "2026-09-08T12:00:00.000Z" },
         },
         schemaVersion: RECIPE_DEFINITION_RUNS_SCHEMA_VERSION,
       }),
-      "utf8",
-    );
-    expect(unwrap(readRecipeDefinitionRuns({ path }))["one"]).toEqual({
+    });
+    const runs = unwrap(await readRecipeDefinitionRuns({ definitionRuns: memoryDefinitionRunPort(), home }));
+    expect(runs["one"]).toEqual({
       exitCode: 1,
       lastRunAtIso: "2026-09-08T12:05:00.000Z",
       watermarkIso: "2026-09-08T12:00:00.000Z",
     });
   });
 
-  it("takes the finish instant as the watermark of an entry that recorded no slot, so its verdict does not move", () => {
-    const path = join(sandbox(), "definition-runs.json");
-    writeFileSync(
-      path,
-      JSON.stringify({
+  it("takes the finish instant as the watermark of an entry that recorded no slot, so its verdict does not move", async () => {
+    const home = sandbox();
+    retiredRunsFile({
+      home,
+      text: JSON.stringify({
         runs: { one: { exitCode: 0, lastRunAtIso: "2026-09-08T12:05:00.000Z" } },
         schemaVersion: RECIPE_DEFINITION_RUNS_SCHEMA_VERSION,
       }),
-      "utf8",
-    );
-    expect(unwrap(readRecipeDefinitionRuns({ path }))["one"]).toEqual({
+    });
+    const runs = unwrap(await readRecipeDefinitionRuns({ definitionRuns: memoryDefinitionRunPort(), home }));
+    expect(runs["one"]).toEqual({
       exitCode: 0,
       lastRunAtIso: "2026-09-08T12:05:00.000Z",
       watermarkIso: "2026-09-08T12:05:00.000Z",
     });
   });
 
-  it("refuses an entry whose watermark is not an instant rather than guessing one", () => {
-    const path = join(sandbox(), "definition-runs.json");
-    writeFileSync(
-      path,
-      JSON.stringify({
+  it("refuses a retired entry whose watermark is not an instant rather than guessing one", async () => {
+    const home = sandbox();
+    const path = retiredRunsFile({
+      home,
+      text: JSON.stringify({
         runs: { one: { exitCode: 0, lastRunAtIso: "2026-09-08T12:05:00.000Z", watermarkIso: 7 } },
         schemaVersion: RECIPE_DEFINITION_RUNS_SCHEMA_VERSION,
       }),
-      "utf8",
-    );
-    expect(unwrapErr(readRecipeDefinitionRuns({ path }))).toEqual(
-      recipeErrorLines({ error: RecipeErrors.runEntryUnreadable({ path, recipeId: "one" }) }),
-    );
-    expect(unwrapErr(readRecipeDefinitionRuns({ path }))[0]).toContain("unreadable entry for recipe 'one'");
+    });
+    const read = await readRecipeDefinitionRuns({ definitionRuns: memoryDefinitionRunPort(), home });
+    expect(unwrapErr(read)).toEqual(recipeErrorLines({ error: RecipeErrors.runEntryUnreadable({ path, recipeId: "one" }) }));
+    expect(unwrapErr(read)[0]).toContain("unreadable entry for recipe 'one'");
   });
 
-  it("refuses a file this build did not write, rather than reading it as never-ran", () => {
-    const path = join(sandbox(), "definition-runs.json");
-    writeFileSync(path, JSON.stringify({ runs: {}, schemaVersion: 99 }), "utf8");
-    expect(unwrapErr(readRecipeDefinitionRuns({ path }))).toEqual(
+  it("refuses a retired file this build did not write, rather than reading it as never-ran", async () => {
+    const home = sandbox();
+    const path = retiredRunsFile({ home, text: JSON.stringify({ runs: {}, schemaVersion: 99 }) });
+    const read = await readRecipeDefinitionRuns({ definitionRuns: memoryDefinitionRunPort(), home });
+    expect(unwrapErr(read)).toEqual(
       recipeErrorLines({
         error: RecipeErrors.runsFileWrongSchema({ expected: RECIPE_DEFINITION_RUNS_SCHEMA_VERSION, path }),
       }),
     );
-    expect(unwrapErr(readRecipeDefinitionRuns({ path }))[0]).toContain("is not a definition-runs file");
+    expect(unwrapErr(read)[0]).toContain("is not a definition-runs file");
   });
 
-  it("refuses a file that is not JSON", () => {
-    const path = join(sandbox(), "definition-runs.json");
-    writeFileSync(path, "{not json", "utf8");
-    expect(unwrapErr(readRecipeDefinitionRuns({ path }))[0]).toContain("is not valid JSON");
+  it("refuses a retired file that is not JSON", async () => {
+    const home = sandbox();
+    retiredRunsFile({ home, text: "{not json" });
+    const read = await readRecipeDefinitionRuns({ definitionRuns: memoryDefinitionRunPort(), home });
+    expect(unwrapErr(read)[0]).toContain("is not valid JSON");
+  });
+});
+
+describe("recordRecipeDefinitionRun", () => {
+  it("leaves every other row's stamp alone when one row runs", async () => {
+    const home = sandbox();
+    const definitionRuns = memoryDefinitionRunPort();
+    unwrap(
+      await recordRecipeDefinitionRun({
+        definitionRuns,
+        home,
+        nowIso: AT,
+        recipeId: "first",
+        run: { exitCode: 0, lastRunAtIso: "2026-09-08T12:00:00.000Z", watermarkIso: "2026-09-08T12:00:00.000Z" },
+      }),
+    );
+    unwrap(
+      await recordRecipeDefinitionRun({
+        definitionRuns,
+        home,
+        nowIso: AT,
+        recipeId: "second",
+        run: { exitCode: 1, lastRunAtIso: "2026-09-08T13:00:00.000Z", watermarkIso: "2026-09-08T13:00:00.000Z" },
+      }),
+    );
+    const runs = unwrap(await readRecipeDefinitionRuns({ definitionRuns, home }));
+    expect(Object.keys(runs).toSorted()).toEqual(["first", "second"]);
+    expect(runs["first"]!.lastRunAtIso).toBe("2026-09-08T12:00:00.000Z");
+    expect(runs["second"]!.exitCode).toBe(1);
   });
 
-  it("refuses an entry it cannot read rather than dropping it", () => {
-    const path = join(sandbox(), "definition-runs.json");
-    writeFileSync(
-      path,
-      JSON.stringify({ runs: { one: { lastRunAtIso: 7 } }, schemaVersion: RECIPE_DEFINITION_RUNS_SCHEMA_VERSION }),
-      "utf8",
+  it("keeps a stamp another writer landed after this tick read the register", async () => {
+    // The measured failure, reproduced: tick A reads the register, tick B stamps `growth-ops` while A is still
+    // running its row, then A stamps `knock-alerts`. `runsAtTickStart` is what A used to carry into its write,
+    // and carrying it is what erased B's row. The assertion on `growth-ops` is the witness.
+    const home = sandbox();
+    const definitionRuns = memoryDefinitionRunPort();
+    unwrap(
+      await recordRecipeDefinitionRun({
+        definitionRuns,
+        home,
+        nowIso: AT,
+        recipeId: "store-backup-daily",
+        run: { exitCode: 0, lastRunAtIso: "2026-09-15T01:46:00.000Z", watermarkIso: "2026-09-15T01:46:00.000Z" },
+      }),
     );
-    expect(unwrapErr(readRecipeDefinitionRuns({ path }))).toEqual(
-      recipeErrorLines({ error: RecipeErrors.runEntryUnreadable({ path, recipeId: "one" }) }),
+    const runsAtTickStart = unwrap(await readRecipeDefinitionRuns({ definitionRuns, home }));
+    expect(Object.keys(runsAtTickStart)).toEqual(["store-backup-daily"]);
+    unwrap(
+      await recordRecipeDefinitionRun({
+        definitionRuns,
+        home,
+        nowIso: AT,
+        recipeId: "growth-ops",
+        run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:07:00.000Z", watermarkIso: "2026-09-15T03:07:00.000Z" },
+      }),
     );
-    expect(unwrapErr(readRecipeDefinitionRuns({ path }))[0]).toContain("unreadable entry for recipe 'one'");
+    unwrap(
+      await recordRecipeDefinitionRun({
+        definitionRuns,
+        home,
+        nowIso: AT,
+        recipeId: "knock-alerts",
+        run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:08:00.000Z", watermarkIso: "2026-09-15T03:08:00.000Z" },
+      }),
+    );
+    const runs = unwrap(await readRecipeDefinitionRuns({ definitionRuns, home }));
+    expect(Object.keys(runs).toSorted()).toEqual(["growth-ops", "knock-alerts", "store-backup-daily"]);
+    expect(runs["growth-ops"]!.lastRunAtIso).toBe("2026-09-15T03:07:00.000Z");
+    expect(runs["store-backup-daily"]!.lastRunAtIso).toBe("2026-09-15T01:46:00.000Z");
+  });
+
+  it("never moves a watermark backwards when the tick covering an OLDER slot finishes second", async () => {
+    const home = sandbox();
+    const definitionRuns = memoryDefinitionRunPort();
+    unwrap(
+      await recordRecipeDefinitionRun({
+        definitionRuns,
+        home,
+        nowIso: AT,
+        recipeId: "knock-alerts",
+        run: { exitCode: 0, lastRunAtIso: "2026-09-15T13:00:30.000Z", watermarkIso: "2026-09-15T13:00:00.000Z" },
+      }),
+    );
+    unwrap(
+      await recordRecipeDefinitionRun({
+        definitionRuns,
+        home,
+        nowIso: AT,
+        recipeId: "knock-alerts",
+        run: { exitCode: 1, lastRunAtIso: "2026-09-15T13:02:00.000Z", watermarkIso: "2026-09-15T12:00:00.000Z" },
+      }),
+    );
+    expect(unwrap(await readRecipeDefinitionRuns({ definitionRuns, home }))["knock-alerts"]).toEqual({
+      exitCode: 1,
+      firstSucceededIso: "2026-09-15T13:00:30.000Z",
+      lastRunAtIso: "2026-09-15T13:02:00.000Z",
+      watermarkIso: "2026-09-15T13:00:00.000Z",
+    });
+  });
+
+  it("reports a stamp it could not take the runs lock for, rather than writing without it", async () => {
+    const home = sandbox();
+    const definitionRuns = memoryDefinitionRunPort();
+    const held = acquireOperationLock({ home, key: RECIPE_DEFINITION_RUNS_LOCK_KEY, nowIso: AT });
+    expect(held.isOk()).toBe(true);
+    try {
+      const written = await recordRecipeDefinitionRun({
+        definitionRuns,
+        home,
+        nowIso: AT,
+        recipeId: "knock-alerts",
+        run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:08:00.000Z", watermarkIso: "2026-09-15T03:08:00.000Z" },
+      });
+      expect(unwrapErr(written)[0]).toContain("could not take the recipe-definition-runs lock");
+      // The lock's own reason is carried through rather than flattened into "busy": which of contention and
+      // a dead holder it was is the first thing an operator reading a failed tick needs.
+      expect(unwrapErr(written)[0]).toContain("this is contention");
+      expect(unwrap(await readRecipeDefinitionRuns({ definitionRuns, home }))).toEqual({});
+    } finally {
+      unwrap(held).release();
+    }
+  });
+
+  it("releases the runs lock, so the next stamp is not blocked by the last one", async () => {
+    const home = sandbox();
+    unwrap(
+      await recordRecipeDefinitionRun({
+        definitionRuns: memoryDefinitionRunPort(),
+        home,
+        nowIso: AT,
+        recipeId: "knock-alerts",
+        run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:08:00.000Z", watermarkIso: "2026-09-15T03:08:00.000Z" },
+      }),
+    );
+    const after = acquireOperationLock({ home, key: RECIPE_DEFINITION_RUNS_LOCK_KEY, nowIso: AT });
+    expect(after.isOk()).toBe(true);
+    unwrap(after).release();
   });
 });
 
@@ -357,173 +457,7 @@ describe("mergeRecipeDefinitionRun", () => {
   });
 });
 
-describe("recordRecipeDefinitionRun", () => {
-  it("leaves every other row's stamp alone when one row runs", () => {
-    const home = sandbox();
-    const path = join(home, "definition-runs.json");
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "first",
-        run: { exitCode: 0, lastRunAtIso: "2026-09-08T12:00:00.000Z", watermarkIso: "2026-09-08T12:00:00.000Z" },
-      }),
-    );
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "second",
-        run: { exitCode: 1, lastRunAtIso: "2026-09-08T13:00:00.000Z", watermarkIso: "2026-09-08T13:00:00.000Z" },
-      }),
-    );
-    const runs = unwrap(readRecipeDefinitionRuns({ path }));
-    expect(Object.keys(runs).toSorted()).toEqual(["first", "second"]);
-    expect(runs["first"]!.lastRunAtIso).toBe("2026-09-08T12:00:00.000Z");
-    expect(runs["second"]!.exitCode).toBe(1);
-  });
-
-  it("keeps a stamp another writer landed after this tick read the file", () => {
-    // The measured failure, reproduced: tick A reads the file, tick B stamps `growth-ops` while
-    // A is still running its row, then A stamps `knock-alerts`. `runsAtTickStart` is what A used to carry
-    // into its write, and carrying it is what erased B's row. The assertion on `growth-ops` is the witness.
-    const home = sandbox();
-    const path = join(home, "definition-runs.json");
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "store-backup-daily",
-        run: { exitCode: 0, lastRunAtIso: "2026-09-15T01:46:00.000Z", watermarkIso: "2026-09-15T01:46:00.000Z" },
-      }),
-    );
-    const runsAtTickStart = unwrap(readRecipeDefinitionRuns({ path }));
-    expect(Object.keys(runsAtTickStart)).toEqual(["store-backup-daily"]);
-
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "growth-ops",
-        run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:07:00.000Z", watermarkIso: "2026-09-15T03:07:00.000Z" },
-      }),
-    );
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "knock-alerts",
-        run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:08:00.000Z", watermarkIso: "2026-09-15T03:08:00.000Z" },
-      }),
-    );
-
-    const runs = unwrap(readRecipeDefinitionRuns({ path }));
-    expect(Object.keys(runs).toSorted()).toEqual(["growth-ops", "knock-alerts", "store-backup-daily"]);
-    expect(runs["growth-ops"]!.lastRunAtIso).toBe("2026-09-15T03:07:00.000Z");
-    expect(runs["store-backup-daily"]!.lastRunAtIso).toBe("2026-09-15T01:46:00.000Z");
-  });
-
-  it("never moves a watermark backwards when the tick covering an OLDER slot finishes second", () => {
-    const home = sandbox();
-    const path = join(home, "definition-runs.json");
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "knock-alerts",
-        run: { exitCode: 0, lastRunAtIso: "2026-09-15T13:00:30.000Z", watermarkIso: "2026-09-15T13:00:00.000Z" },
-      }),
-    );
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "knock-alerts",
-        run: { exitCode: 1, lastRunAtIso: "2026-09-15T13:02:00.000Z", watermarkIso: "2026-09-15T12:00:00.000Z" },
-      }),
-    );
-    expect(unwrap(readRecipeDefinitionRuns({ path }))["knock-alerts"]).toEqual({
-      exitCode: 1,
-      firstSucceededIso: "2026-09-15T13:00:30.000Z",
-      lastRunAtIso: "2026-09-15T13:02:00.000Z",
-      watermarkIso: "2026-09-15T13:00:00.000Z",
-    });
-  });
-
-  it("refuses rather than overwriting a runs file it cannot read", () => {
-    const home = sandbox();
-    const path = join(home, "definition-runs.json");
-    writeFileSync(path, "{not json", "utf8");
-    const written = recordRecipeDefinitionRun({
-      home,
-      nowIso: AT,
-      path,
-      recipeId: "knock-alerts",
-      run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:08:00.000Z", watermarkIso: "2026-09-15T03:08:00.000Z" },
-    });
-    expect(unwrapErr(written)[0]).toContain("is not valid JSON");
-    // The unreadable bytes are still there: rewriting the file would have turned one corrupt file into a
-    // roster of rows that read as never-ran, and re-run every one of them on the next tick.
-    expect(readFileSync(path, "utf8")).toBe("{not json");
-  });
-
-  it("reports a stamp it could not take the runs lock for, rather than writing without it", () => {
-    const home = sandbox();
-    const path = join(home, "definition-runs.json");
-    const held = acquireOperationLock({ home, key: RECIPE_DEFINITION_RUNS_LOCK_KEY, nowIso: AT });
-    expect(held.isOk()).toBe(true);
-    try {
-      const written = recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "knock-alerts",
-        run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:08:00.000Z", watermarkIso: "2026-09-15T03:08:00.000Z" },
-      });
-      expect(unwrapErr(written)[0]).toContain("cannot write");
-      // The lock's own reason is carried through rather than flattened into "busy": which of contention and
-      // a dead holder it was is the first thing an operator reading a failed tick needs.
-      expect(unwrapErr(written)[0]).toContain("this is contention");
-      expect(unwrap(readRecipeDefinitionRuns({ path }))).toEqual({});
-    } finally {
-      unwrap(held).release();
-    }
-  });
-
-  it("releases the runs lock, so the next stamp is not blocked by the last one", () => {
-    const home = sandbox();
-    const path = join(home, "definition-runs.json");
-    unwrap(
-      recordRecipeDefinitionRun({
-        home,
-        nowIso: AT,
-        path,
-        recipeId: "knock-alerts",
-        run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:08:00.000Z", watermarkIso: "2026-09-15T03:08:00.000Z" },
-      }),
-    );
-    const after = acquireOperationLock({ home, key: RECIPE_DEFINITION_RUNS_LOCK_KEY, nowIso: AT });
-    expect(after.isOk()).toBe(true);
-    unwrap(after).release();
-  });
-});
-
 describe("recipeErrorLines", () => {
-  it("prints each of an unreadable runs file's reasons on its own line, never the joined message", () => {
-    const error = RecipeErrors.runsFileUnreadable({
-      path: "/x/runs.json",
-      reasons: ["cannot read /x/runs.json: EACCES", "second"],
-    });
-    expect(recipeErrorLines({ error })).toEqual(["cannot read /x/runs.json: EACCES", "second"]);
-  });
-
   it("prints each of a digest card's schema issues on its own line", () => {
     expect(
       recipeErrorLines({ error: RecipeErrors.digestCardInvalid({ reasons: ["kind: bad", "items: bad"] }) }),

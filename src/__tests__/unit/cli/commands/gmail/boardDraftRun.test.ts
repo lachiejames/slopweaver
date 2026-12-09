@@ -2,13 +2,13 @@
  * Unit: the board half of `gmail draft` — where the form comes from, and the claim a store runs under. The
  * store step is a plain callback, so no mailbox and no door are involved.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { boardDraftsDir } from "../../../../../cli/commands/gmail/boardDraft.js";
-import { draftSource, draftUnderClaim } from "../../../../../cli/commands/gmail/boardDraftRun.js";
+import { clearAbandonedClaim, draftSource, draftUnderClaim } from "../../../../../cli/commands/gmail/boardDraftRun.js";
+import { memoryBoardDraftPort } from "../../../../boardDraftFixture.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import type { MailAskAction } from "../../../../../handover/askAction.js";
 import { ledgerLine } from "../../../../../handover/ledger.js";
@@ -47,25 +47,37 @@ function journal({ answered }: { answered: boolean }): void {
   writeFileSync(join(home, "runs", `${SLUG}.jsonl`), lines.join(""));
 }
 
-const claimFile = (): string => join(boardDraftsDir({ home }), `${SLUG}.${DIGEST}.claim`);
+const KEY = `${SLUG}.${DIGEST}`;
+const now = (): Date => new Date("2026-12-09T01:00:00.000Z");
 
 describe("draftSource", () => {
   it("takes --form's text as the form, with no board row", async () => {
-    const args = { board: undefined, dryRun: false, formSource: '{"to":[]}', home, json: false, replyToId: undefined };
-    const source = await draftSource({ args, deps: { readStdin: async () => "stdin" }, home });
+    const { port } = memoryBoardDraftPort({ now });
+    const args = {
+      board: undefined,
+      clearAbandonedClaim: false,
+      dryRun: false,
+      formSource: '{"to":[]}',
+      home,
+      json: false,
+      replyToId: undefined,
+    };
+    const source = await draftSource({ args, deps: { boardDrafts: port, readStdin: async () => "stdin" }, home });
     expect(source._unsafeUnwrap()).toStrictEqual({ board: undefined, formJson: '{"to":[]}', replyToId: undefined });
   });
 
   it("carries --reply-to through for a --form draft", async () => {
+    const { port } = memoryBoardDraftPort({ now });
     const args = {
       board: undefined,
+      clearAbandonedClaim: false,
       dryRun: false,
       formSource: "{}",
       home,
       json: false,
       replyToId: "1a10eb75732e663a",
     };
-    const source = await draftSource({ args, deps: { readStdin: async () => "stdin" }, home });
+    const source = await draftSource({ args, deps: { boardDrafts: port, readStdin: async () => "stdin" }, home });
     expect(source._unsafeUnwrap().replyToId).toBe("1a10eb75732e663a");
   });
 
@@ -77,29 +89,33 @@ describe("draftSource", () => {
       ledgerLine({ event: { action: reply, atIso: "2026-09-23T03:10:00.000Z", kind: "question", question: "Reply?" } }),
     ];
     writeFileSync(join(home, "runs", `${SLUG}.jsonl`), lines.join(""));
+    const { port } = memoryBoardDraftPort({ now });
     const args = {
       board: { expect: mailActionDigest({ action: reply, slug: SLUG }), slug: SLUG },
+      clearAbandonedClaim: false,
       dryRun: false,
       formSource: undefined,
       home,
       json: false,
       replyToId: undefined,
     };
-    const source = await draftSource({ args, deps: { readStdin: async () => "stdin" }, home });
+    const source = await draftSource({ args, deps: { boardDrafts: port, readStdin: async () => "stdin" }, home });
     expect(source._unsafeUnwrap().replyToId).toBe("1a10eb75732e663a");
   });
 
   it("takes the board row's recorded mail as the form", async () => {
     journal({ answered: false });
+    const { port } = memoryBoardDraftPort({ now });
     const args = {
       board: { expect: DIGEST, slug: SLUG },
+      clearAbandonedClaim: false,
       dryRun: false,
       formSource: undefined,
       home,
       json: false,
       replyToId: undefined,
     };
-    const source = await draftSource({ args, deps: { readStdin: async () => "stdin" }, home });
+    const source = await draftSource({ args, deps: { boardDrafts: port, readStdin: async () => "stdin" }, home });
     expect(JSON.parse(source._unsafeUnwrap().formJson)).toEqual(MAIL.form);
     expect(source._unsafeUnwrap().replyToId).toBe(undefined);
   });
@@ -110,28 +126,30 @@ describe("draftUnderClaim", () => {
 
   it("runs the store under the claim and releases it after", async () => {
     journal({ answered: false });
+    const { port, claims } = memoryBoardDraftPort({ now });
     const heldDuringStore: boolean[] = [];
     const code = await draftUnderClaim({
       board,
-      deps: { pidAlive: () => true, writeDiagnostic: () => undefined },
+      deps: { boardDrafts: port, pidAlive: () => true, writeDiagnostic: () => undefined },
       home,
       store: async () => {
-        heldDuringStore.push(existsSync(claimFile()));
+        heldDuringStore.push(claims.store.rows.has(KEY));
         return { exit: EXIT_OK, keepClaim: false };
       },
     });
     expect(code).toBe(EXIT_OK);
     expect(heldDuringStore).toEqual([true]);
-    expect(existsSync(claimFile())).toBe(false);
+    expect(claims.store.rows.has(KEY)).toBe(false);
   });
 
   it("never runs the store for a row no longer waiting, and releases the claim it took", async () => {
     journal({ answered: true });
+    const { port, claims } = memoryBoardDraftPort({ now });
     const diagnostics: string[] = [];
     let stores = 0;
     const code = await draftUnderClaim({
       board,
-      deps: { pidAlive: () => true, writeDiagnostic: (line) => diagnostics.push(line) },
+      deps: { boardDrafts: port, pidAlive: () => true, writeDiagnostic: (line) => diagnostics.push(line) },
       home,
       store: async () => {
         stores += 1;
@@ -141,17 +159,72 @@ describe("draftUnderClaim", () => {
     expect(code).toBe(EXIT_ERROR);
     expect(stores).toBe(0);
     expect(diagnostics.join("\n")).toContain("is not waiting on the owner");
-    expect(existsSync(claimFile())).toBe(false);
+    expect(claims.store.rows.has(KEY)).toBe(false);
   });
 
   it("keeps the claim when the store says the draft may exist without a receipt", async () => {
     journal({ answered: false });
+    const { port, claims } = memoryBoardDraftPort({ now });
     await draftUnderClaim({
       board,
-      deps: { pidAlive: () => true, writeDiagnostic: () => undefined },
+      deps: { boardDrafts: port, pidAlive: () => true, writeDiagnostic: () => undefined },
       home,
       store: async () => ({ exit: EXIT_ERROR, keepClaim: true }),
     });
-    expect(existsSync(claimFile())).toBe(true);
+    expect(claims.store.rows.has(KEY)).toBe(true);
+  });
+});
+
+describe("clearAbandonedClaim", () => {
+  const request = { expect: DIGEST, slug: SLUG };
+
+  it("refuses with the in-flight sentence while the holder is alive, and says nothing was cleared", async () => {
+    const { port, claims } = memoryBoardDraftPort({
+      claimSeed: [{ document: { claimId: "held", pid: 4242 }, key: KEY }],
+      now,
+    });
+    const diagnostics: string[] = [];
+    const out: string[] = [];
+
+    const code = await clearAbandonedClaim({
+      board: request,
+      deps: {
+        boardDrafts: port,
+        pidAlive: () => true,
+        writeDiagnostic: (line) => diagnostics.push(line),
+        writeOut: (line) => out.push(line),
+      },
+      home,
+    });
+
+    expect(code).toBe(EXIT_ERROR);
+    expect(diagnostics).toEqual([
+      `${SLUG}'s mail ${DIGEST} is being drafted right now by process 4242 — one press makes one draft, so this one stored nothing`,
+    ]);
+    expect(out).toEqual([]);
+    expect(claims.store.rows.has(KEY)).toBe(true);
+  });
+
+  it("deletes the claim of a dead holder and tells the owner to press again", async () => {
+    const { port, claims } = memoryBoardDraftPort({
+      claimSeed: [{ document: { claimId: "dead", pid: 4242 }, key: KEY }],
+      now,
+    });
+    const out: string[] = [];
+
+    const code = await clearAbandonedClaim({
+      board: request,
+      deps: {
+        boardDrafts: port,
+        pidAlive: () => false,
+        writeDiagnostic: () => undefined,
+        writeOut: (line) => out.push(line),
+      },
+      home,
+    });
+
+    expect(code).toBe(EXIT_OK);
+    expect(out).toEqual([`no abandoned claim remains on ${SLUG}'s mail ${DIGEST} — press the draft again`]);
+    expect(claims.store.rows.has(KEY)).toBe(false);
   });
 });

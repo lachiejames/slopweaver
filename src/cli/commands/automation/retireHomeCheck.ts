@@ -7,8 +7,6 @@ import { basename, dirname, join, relative } from "node:path";
 
 import { operationLockDir, operationLockPath } from "../../../admit/operationLockPath.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../live/automation/failureHoldStore.js";
-import { findingDebtDir } from "../../../live/automation/findingDebt.js";
-import { stateHomePaths } from "../../../stateHome.js";
 
 /**
  * A path resolved through its nearest existing ancestor, so a directory not yet created still resolves. An entry that
@@ -43,8 +41,8 @@ function resolveThroughAncestor({ path }: { readonly path: string }): string | n
  * Refuse a home where any directory this verb writes resolves anywhere but its own place, before anything is read for a write or
  * written.
  *
- * Each directory the verb writes into is checked — the recipe tree, the registry's directory, the definitions it
- * removes, the finding debt it clears and the operation lock it takes — so a symlink at or above any of them into
+ * Each directory the verb writes into is checked — the operation lock it takes; the definitions it removes, the
+ * retirement registry and the finding debt it clears are store rows, not directories — so a symlink at or above any of them into
  * ANOTHER home would have this change that home while only this one asked. Checked at the front, never at the last
  * write, or a refusal would arrive after the first write had landed.
  *
@@ -58,16 +56,13 @@ function resolveThroughAncestor({ path }: { readonly path: string }): string | n
  * @returns the line naming the escape, or `null` when every path stays inside the home
  */
 export function recipeTreeEscape({ home }: { readonly home: string }): string | null {
-  const recipe = stateHomePaths({ home }).live.recipe;
   const resolvedHome = resolveThroughAncestor({ path: home });
   if (resolvedHome === null) {
     return `the home ${home} does not resolve — nothing changed`;
   }
+  // The definitions, the retirement registry and the owed findings are store rows, so no directory of theirs is
+  // written here.
   const written = [
-    recipe.root,
-    dirname(recipe.retirementsJson),
-    recipe.definitionsDir,
-    findingDebtDir({ home }),
     operationLockDir({ home }),
     operationLockPath({ home, key: RECIPE_DEFINITION_HOLDS_LOCK_KEY }),
   ];

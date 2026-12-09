@@ -8,7 +8,8 @@
 import { logger } from "#lib/logger.js";
 import { witnessResumeInstructions } from "../../../live/witness/instructions.js";
 import { foldWitnessJournal } from "../../../live/witness/journal.js";
-import { readWitnessJournal } from "../../../live/witness/journalStore.js";
+import { slopweaverHome } from "../../../config.js";
+import { witnessJournalPort } from "../../../live/witness/journalStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseWitnessResumeArgs, VERB_ARG_OFFSET } from "./args.js";
@@ -21,7 +22,7 @@ import { WITNESS_RESUME_USAGE } from "./usage.js";
  * @returns the process exit code — `EXIT_OK` for a live witness and for an already-settled one (there is
  *   nothing left to do, which is not a fault), `EXIT_ERROR` for an id the journal does not hold
  */
-export function runWitnessResume(argv: readonly string[]): number {
+export async function runWitnessResume(argv: readonly string[]): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: WITNESS_RESUME_USAGE });
@@ -36,7 +37,7 @@ export function runWitnessResume(argv: readonly string[]): number {
     return EXIT_USAGE;
   }
   const { home, witnessId } = parsed.value;
-  const events = readWitnessJournal(home === undefined ? {} : { home });
+  const events = await witnessJournalPort().read({ home: home === undefined ? slopweaverHome() : home });
   if (events.isErr()) {
     logger.error({ msg: `witness resume: ${events.error.message}` });
     return EXIT_ERROR;

@@ -21,6 +21,7 @@ import {
   type PlacementGuardSeams,
   productionPlacementSeams,
 } from "./writeGuardPlacement.js";
+import { placementJournalPort } from "../../live/slack/placementJournal.js";
 import { guardRepeats, productionRepeatSeams, type RepeatGuardSeams } from "./writeGuardRepeat.js";
 import { guardTypedRuns } from "./writeGuardTypedRuns.js";
 import type { SlackWriteTransport } from "./writeTransport.js";
@@ -73,7 +74,10 @@ function placed({
   if (placementSeams !== undefined) {
     return guardPlacement({ seams: placementSeams, transport });
   }
-  return guardPlacement({ seams: productionPlacementSeams({ home, token }), transport });
+  return guardPlacement({
+    seams: productionPlacementSeams({ home, placements: placementJournalPort(), token }),
+    transport,
+  });
 }
 
 /**

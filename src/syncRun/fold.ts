@@ -1,5 +1,5 @@
 /**
- * One run file's rows folded into what the Automations page shows about that sync. Pure.
+ * One run's rows folded into what the Automations page shows about that sync. Pure.
  *
  * Every number here is READ — a count a row carries, or a difference between two instants rows carry. There is no
  * projection of when the run will end and there never should be: the owner's complaint was a progress bar that
@@ -88,7 +88,7 @@ export interface SyncRunView {
   readonly warnings: number;
   readonly gaps: number;
   readonly ledgerFailures: number;
-  /** Lines in the run file that did not decode. */
+  /** Lines of the run that did not decode. */
   readonly malformedLines: number;
 }
 
@@ -295,7 +295,7 @@ function unreadableView({
 }
 
 /**
- * Fold one run file's rows into its view.
+ * Fold one run's rows into its view.
  *
  * @param runId the run the file is named for
  * @param source the source directory it was read from

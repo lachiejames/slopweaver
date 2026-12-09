@@ -142,10 +142,28 @@ export interface JournalUnreadableError {
   readonly cause: string;
 }
 
+/**
+ * The `slack-supersessions` ledger could not be reached or queried. Like {@link JournalUnreadableError} the answer to
+ * "was this pair already attempted" is unknown, and the guard refuses on it exactly the same way.
+ */
+export interface SupersessionStoreUnavailableError {
+  readonly code: "SUPERSESSION_STORE_UNAVAILABLE";
+  readonly message: string;
+}
+
+/** The ledger's old file (`live/slack/supersessions.jsonl`) would not import, so the journal's history is unknown. */
+export interface SupersessionImportUnreadableError {
+  readonly code: "SUPERSESSION_IMPORT_UNREADABLE";
+  readonly message: string;
+  readonly source: string;
+}
+
 /** Every reason a correction turn's declared supersession does not become a delete. */
 export type SupersessionError =
   | AlreadyAttemptedError
   | JournalUnreadableError
+  | SupersessionStoreUnavailableError
+  | SupersessionImportUnreadableError
   | NothingDeclaredError
   | SelfTargetError
   | UnreviewedError
@@ -192,6 +210,11 @@ export const SupersessionErrors = {
       "only ever deletes an answer standing in its own thread",
     recordedIn,
     ts,
+  }),
+  importUnreadable: ({ source, detail }: { source: string; detail: string }): SupersessionImportUnreadableError => ({
+    code: "SUPERSESSION_IMPORT_UNREADABLE",
+    message: `the supersession journal's old file ${source} could not be imported: ${detail}`,
+    source,
   }),
   journalUnreadable: ({ ts, cause }: { ts: string; cause: string }): JournalUnreadableError => ({
     cause,
@@ -275,6 +298,10 @@ export const SupersessionErrors = {
     postedDigest,
     reviewedDigest,
     ts,
+  }),
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): SupersessionStoreUnavailableError => ({
+    code: "SUPERSESSION_STORE_UNAVAILABLE",
+    message: `the supersession journal's store could not ${doing}: ${reason}`,
   }),
   unreviewed: ({ ts }: { ts: string }): UnreviewedError => ({
     code: "UNREVIEWED",

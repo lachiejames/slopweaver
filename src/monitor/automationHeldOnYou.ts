@@ -285,7 +285,7 @@ export const AUTOMATION_HELD_ON_YOU: MonitorDefinition = {
   resolves:
     "the owner's hold is cleared (lifted, or cleared with the row left disabled for good), or the definition is gone",
   source:
-    "$SLOPWEAVER_HOME/live/recipe/definitions/ — every definition's `hold`, read through `standingHoldOf` — and the " +
+    "the store's `recipe-definitions` register — every definition's `hold`, read through `standingHoldOf` — and the " +
     "hand register, for the cards the owner closed",
   stopsWork: true,
   unblocks: ({ subject }) =>

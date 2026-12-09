@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { turnChecklist } from "../../../../../live/turn/answer.js";
 import { liveTurnPoster, NO_MENTIONS } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import {
   CARD_CHROME,
@@ -22,6 +23,7 @@ describe("liveTurnPoster — advanceWorking edits the metadata-bearing frame", (
   it("updates the whole current projection and preserves ownership metadata", async () => {
     const log: Recorded[] = [];
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

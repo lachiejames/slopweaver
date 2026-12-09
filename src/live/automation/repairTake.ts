@@ -4,7 +4,8 @@
  *
  * The owner learns via a floating card when a job has stopped working but is being fixed; it does not show up as
  * a queue card, or as something blocked on the owner, or as a silent stop. Nothing on disk linked a stopped recipe to the seat repairing it, so a seat says so:
- * `slopweaver automation repair <recipe-id> --row <slug>` appends one take here.
+ * `slopweaver automation repair <recipe-id> --row <slug>` appends one take here — one line of the store's
+ * `recipe-repairs` ledger (`./repairTakePort.ts`), into which the retired `live/recipe/repairs.jsonl` was imported once.
  *
  * **A stop is TAKEN iff a take for its recipe names a row that is still non-terminal AND whose run a seat has
  * started and not closed.** The seat is named by that row's slug — the one handle a reader can check in one command. A row that
@@ -13,23 +14,15 @@
  * **An unreadable register reads as NOTHING TAKEN**, never as everything taken: an untaken stop is loud, and
  * the loud side is the safe one to fall to. The caller says the register was unreadable beside it.
  */
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-
-import { appendLines } from "#lib/appendSeparator.js";
 import { isRecord } from "#lib/parsers.js";
 import { err, ok, type Result } from "#lib/result.js";
-import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
-import { readJsonlLines } from "../../corpus/corpusStore.js";
 import { isTerminalDocStatus } from "../../handover/doc.js";
 import { runStateOf } from "../../handover/ledger.js";
 import { readDerivedRowState } from "../../handover/rowState.js";
 import { readRunJournal } from "../../handover/runStore.js";
 import { stateHomePaths } from "../../stateHome.js";
-import { type RecipeError, RecipeErrors } from "./errors.js";
-
-/** Owner-only, like every register beside it. */
-const DIR_MODE = 0o700;
+import type { RecipeError } from "./errors.js";
+import type { RepairTakePort } from "./repairTakePort.js";
 
 /** One seat saying it has taken a stopped recipe's repair. */
 export interface RepairTake {
@@ -66,67 +59,45 @@ function isFilled(field: unknown): field is string {
 /**
  * Append one take.
  *
- * @param home the Slopweaver home the register lives under
+ * @param home the Slopweaver home whose store holds the register
  * @param take the take to write
+ * @param repairs the register's port
  * @returns ok, or why the append failed
  */
-export function appendRepairTake({ home, take }: { home: string; take: RepairTake }): Result<void, RecipeError> {
-  const path = stateHomePaths({ home }).live.recipe.repairsJsonl;
-  try {
-    mkdirSync(dirname(path), { mode: DIR_MODE, recursive: true });
-    appendLines({ path, text: `${safeJsonStringify({ label: "an automation repair take", value: take })}\n` });
-  } catch (error: unknown) {
-    return err(RecipeErrors.repairsFileUnwritable({ detail: String(error), path }));
-  }
-  return ok(undefined);
+export function appendRepairTake({
+  home,
+  take,
+  repairs,
+}: {
+  home: string;
+  take: RepairTake;
+  repairs: RepairTakePort;
+}): Promise<Result<void, RecipeError>> {
+  return repairs.append({ home, row: take });
 }
 
 /**
- * Every take in the register, oldest first, and the 1-based numbers of the lines that did not read as one.
+ * Every take in the register, oldest first, and the 1-based positions of the lines that did not read as one.
  *
- * A missing file is an empty register — no seat has ever taken a repair. A line that will not parse is counted
- * rather than failing the read, so one torn append never hides every good take.
+ * An empty register means no seat has ever taken a repair. A line that will not parse is counted rather than failing
+ * the read, so one torn append never hides every good take.
  *
- * @param home the Slopweaver home the register lives under
- * @returns the takes and the unparsed line numbers, or why the file could not be read at all
+ * @param home the Slopweaver home whose store holds the register
+ * @param repairs the register's port
+ * @returns the takes and the unparsed positions, or why the register could not be read at all
  */
-export function readRepairTakes({
+export async function readRepairTakes({
   home,
+  repairs,
 }: {
   home: string;
-}): Result<{ readonly takes: readonly RepairTake[]; readonly unparsed: readonly number[] }, RecipeError> {
-  const path = stateHomePaths({ home }).live.recipe.repairsJsonl;
-  if (!existsSync(path)) {
-    return ok({ takes: [], unparsed: [] });
+  repairs: RepairTakePort;
+}): Promise<Result<{ readonly takes: readonly RepairTake[]; readonly unparsed: readonly number[] }, RecipeError>> {
+  const read = await repairs.read({ home });
+  if (read.isErr()) {
+    return err(read.error);
   }
-  const takes: RepairTake[] = [];
-  const unparsed: number[] = [];
-  try {
-    readJsonlLines({
-      onLine: ({ line, index }) => {
-        if (line.trim().length === 0) {
-          return;
-        }
-        let value: unknown;
-        try {
-          value = safeJsonParse({ label: "an automation repair take", text: line });
-        } catch {
-          unparsed.push(index + 1);
-          return;
-        }
-        const take = parseRepairTake({ value });
-        if (take === undefined) {
-          unparsed.push(index + 1);
-          return;
-        }
-        takes.push(take);
-      },
-      path,
-    });
-  } catch (error: unknown) {
-    return err(RecipeErrors.repairsFileUnreadable({ detail: String(error), path }));
-  }
-  return ok({ takes, unparsed });
+  return ok({ takes: read.value.rows, unparsed: read.value.unparsed });
 }
 
 /**

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AskIdentity } from "../../../../../live/ask/identity.js";
 import { liveTurnPoster, NO_MENTIONS } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import {
   CARD_CHROME,
@@ -23,6 +24,7 @@ describe("liveTurnPoster — postAnswer's identity guard", () => {
   it("refuses before any effect when called with an askIdentity the poster was not built for", async () => {
     const log: Recorded[] = [];
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,
@@ -66,6 +68,7 @@ describe("liveTurnPoster — postAnswer's identity guard", () => {
     const log: Recorded[] = [];
     const scoped = { ...DM_MENTION };
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: scoped,

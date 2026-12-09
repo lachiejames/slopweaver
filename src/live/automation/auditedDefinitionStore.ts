@@ -7,25 +7,40 @@
  * resolving an anchor can parse a whole transcript, and whether a hold stands does not depend on it.
  */
 import { resolveRawWords } from "../../handover/hisWordsResolve.js";
+import { err, ok, type Result } from "../../lib/result.js";
 import { claudeProjectsDir } from "../../transcripts/source.js";
+import type { RecipeDefinitionPort } from "./definitionPort.js";
 import { loadLiftedRecipeDefinitions, type RecipeDefinitionRoster } from "./definitionStore.js";
+import type { RecipeError } from "./errors.js";
 import { type ResolveOwnerWords, withOwnerHoldPlacedByState } from "./ownerHoldPlacedBy.js";
+import type { RetirementPort } from "./retirementPort.js";
 
 /**
  * Load one home's definitions in the audited view. Each distinct anchor is read once per roster.
  *
  * @param home the state home whose definitions, board and talk records are read
+ * @param definitions the definitions register's port
+ * @param retirements the retirement registry's port
  * @param resolveOwnerWords reads the owner's record at one anchor; `resolveRawWords` over this home when not passed
- * @returns the lifted roster, each standing owner hold carrying whether the owner's naming words are on it
+ * @returns the lifted roster, each standing owner hold carrying whether the owner's naming words are on it, or the
+ *   store's refusal
  */
-export function loadAuditedRecipeDefinitions({
+export async function loadAuditedRecipeDefinitions({
   home,
+  definitions,
+  retirements,
   resolveOwnerWords,
 }: {
   readonly home: string;
+  readonly definitions: RecipeDefinitionPort;
+  readonly retirements: RetirementPort;
   readonly resolveOwnerWords?: ResolveOwnerWords | undefined;
-}): RecipeDefinitionRoster {
-  const roster = loadLiftedRecipeDefinitions({ home });
+}): Promise<Result<RecipeDefinitionRoster, RecipeError>> {
+  const lifted = await loadLiftedRecipeDefinitions({ definitions, home, retirements });
+  if (lifted.isErr()) {
+    return err(lifted.error);
+  }
+  const roster = lifted.value;
   let resolve: ResolveOwnerWords = ({ anchor }) => resolveRawWords({ anchor, home, projectsDir: claudeProjectsDir() });
   if (resolveOwnerWords !== undefined) {
     resolve = resolveOwnerWords;
@@ -40,10 +55,10 @@ export function loadAuditedRecipeDefinitions({
     read.set(anchor, fresh);
     return fresh;
   };
-  return {
+  return ok({
     ...roster,
     definitions: roster.definitions.map((definition) =>
       withOwnerHoldPlacedByState({ definition, resolveOwnerWords: memoised }),
     ),
-  };
+  });
 }

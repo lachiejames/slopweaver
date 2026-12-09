@@ -14,14 +14,14 @@
 import { err, ok, type Result } from "#lib/result.js";
 import { logger } from "../../../lib/logger.js";
 import { parseMentionEvent } from "../../../live/listen/mention.js";
-import { appendQueueLine } from "../../../live/listen/queueFile.js";
 import type { ListenLog } from "../../../live/listen/socket.js";
+import type { ListenerCapturePort } from "../../../live/listen/supervise/ports.js";
 import type { WitnessHandler } from "../../../live/listen/witness.js";
 import type { WitnessIdentityError, WitnessStateError } from "../../../live/listen/witnessErrors.js";
 import { loadResolvedWitnessBots, type ResolvedWitnessBot } from "../../../live/listen/witnessIdentity.js";
-import { openWitnessGate, type WitnessGate } from "../../../live/listen/witnessStateStore.js";
+import { openWitnessGate, type WitnessGate, type WitnessStatePort } from "../../../live/listen/witnessStateStore.js";
 import { createWitnessTap, type WitnessTapPolicy, witnessingConnection } from "../../../live/listen/witnessTap.js";
-import { readWitnessJournal } from "../../../live/witness/journalStore.js";
+import type { WitnessJournalPort } from "../../../live/witness/journalStore.js";
 import { threadStandDown } from "../../../live/witness/standDown.js";
 import type { Profile } from "../../../profile.js";
 import type { ListenDeps } from "./loop.js";
@@ -38,11 +38,18 @@ export interface WitnessSetup {
  * The tap's stand-down read over one home's witness journal.
  *
  * @param home the Slopweaver home
+ * @param journal the witness journal port
  * @returns the predicate, answering the journal's read error as text
  */
-export function journalStoodDown({ home }: { home: string }): WitnessTapPolicy["stoodDown"] {
-  return ({ channel, threadTs }) =>
-    readWitnessJournal({ home })
+export function journalStoodDown({
+  home,
+  journal,
+}: {
+  home: string;
+  journal: WitnessJournalPort;
+}): WitnessTapPolicy["stoodDown"] {
+  return async ({ channel, threadTs }) =>
+    (await journal.read({ home }))
       .map((events) => threadStandDown({ channel, events, threadTs }) !== undefined)
       .mapErr((error) => error.message);
 }
@@ -73,23 +80,29 @@ function resolvedPeers({
  * @param home the Slopweaver home
  * @param profile the parsed profile, or `null` when there is none
  * @param warn where an own watch gone inert is said, loudly
+ * @param witnessJournal the witness journal port the stand-down read goes through
+ * @param witnessState the witnessed-thread snapshot port
  * @returns the setup (its peer list possibly empty), `undefined` when the own watch went inert, or why the
  *   listener cannot start
  */
-export function loadWitnessSetup({
+export async function loadWitnessSetup({
   home,
   profile,
   warn,
+  witnessJournal,
+  witnessState,
 }: {
   home: string;
   profile: Profile | null;
   warn: (args: { line: string }) => void;
-}): Result<WitnessSetup | undefined, WitnessIdentityError | WitnessStateError> {
+  witnessJournal: WitnessJournalPort;
+  witnessState: WitnessStatePort;
+}): Promise<Result<WitnessSetup | undefined, WitnessIdentityError | WitnessStateError>> {
   const bots = resolvedPeers({ home, profile });
   if (bots.isErr()) {
     return err(bots.error);
   }
-  const gate = openWitnessGate({ home });
+  const gate = await openWitnessGate({ home, state: witnessState });
   if (gate.isErr()) {
     if (bots.value.length > 0) {
       return err(gate.error);
@@ -99,7 +112,7 @@ export function loadWitnessSetup({
     });
     return ok(undefined);
   }
-  return ok({ bots: bots.value, gate: gate.value, stoodDown: journalStoodDown({ home }) });
+  return ok({ bots: bots.value, gate: gate.value, stoodDown: journalStoodDown({ home, journal: witnessJournal }) });
 }
 
 /** What the run says it witnesses: the peers by handle, and the own watch when this bot's id is known. */
@@ -116,30 +129,36 @@ function witnessedNames({
 }
 
 /**
- * The live witness handler: one JSONL line on stdout, and the same line in the `--queue` file when there is
- * one — the queue first, so a crash between the two never loses the durable copy.
+ * The live witness handler: one JSONL line on stdout, and the same line in the capture ledger when `--queue` is on —
+ * the ledger first, so a crash between the two never loses the durable copy. A ledger that refuses the line is
+ * narrated and the line still reaches stdout: the capture is a record, never the delivery.
  *
- * @param queuePath the durability file, when `--queue` was given
- * @param appendLine the queue-file append edge
+ * @param captures the capture ledger port, when `--queue` was given
+ * @param home the Slopweaver home the captures are filed under
+ * @param log where a refused capture is said
  * @param sink where the stdout line goes
  * @returns the handler
  */
 export function witnessEmitter({
-  appendLine,
-  queuePath,
+  captures,
+  home,
+  log,
   sink,
 }: {
-  appendLine: (args: { path: string; line: string }) => void;
-  queuePath: string | undefined;
+  captures: ListenerCapturePort | undefined;
+  home: string;
+  log: ListenLog;
   sink: (args: { line: string }) => void;
 }): WitnessHandler {
   return async (line) => {
     const json = JSON.stringify(line);
-    if (queuePath !== undefined) {
-      appendLine({ line: json, path: queuePath });
+    if (captures !== undefined) {
+      const appended = await captures.append({ home, line: json });
+      if (appended.isErr()) {
+        log({ line: `witness: the capture ledger refused a line — ${appended.error.message}` });
+      }
     }
     sink({ line: json });
-    await Promise.resolve();
   };
 }
 
@@ -149,21 +168,24 @@ export function witnessEmitter({
  * @param deps the assembled live seams
  * @param follow whether the listener stays connected (`--follow`)
  * @param progressLog where the narration goes
- * @param queuePath the durability file, when `--queue` was given
+ * @param captures the capture ledger port, when `--queue` was given
+ * @param home the Slopweaver home the captures are filed under
  * @param witness the setup, or `undefined` when it was never read (a one-shot listener)
  * @returns the seams, every opened connection tapped — or unchanged when there is nothing to witness
  */
 export function withWitnessTap({
+  captures,
   deps,
   follow,
+  home,
   progressLog,
-  queuePath,
   witness,
 }: {
+  captures: ListenerCapturePort | undefined;
   deps: ListenDeps;
   follow: boolean;
+  home: string;
   progressLog: ListenLog;
-  queuePath: string | undefined;
   witness: WitnessSetup | undefined;
 }): ListenDeps {
   const { scope, selfBotId, selfUserId, threadReplyChannels } = deps;
@@ -182,8 +204,9 @@ export function withWitnessTap({
     policy: {
       gate: witness.gate,
       handler: witnessEmitter({
-        appendLine: appendQueueLine,
-        queuePath,
+        captures,
+        home,
+        log: progressLog,
         sink: ({ line }) => {
           logger.out({ line });
         },

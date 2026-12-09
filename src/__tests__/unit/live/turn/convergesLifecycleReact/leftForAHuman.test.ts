@@ -9,6 +9,7 @@ import type { AskIdentity } from "../../../../../live/ask/identity.js";
 import { PENDING_ROUTE_STEPS } from "../../../../../live/turn/answer.js";
 import { finaliseIndicators } from "../../../../../live/turn/indicators.js";
 import { liveIndicatorSeams } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import { reactingTransport } from "../../../../reactingTransportFake.js";
 import { ACKNOWLEDGED, CAPTURE, CHROME, PROVENANCE, tempHome, useTempHomes } from "./harness.js";
@@ -29,6 +30,7 @@ describe("convergesLifecycleReact — judged, left for a person to answer", () =
   function seamsFor({ reactions }: { reactions: Set<string> }): ReturnType<typeof liveIndicatorSeams> {
     return liveIndicatorSeams({
       askIdentity: LEFT,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home: tempHome(),
       provenance: PROVENANCE,

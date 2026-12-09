@@ -30,14 +30,15 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { RecipeClaimErrors } from "../../../live/automation/definitionClaim.js";
 import { judgeRecipeDue, latestFiringAtOrBefore } from "../../../live/automation/definitionDue.js";
+import type { DefinitionRunPort } from "../../../live/automation/definitionRunPort.js";
 import { type RecipeDefinitionRun, readRecipeDefinitionRuns } from "../../../live/automation/definitionRunStore.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
 import { loadLiftedRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { type ProcessAlive, recipeHolderAlive } from "../../../live/automation/holderLiveness.js";
 import type { RecipeSlotAttempt } from "../../../live/automation/slotAttempt.js";
 import { releaseSlotAttempt } from "../../../live/automation/slotLedger.js";
 import { findOpenSlotAttempt } from "../../../live/automation/slotLedgerScan.js";
 import { settleSlotAttempt } from "../../../live/automation/slotSettlement.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseRecipeClaimArgs, type RecipeClaimOptions } from "./claimArgs.js";
@@ -70,6 +71,7 @@ export function productionRecipeClaimDeps(): RecipeClaimDeps {
     mintClaimId: () => randomUUID(),
     now: () => new Date().toISOString(),
     processAlive: recipeHolderAlive,
+    recipe: recipeStorePorts(),
     register: async ({ argv }) => {
       const { runHandoverRegister } = await import("../handover/askRowRun.js");
       return runHandoverRegister(["node", "slopweaver", "handover", "register", ...argv]);
@@ -93,6 +95,7 @@ export function slotDepsOf({ deps }: { deps: RecipeClaimDeps }): SlotRunDeps {
     mintId: deps.mintClaimId,
     now: deps.now,
     processAlive: deps.processAlive,
+    recipe: deps.recipe,
     register: deps.register,
     writeDiagnostic: deps.writeDiagnostic,
   };
@@ -108,20 +111,23 @@ export function slotDepsOf({ deps }: { deps: RecipeClaimDeps }): SlotRunDeps {
  * a due verdict for it would have chosen.
  *
  * @param definition the row being claimed
- * @param runsPath the runs file its watermark is read from
+ * @param definitionRuns the runs register its watermark is read from
+ * @param home the state home whose store is read
  * @param nowIso the reference instant
  * @returns the firing, or every reason it could not be decided
  */
-export function slotToLease({
+export async function slotToLease({
   definition,
-  runsPath,
+  definitionRuns,
+  home,
   nowIso,
 }: {
   readonly definition: RecipeDefinition;
-  readonly runsPath: string;
+  readonly definitionRuns: DefinitionRunPort;
+  readonly home: string;
   readonly nowIso: string;
-}): Result<string> {
-  const runs = readRecipeDefinitionRuns({ path: runsPath });
+}): Promise<Result<string>> {
+  const runs = await readRecipeDefinitionRuns({ definitionRuns, home });
   if (runs.isErr()) {
     return err(runs.error);
   }
@@ -161,7 +167,7 @@ export function slotToLease({
  * a new plain shape in a directory that may not grow one. A missing row is a fact the operator reads, not a
  * value any caller branches on.
  */
-function definitionFor({
+async function definitionFor({
   deps,
   home,
   recipeId,
@@ -169,12 +175,19 @@ function definitionFor({
   deps: RecipeClaimDeps;
   home: string;
   recipeId: string;
-}): RecipeDefinition | undefined {
-  const definitionsDir = stateHomePaths({ home }).live.recipe.definitionsDir;
-  const roster = loadLiftedRecipeDefinitions({ home });
-  const definition = roster.definitions.find((row) => row.recipeId === recipeId);
+}): Promise<RecipeDefinition | undefined> {
+  const roster = await loadLiftedRecipeDefinitions({
+    definitions: deps.recipe.definitions,
+    home,
+    retirements: deps.recipe.retirements,
+  });
+  if (roster.isErr()) {
+    deps.writeDiagnostic(`recipe ${recipeId} · ${roster.error.message}`);
+    return undefined;
+  }
+  const definition = roster.value.definitions.find((row) => row.recipeId === recipeId);
   if (definition === undefined) {
-    deps.writeDiagnostic(`recipe ${recipeId} · no such definition in ${definitionsDir}`);
+    deps.writeDiagnostic(`recipe ${recipeId} · no such definition in the store's recipe-definitions register`);
   }
   return definition;
 }
@@ -206,7 +219,7 @@ export async function runClaim({
   readonly deps: RecipeClaimDeps;
   readonly options: RecipeClaimOptions;
 }): Promise<number> {
-  const definition = definitionFor({ deps, home: options.home, recipeId: options.recipeId });
+  const definition = await definitionFor({ deps, home: options.home, recipeId: options.recipeId });
   if (definition === undefined) {
     return EXIT_ERROR;
   }
@@ -227,8 +240,12 @@ async function takeOne({
   options: Extract<RecipeClaimOptions, { kind: "claim" }>;
 }): Promise<number> {
   const nowIso = deps.now();
-  const runsPath = stateHomePaths({ home: options.home }).live.recipe.definitionRunsJson;
-  const slot = slotToLease({ definition, nowIso, runsPath });
+  const slot = await slotToLease({
+    definition,
+    definitionRuns: deps.recipe.definitionRuns,
+    home: options.home,
+    nowIso,
+  });
   if (slot.isErr()) {
     slot.error.forEach((line) => {
       deps.writeDiagnostic(line);
@@ -272,7 +289,17 @@ async function releaseOne({
   // The attempt is found by ROW rather than by deriving its firing from the clock: a run claimed for the
   // 12:00 firing that finishes at 13:00:05 is released while 13:00 is the row's currently-due firing, and
   // deriving one would release nothing while reporting success.
-  const held = findOpenSlotAttempt({ home: options.home, recipeId: options.recipeId });
+  const found = await findOpenSlotAttempt({
+    home: options.home,
+    recipeId: options.recipeId,
+    slotAttempts: deps.recipe.slotAttempts,
+  });
+  if (found.isErr()) {
+    // An unread ledger is no evidence that nothing is held, so it refuses rather than reporting "nothing held".
+    deps.writeDiagnostic(`recipe ${options.recipeId} · ${found.error.message}`);
+    return EXIT_ERROR;
+  }
+  const held = found.value;
   if (held === null) {
     deps.writeOut(`recipe ${options.recipeId} · nothing held — no open attempt to release`);
     return EXIT_OK;
@@ -307,11 +334,11 @@ async function releaseOne({
  * releasing a firing it never started has nothing to record, so its row is removed and the firing reads
  * `open` at attempt 1 again. A dispatcher reporting `EXIT_DEFERRED` ran the verb and was told "not yet", and
  * that is a fact about the firing: it is settled with a `deferred` outcome, which gives the attempt back
- * exactly as a removal did while leaving the reason on disk for
+ * exactly as a removal did while leaving the reason in the ledger for
  * `../../../live/automation/silentRows.ts` to report. `slotRun.ts`'s own settle carries the verb's diagnostic as
  * the detail; this path is handed an exit code and nothing else, so it says so rather than inventing one.
  */
-function giveBack({
+async function giveBack({
   attempt,
   deps,
   exitCode,
@@ -325,9 +352,9 @@ function giveBack({
   home: string;
   nowIso: string;
   options: Extract<RecipeClaimOptions, { kind: "release" }>;
-}): number {
+}): Promise<number> {
   if (exitCode === EXIT_DEFERRED) {
-    const deferred = settleSlotAttempt({
+    const deferred = await settleSlotAttempt({
       holderToken: attempt.holderToken,
       home,
       nowIso,
@@ -337,6 +364,7 @@ function giveBack({
         settledAtIso: nowIso,
       },
       recipeId: options.recipeId,
+      slotAttempts: deps.recipe.slotAttempts,
       slotIso: attempt.slotIso,
     });
     if (deferred.isErr()) {
@@ -348,11 +376,12 @@ function giveBack({
     );
     return EXIT_OK;
   }
-  const released = releaseSlotAttempt({
+  const released = await releaseSlotAttempt({
     holderToken: attempt.holderToken,
     home,
     nowIso,
     recipeId: options.recipeId,
+    slotAttempts: deps.recipe.slotAttempts,
     slotIso: attempt.slotIso,
   });
   if (released.isErr()) {

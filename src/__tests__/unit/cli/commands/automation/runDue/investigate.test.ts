@@ -7,12 +7,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap } from "../../../../../../lib/result.js";
-import { readRecipeDefinitionRuns } from "../../../../../../live/automation/definitionRunStore.js";
 import { readFiringPosting } from "../../../../../../live/automation/postingLedger.js";
 import { slotDeliveryKey } from "../../../../../../live/automation/slotLedger.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { argvFor, firingAt, investigateRow, POST_REPORT, PROMPT_CHANNEL } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, recipeStore, removeHomes, storedRuns } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -88,7 +87,7 @@ describe("recipe run-due over an investigate row — the clock joining the ask l
 
     await runDueUnderFake({ argv: argvFor({ home }), deps: deps() });
 
-    const posting = readFiringPosting({ home, recipeId: "overnight-staging", slotIso });
+    const posting = await readFiringPosting({ home, postings: recipeStore().postings, recipeId: "overnight-staging", slotIso });
     expect(unwrap(posting)).toEqual({
       channel: PROMPT_CHANNEL,
       postedAtIso: "2026-09-08T12:05:00.000Z",
@@ -104,7 +103,7 @@ describe("recipe run-due over an investigate row — the clock joining the ask l
 
     await runDueUnderFake({ argv: argvFor({ home, tail: ["--dry-run"] }), deps: deps() });
 
-    expect(unwrap(readFiringPosting({ home, recipeId: "overnight-staging", slotIso }))).toBeUndefined();
+    expect(unwrap(await readFiringPosting({ home, postings: recipeStore().postings, recipeId: "overnight-staging", slotIso }))).toBeUndefined();
   });
 
   it("never tags the bot in the opening message, so a running listener cannot capture the same slot twice", async () => {
@@ -122,7 +121,7 @@ describe("recipe run-due over an investigate row — the clock joining the ask l
 
     await runDueUnderFake({ argv: argvFor({ home }), deps: deps() });
 
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs["overnight-staging"]).toEqual({
       exitCode: 0,
       firstSucceededIso: "2026-09-08T12:05:00.000Z",
@@ -162,7 +161,7 @@ describe("recipe run-due over an investigate row — the clock joining the ask l
 
     await runDueUnderFake({ argv: argvFor({ home }), deps: deps({ postExitCode: 1 }) });
 
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 
@@ -173,7 +172,7 @@ describe("recipe run-due over an investigate row — the clock joining the ask l
     const code = await runDueUnderFake({ argv: argvFor({ home }), deps: injected });
 
     expect(code).toBe(1);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs["overnight-staging"]).toEqual({
       exitCode: 3,
       lastRunAtIso: "2026-09-08T12:05:00.000Z",
@@ -206,7 +205,7 @@ describe("recipe run-due over an investigate row — the clock joining the ask l
     expect(injected.posts[0]).toContain("--dry-run");
     expect(injected.dispatched).toEqual([]);
     expect(injected.out).toContain("recipe overnight-staging · would ask · #D0PROMPT · > what regressed");
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 

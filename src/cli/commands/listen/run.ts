@@ -32,7 +32,7 @@
  * `--once` is for a human-driven single turn. `--follow` is for the standing drain loop
  * (`skills/loop/SKILL.md`): the connection stays open, reconnecting on its own schedule, and EVERY admitted
  * mention is emitted in order — the listener never waits for the calling session to act on one before
- * reading the next. `--queue <path>` durably fsyncs each one to JSONL underneath that stream as a
+ * reading the next. `--queue` durably records each one in the store's capture ledger underneath that stream as a
  * crash-recovery copy, never a second trigger path. What actually decides an ask's tier now lives entirely
  * downstream, in `turn brief`/`turn dispatch` — this verb's own job stops at capturing and handing off.
  *
@@ -78,6 +78,7 @@ import { responderHatchOpenNow } from "../../../live/listen/responderHatch.js";
 import { type ListenScope, parseListenScope } from "../../../live/listen/scope.js";
 import type { ListenLog } from "../../../live/listen/socket.js";
 import { parseThreadReplyChannels } from "../../../live/listen/threadReply.js";
+import { listenerPorts } from "../../../live/listen/supervise/ports.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import type { WitnessIdentityError, WitnessStateError } from "../../../live/listen/witnessErrors.js";
 import { readProfile } from "../../../profileStore.js";
@@ -370,7 +371,8 @@ export async function runListen(argv: readonly string[]): Promise<number> {
     home,
     json: options.json,
     once: options.once,
-    queuePath: options.queuePath,
+    ports: listenerPorts(),
+    queue: options.queue,
     responderHatchOpen,
     responderWhitelist,
     scope,

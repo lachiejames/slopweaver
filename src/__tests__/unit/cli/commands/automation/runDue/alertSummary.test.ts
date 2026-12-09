@@ -2,20 +2,15 @@
  * `slopweaver automation run-due` over an `alert-summary` row: a read that composes the card and a door-routed
  * post, where that post lands, and every refusal and failure that posts nothing.
  */
-import { join } from "node:path";
-
 import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap } from "../../../../../../lib/result.js";
-import {
-  readRecipeDefinitionRuns,
-  recordRecipeDefinitionRun,
-} from "../../../../../../live/automation/definitionRunStore.js";
+import { recordRecipeDefinitionRun } from "../../../../../../live/automation/definitionRunStore.js";
 import { defaultIntro, introFlagArgs } from "../../../../../../live/automation/firstFiring.js";
 import { slotDeliveryKey } from "../../../../../../live/automation/slotLedger.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { alertRow, argvFor, firingAt, PROMPT_CHANNEL, READ_FORM } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, recipeStore, removeHomes, storedRuns } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -104,12 +99,11 @@ describe("recipe run-due", () => {
 
   it("opens no day-one intro once a firing of the row has settled", async () => {
     const home = homeWith({ rows: [alertRow()] });
-    const path = join(home, "live", "recipe", "definition-runs.json");
     unwrap(
-      recordRecipeDefinitionRun({
+      await recordRecipeDefinitionRun({
+        definitionRuns: recipeStore().definitionRuns,
         home,
         nowIso: "2026-09-08T10:00:04.000Z",
-        path,
         recipeId: "knock-alerts",
         run: { exitCode: 0, lastRunAtIso: "2026-09-08T10:00:04.000Z", watermarkIso: "2026-09-08T10:00:00.000Z" },
       }),
@@ -141,7 +135,7 @@ describe("recipe run-due", () => {
     expect(injected.out).toContain(
       `recipe knock-alerts · would post · slack alert-summary --channel C0ALERTS → slack post --as bot --channel ${PROMPT_CHANNEL} --dry-run · exit 0`,
     );
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 
@@ -152,7 +146,7 @@ describe("recipe run-due", () => {
     expect(code).toBe(1);
     expect(injected.dispatched).toEqual([]);
     expect(injected.out.some((line) => line.includes("READ FAILED") && line.includes("nothing was posted"))).toBe(true);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 
@@ -186,7 +180,7 @@ describe("recipe run-due", () => {
     expect(injected.out.some((line) => line.includes("emitted 2 document(s) on stdout, expected exactly 1"))).toBe(
       true,
     );
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 });

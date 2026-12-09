@@ -15,7 +15,7 @@ describe("runGmailDraft", () => {
         const recorded = recorder();
         const code = await runGmailDraft({
           args: {
-            board: undefined,
+            board: undefined, clearAbandonedClaim: false,
             dryRun: false,
             formSource: '{"to":["a@b.com"]}',
             home: undefined,
@@ -35,7 +35,7 @@ describe("runGmailDraft", () => {
       run: async ({ home }) => {
         const recorded = recorder();
         await runGmailDraft({
-          args: { board: undefined, dryRun: false, formSource: "-", home, json: false, replyToId: undefined },
+          args: { board: undefined, clearAbandonedClaim: false, dryRun: false, formSource: "-", home, json: false, replyToId: undefined },
           deps: depsFor({ home, recorded }),
         });
         expect(recorded.stdinReads.length).toBe(1);
@@ -49,7 +49,7 @@ describe("runGmailDraft", () => {
         const recorded = recorder();
         await runGmailDraft({
           args: {
-            board: undefined,
+            board: undefined, clearAbandonedClaim: false,
             dryRun: false,
             formSource: '{"to":["a@b.com"]}',
             home,
@@ -68,7 +68,7 @@ describe("runGmailDraft", () => {
       run: async ({ home }) => {
         const recorded = recorder();
         const code = await runGmailDraft({
-          args: { board: undefined, dryRun: false, formSource: "-", home, json: false, replyToId: undefined },
+          args: { board: undefined, clearAbandonedClaim: false, dryRun: false, formSource: "-", home, json: false, replyToId: undefined },
           deps: depsFor({ home, recorded }),
         });
         expect(code).toBe(EXIT_OK);
@@ -82,7 +82,7 @@ describe("runGmailDraft", () => {
       run: async ({ home }) => {
         const recorded = recorder();
         const code = await runGmailDraft({
-          args: { board: undefined, dryRun: true, formSource: "-", home, json: false, replyToId: undefined },
+          args: { board: undefined, clearAbandonedClaim: false, dryRun: true, formSource: "-", home, json: false, replyToId: undefined },
           deps: depsFor({ home, recorded }),
         });
         expect(code).toBe(EXIT_OK);
@@ -96,7 +96,7 @@ describe("runGmailDraft", () => {
       run: async ({ home }) => {
         const recorded = recorder();
         await runGmailDraft({
-          args: { board: undefined, dryRun: true, formSource: "-", home, json: false, replyToId: undefined },
+          args: { board: undefined, clearAbandonedClaim: false, dryRun: true, formSource: "-", home, json: false, replyToId: undefined },
           deps: depsFor({ home, recorded }),
         });
         expect(recorded.out.join("\n")).toContain("DRY RUN — nothing was stored and nothing was sent.");
@@ -109,7 +109,7 @@ describe("runGmailDraft", () => {
       run: async ({ home }) => {
         const recorded = recorder();
         const code = await runGmailDraft({
-          args: { board: undefined, dryRun: false, formSource: "-", home, json: false, replyToId: undefined },
+          args: { board: undefined, clearAbandonedClaim: false, dryRun: false, formSource: "-", home, json: false, replyToId: undefined },
           deps: depsFor({ home, planDraftFails: true, recorded }),
         });
         expect(code).toBe(EXIT_ERROR);

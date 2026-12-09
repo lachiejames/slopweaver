@@ -59,7 +59,7 @@ import { threadReplyArgs } from "../threadReply.js";
  *
  * @param armId the arm id the listener stamps its self-registration and every heartbeat with
  * @param home the Slopweaver home to pass through, or `undefined` to let the listener resolve its own
- * @param queuePath the durable JSONL capture path, or `undefined` for none
+ * @param queue whether the listener records every captured tag in the store's capture ledger (`--queue`)
  * @param scope the conversations the listener acts on — carried onto the line, or a scoped arm's re-arm
  *   would go live everywhere
  * @param threadReplyChannels the conversations a reply under one of the bot's own posts is an address in —
@@ -70,13 +70,13 @@ import { threadReplyArgs } from "../threadReply.js";
 export function listenerArgs({
   armId,
   home,
-  queuePath,
+  queue,
   scope,
   threadReplyChannels,
 }: {
   armId: string;
   home: string | undefined;
-  queuePath: string | undefined;
+  queue: boolean;
   scope: ListenScope;
   threadReplyChannels: readonly string[];
 }): readonly string[] {
@@ -87,7 +87,7 @@ export function listenerArgs({
     armId,
     ...scopeArgs({ scope }),
     ...threadReplyArgs({ channels: threadReplyChannels }),
-    ...(queuePath === undefined ? [] : ["--queue", queuePath]),
+    ...(queue ? ["--queue"] : []),
     ...(home === undefined ? [] : ["--home", home]),
   ];
 }

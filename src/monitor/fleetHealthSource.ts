@@ -3,16 +3,12 @@
  * pass's listener heartbeat read and read the arm record beside it (`./fleetHealthListener.ts`), the repairs in hand and
  * what the last note showed (`./fleetHealthShownStore.ts`), and hand them to the pure verdict (`./fleetHealth.ts`).
  *
- * The ledger is one small file per firing, named by a hash, so nothing can be filtered by name: a file whose mtime is
- * older than the window cannot hold an attempt started inside it, and is skipped before it is parsed (653 files by
- * `ls ~/.slopweaver/live/recipe/slot-attempts | wc -l`).
+ * The ledger is the store's `recipe-slot-attempts` register, one row per firing keyed by a hash, so nothing can be
+ * filtered by key: one paged scan reads every row, and an attempt that started before the window is dropped before its
+ * holder is probed.
  */
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
-
 import type { Result } from "#lib/result.js";
 
-import { readFileIfPresent } from "../atlas/atlasFile.js";
 import type { SignInProvider } from "../browser/signInPress.js";
 import { noteUpNow } from "../hand/note/standing.js";
 import { readPlanEmails } from "../hand/planSignIn.js";
@@ -20,17 +16,14 @@ import type { HandRegisterPort } from "../hand/registerPort.js";
 import { openHandSteps } from "../hand/row.js";
 import type { HandStep } from "../hand/step.js";
 import { readHandRegister } from "../hand/store.js";
-import { errorMessage } from "../lib/errorMessage.js";
-import { isRecord } from "../lib/parsers.js";
-import { safeJsonParse } from "../lib/safeJson.js";
 import { loadLiftedRecipeDefinitions } from "../live/automation/definitionStore.js";
 import { holdStands } from "../live/automation/failureHold.js";
 import { type ProcessAlive, recipeHolderAlive } from "../live/automation/holderLiveness.js";
-import { attemptOf } from "../live/automation/slotAttemptCodec.js";
+import type { RecipeStorePorts } from "../live/automation/ports.js";
+import type { RecipeSlotAttemptPort } from "../live/automation/slotAttemptPort.js";
 import type { ListenerStateError } from "../live/listen/supervise/errors.js";
 import type { ListenerHeartbeat } from "../live/listen/supervise/heartbeat.js";
 import { readActiveResyncStates } from "../live/resync/activeState.js";
-import { stateHomePaths } from "../stateHome.js";
 
 import { evaluateFleetUnhealthy, tallyAttempts } from "./fleetHealth.js";
 import { FLEET_HEALTH_WINDOW_MS, type ProbedAttempt } from "./fleetHealthAttempts.js";
@@ -49,81 +42,47 @@ interface LedgerRead {
 }
 
 /**
- * Read the slot ledger's attempts that may have started inside the window.
+ * Read the slot ledger's attempts that started inside the window, each holder pid probed.
  *
- * An absent directory is a ledger nothing has written yet — no firing, so none failed. Any other failure to list it
- * is returned as the reason, which the caller reads as unmeasurable.
+ * An empty register is a ledger nothing has written yet — no firing, so none failed. A store that will not answer is
+ * returned as the reason, which the caller reads as unmeasurable, never as a healthy fleet; a row that will not decode
+ * is named among the unread.
  *
- * @param directory the slot-attempt directory
+ * @param slotAttempts the slot ledger's port
+ * @param home the Slopweaver home whose ledger is read
  * @param sinceMs the window's start, epoch milliseconds
  * @param processAlive probes a holder pid
- * @returns the attempts and the unread files, or why the directory would not list
+ * @returns the attempts and the unread rows, or why the ledger would not read
  */
-export function readWindowAttempts({
-  directory,
+export async function readWindowAttempts({
+  slotAttempts,
+  home,
   sinceMs,
   processAlive,
 }: {
-  directory: string;
+  slotAttempts: RecipeSlotAttemptPort;
+  home: string;
   sinceMs: number;
   processAlive: ProcessAlive;
-}): LedgerRead | { readonly because: string } {
-  let names: readonly string[];
-  try {
-    names = readdirSync(directory).filter((name) => name.endsWith(".json"));
-  } catch (cause) {
-    if (isRecord(cause) && cause["code"] === "ENOENT") {
-      return { attempts: [], unread: [] };
-    }
-    return { because: `the slot ledger ${directory} would not list: ${errorMessage({ error: cause })}` };
+}): Promise<LedgerRead | { readonly because: string }> {
+  const scanned = await slotAttempts.scan({ home });
+  if (scanned.isErr()) {
+    return { because: `the slot ledger would not read: ${scanned.error.message}` };
   }
   const attempts: ProbedAttempt[] = [];
   const unread: string[] = [];
-  for (const name of names) {
-    const path = join(directory, name);
-    const one = readOneAttempt({ path, processAlive, sinceMs });
-    if (one === "unread") {
-      unread.push(name);
-    } else if (one !== "outside") {
-      attempts.push(one);
+  for (const { key, attempt } of scanned.value) {
+    if (attempt.isErr()) {
+      unread.push(key);
+      continue;
     }
+    if (Date.parse(attempt.value.startedAtIso) < sinceMs) {
+      continue;
+    }
+    const holderAlive = attempt.value.holderPid === null ? null : processAlive({ pid: attempt.value.holderPid });
+    attempts.push({ attempt: attempt.value, holderAlive });
   }
   return { attempts, unread };
-}
-
-/** One ledger file: its probed attempt, `outside` when it predates the window, or `unread`. */
-function readOneAttempt({
-  path,
-  sinceMs,
-  processAlive,
-}: {
-  path: string;
-  sinceMs: number;
-  processAlive: ProcessAlive;
-}): ProbedAttempt | "outside" | "unread" {
-  try {
-    if (statSync(path).mtimeMs < sinceMs) {
-      return "outside";
-    }
-  } catch {
-    return "unread";
-  }
-  const raw = readFileIfPresent({ path });
-  if (raw.isErr() || raw.value === null) {
-    return "unread";
-  }
-  let decoded: unknown;
-  try {
-    decoded = safeJsonParse({ label: path, text: raw.value });
-  } catch {
-    return "unread";
-  }
-  const attempt = attemptOf({ value: decoded });
-  if (attempt === undefined) {
-    return "unread";
-  }
-  const holderAlive = attempt.holderPid === null ? null : processAlive({ pid: attempt.holderPid });
-  return { attempt, holderAlive };
 }
 
 /**
@@ -133,24 +92,38 @@ function readOneAttempt({
  *
  * @param home the Slopweaver home
  * @param nowIso the instant the window ends at
+ * @param recipe the recipe registers, of which the resync records and the definitions are read
  * @returns the filtered read and why it may have kept a retired row, or why the ledger would not list
  */
-function liveWindowAttempts({ home, nowIso }: { home: string; nowIso: string }):
+async function liveWindowAttempts({
+  home,
+  nowIso,
+  recipe,
+}: {
+  home: string;
+  nowIso: string;
+  recipe: RecipeStorePorts;
+}): Promise<
   | { readonly because: string }
   | {
-      readonly read: Exclude<ReturnType<typeof readWindowAttempts>, { readonly because: string }>;
+      readonly read: LedgerRead;
       readonly definitionProblem: string | null;
-    } {
-  const recipe = stateHomePaths({ home }).live.recipe;
-  const windowRead = readWindowAttempts({
-    directory: recipe.slotAttemptsDir,
+    }
+> {
+  const windowRead = await readWindowAttempts({
+    home,
     processAlive: recipeHolderAlive,
     sinceMs: Date.parse(nowIso) - FLEET_HEALTH_WINDOW_MS,
+    slotAttempts: recipe.slotAttempts,
   });
   if ("because" in windowRead) {
     return { because: windowRead.because };
   }
-  const active = readActiveResyncStates({ definitionsDir: recipe.definitionsDir, stateDir: recipe.resyncStateDir });
+  const active = await readActiveResyncStates({
+    definitions: recipe.definitions,
+    home,
+    resyncState: recipe.resyncState,
+  });
   return {
     definitionProblem: active.definitionProblem,
     read: {
@@ -169,6 +142,7 @@ function liveWindowAttempts({ home, nowIso }: { home: string; nowIso: string }):
  *   read it was judged from, which with the arm record and journal says never-armed
  * @param handRegister the hand register's door
  * @param fleetHealthShown the register holding what the last note showed
+ * @param recipe the recipe registers, of which the slot attempts, repairs, resync records and definitions are read
  * @returns the reading — unmeasurable only when the ledger would not list or the memory's register would not answer
  */
 export async function readFleetUnhealthy({
@@ -178,11 +152,13 @@ export async function readFleetUnhealthy({
   listener,
   signIn,
   handRegister,
+  recipe,
 }: {
   fleetHealthShown: FleetHealthShownPort;
   home: string;
   nowIso: string;
   handRegister: HandRegisterPort;
+  recipe: RecipeStorePorts;
   listener: {
     readonly reading: MonitorReading;
     readonly heartbeat: Result<ListenerHeartbeat | undefined, ListenerStateError>;
@@ -190,13 +166,17 @@ export async function readFleetUnhealthy({
   /** `resync-signed-out`'s reading this same pass, so a row's line says its sign-in card only when one is carried. */
   signIn: MonitorReading;
 }): Promise<MonitorReading> {
-  const live = liveWindowAttempts({ home, nowIso });
+  const live = await liveWindowAttempts({ home, nowIso, recipe });
   if ("because" in live) {
     return { because: live.because, monitorId: "fleet-unhealthy", state: "unmeasurable" };
   }
   const { read, definitionProblem } = live;
   const tally = tallyAttempts({ attempts: read.attempts, nowIso });
-  const repairs = readRepairs({ home, stopped: new Set([...tally.failing, ...tally.died]) });
+  const repairs = await readRepairs({
+    home,
+    repairs: recipe.repairs,
+    stopped: new Set([...tally.failing, ...tally.died]),
+  });
   // A memory register that will not answer is no "first ever note": the reading is unmeasurable, named, so no row is
   // passed off as news or as already shown.
   const memory = await fleetHealthShown.read({ home });
@@ -220,6 +200,7 @@ export async function readFleetUnhealthy({
         failing: [...new Set([...tally.failing, ...tally.died])],
         home,
         openSteps,
+        recipe,
         repairing: repairs.taken,
         signIn,
       }),
@@ -270,6 +251,7 @@ function blindSpotOf({
  * @param openSteps every open card on the hand register
  * @param repairing the seat's board row, for each row a seat has taken the repair of
  * @param signIn `resync-signed-out`'s reading this same pass
+ * @param recipe the recipe registers, for each carried row's newest attempt
  * @returns each failing row's fate, by recipe id
  */
 async function fatesOf({
@@ -278,15 +260,17 @@ async function fatesOf({
   openSteps,
   repairing,
   signIn,
+  recipe,
 }: {
   home: string;
   failing: readonly string[];
   openSteps: readonly HandStep[];
   repairing: ReadonlyMap<string, string>;
   signIn: MonitorReading;
+  recipe: RecipeStorePorts;
 }): Promise<ReadonlyMap<string, RowFate>> {
-  const held = failureHolds({ home });
-  const { fleetPresses, pending, signedIn } = signInCarried({ home, signIn });
+  const held = await failureHolds({ home, recipe });
+  const { fleetPresses, pending, signedIn } = await signInCarried({ home, recipe, signIn });
   const yours = yourSteps({
     openSteps,
     plans: await readPlanEmails({ home }),
@@ -320,12 +304,26 @@ function cardNoteUp({ home, stepId }: { home: string; stepId: string }): boolean
  * hold would contradict only in wording, never in action.
  *
  * @param home the Slopweaver home
+ * @param recipe the recipe registers, of which the definitions and the retirements are read
  * @returns the finding slug, by held recipe id
  */
-export function failureHolds({ home }: { home: string }): ReadonlyMap<string, string> {
-  const { definitions } = loadLiftedRecipeDefinitions({ home });
+export async function failureHolds({
+  home,
+  recipe,
+}: {
+  home: string;
+  recipe: Pick<RecipeStorePorts, "definitions" | "retirements">;
+}): Promise<ReadonlyMap<string, string>> {
   const holds = new Map<string, string>();
-  for (const definition of definitions) {
+  const roster = await loadLiftedRecipeDefinitions({
+    definitions: recipe.definitions,
+    home,
+    retirements: recipe.retirements,
+  });
+  if (roster.isErr()) {
+    return holds;
+  }
+  for (const definition of roster.value.definitions) {
     const hold = definition.hold;
     if (hold?.finding !== undefined && holdStands({ hold })) {
       holds.set(definition.recipeId, hold.finding);
@@ -343,13 +341,22 @@ export function failureHolds({ home }: { home: string }): ReadonlyMap<string, st
  *
  * @param home the Slopweaver home, for each row's newest attempt
  * @param signIn `resync-signed-out`'s reading this pass
+ * @param recipe the recipe registers, of which the resync records and the definitions are read
  * @returns the host each carried row stopped at, by recipe id, split on whether the owner pressed Done or the fleet presses
  */
-function signInCarried({ home, signIn }: { home: string; signIn: MonitorReading }): {
+async function signInCarried({
+  home,
+  signIn,
+  recipe,
+}: {
+  home: string;
+  signIn: MonitorReading;
+  recipe: RecipeStorePorts;
+}): Promise<{
   pending: ReadonlyMap<string, string>;
   signedIn: ReadonlyMap<string, string>;
   fleetPresses: ReadonlyMap<string, { readonly host: string; readonly provider: SignInProvider }>;
-} {
+}> {
   if (signIn.state !== "firing") {
     return { fleetPresses: new Map(), pending: new Map(), signedIn: new Map() };
   }
@@ -365,8 +372,11 @@ function signInCarried({ home, signIn }: { home: string; signIn: MonitorReading 
       .filter((subject) => subject.delivery?.kind === "hold" && subject.fleetPresses === undefined)
       .map((subject) => subject.id),
   );
-  const recipe = stateHomePaths({ home }).live.recipe;
-  const { states } = readActiveResyncStates({ definitionsDir: recipe.definitionsDir, stateDir: recipe.resyncStateDir });
+  const { states } = await readActiveResyncStates({
+    definitions: recipe.definitions,
+    home,
+    resyncState: recipe.resyncState,
+  });
   const pending = new Map<string, string>();
   const signedIn = new Map<string, string>();
   const fleetPresses = new Map<string, { readonly host: string; readonly provider: SignInProvider }>();

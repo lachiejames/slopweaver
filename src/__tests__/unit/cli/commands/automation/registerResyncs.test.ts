@@ -1,18 +1,21 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import {
   parseRegisterResyncsArgs,
+  type RegisterResyncsDeps,
   registerResyncsLines,
   runRegisterResyncs,
 } from "../../../../../cli/commands/automation/registerResyncs.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { writeAutomationRetirements } from "../../../../../live/automation/retirementStore.js";
 import { readResyncRoster } from "../../../../../live/resync/roster.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { NO_PROTECTION } from "../../../../noProtection.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 const HOME = "/tmp/home";
 
@@ -116,12 +119,27 @@ describe("registerResyncsLines", () => {
   });
 });
 
+/** The verb's edges over one in-memory bundle, both sinks collected. */
+const edges = ({
+  out,
+  diagnostics,
+  recipe,
+}: {
+  out: string[];
+  diagnostics: string[];
+  recipe: RecipeStorePorts;
+}): RegisterResyncsDeps => ({
+  recipe,
+  writeDiagnostic: (line) => diagnostics.push(line),
+  writeOut: (line) => out.push(line),
+});
+
 describe("runRegisterResyncs", () => {
   it("prints its usage and writes nothing for --help", async () => {
     const { out, diagnostics } = sink();
     const code = await runRegisterResyncs({
       argv: ["node", "slopweaver", "recipe", "register-resyncs", "--help"],
-      deps: { writeDiagnostic: (line) => diagnostics.push(line), writeOut: (line) => out.push(line) },
+      deps: edges({ diagnostics, out, recipe: memoryRecipeStorePorts() }),
     });
     expect(code).toBe(0);
     expect(out[0]).toContain("usage: slopweaver automation register-resyncs");
@@ -132,10 +150,10 @@ describe("runRegisterResyncs", () => {
   it("plans no create for a managed row the install retired, and counts it on the tally", async () => {
     const home = mkdtempSync(join(tmpdir(), "register-resyncs-"));
     try {
+      const recipe = memoryRecipeStorePorts();
       unwrap(
-        writeAutomationRetirements({
-          home,
-          retirements: [
+        await writeAutomationRetirements({
+          entries: [
             {
               anchor: "talk-call:acme#turn_1",
               recipeId: "resync-atlas-airtable",
@@ -144,12 +162,15 @@ describe("runRegisterResyncs", () => {
               words: "only when I ask",
             },
           ],
+          expectedRevision: undefined,
+          home,
+          retirements: recipe.retirements,
         }),
       );
       const { out, diagnostics } = sink();
       await runRegisterResyncs({
         argv: ["node", "slopweaver", "recipe", "register-resyncs", "--dry-run", "--home", home],
-        deps: { writeDiagnostic: (line) => diagnostics.push(line), writeOut: (line) => out.push(line) },
+        deps: edges({ diagnostics, out, recipe }),
       });
 
       // The witness that the input carries the retired target: this build's roster derives a row for it.
@@ -178,17 +199,37 @@ describe("runRegisterResyncs", () => {
       mkdirSync(dirname(registry), { recursive: true });
       writeFileSync(registry, "{ not json");
       const { out, diagnostics } = sink();
+      const recipe = memoryRecipeStorePorts();
       const code = await runRegisterResyncs({
         argv: ["node", "slopweaver", "recipe", "register-resyncs", "--home", home],
-        deps: { writeDiagnostic: (line) => diagnostics.push(line), writeOut: (line) => out.push(line) },
+        deps: edges({ diagnostics, out, recipe }),
       });
 
       expect(code).toBe(1);
       expect(out).toEqual([]);
-      expect(diagnostics[0]).toContain("the automation retirement registry at");
       expect(diagnostics[0]).toContain("nothing planned or written");
-      expect(existsSync(stateHomePaths({ home }).live.recipe.definitionsDir)).toBe(false);
-      expect(existsSync(stateHomePaths({ home }).live.recipe.resyncOwnedJson)).toBe(false);
+      expect(unwrap(await recipe.resyncOwned.read({ home }))).toEqual({ recipeIds: [], revision: undefined });
+    } finally {
+      rmSync(home, { force: true, recursive: true });
+    }
+  });
+
+  it("refuses the whole pass, planning nothing, when the ownership record will not read", async () => {
+    const home = mkdtempSync(join(tmpdir(), "register-resyncs-"));
+    try {
+      const owned = stateHomePaths({ home }).live.recipe.resyncOwnedJson;
+      mkdirSync(dirname(owned), { recursive: true });
+      writeFileSync(owned, "{ not json");
+      const { out, diagnostics } = sink();
+      const code = await runRegisterResyncs({
+        argv: ["node", "slopweaver", "recipe", "register-resyncs", "--dry-run", "--home", home],
+        deps: edges({ diagnostics, out, recipe: memoryRecipeStorePorts() }),
+      });
+
+      expect(code).toBe(1);
+      expect(out).toEqual([]);
+      expect(diagnostics[0]).toContain("the resync ownership record at live/recipe/resync-owned.json is not one");
+      expect(diagnostics[0]).toContain("nothing planned or written");
     } finally {
       rmSync(home, { force: true, recursive: true });
     }
@@ -198,7 +239,7 @@ describe("runRegisterResyncs", () => {
     const { out, diagnostics } = sink();
     const code = await runRegisterResyncs({
       argv: ["node", "slopweaver", "recipe", "register-resyncs", "--nope"],
-      deps: { writeDiagnostic: (line) => diagnostics.push(line), writeOut: (line) => out.push(line) },
+      deps: edges({ diagnostics, out, recipe: memoryRecipeStorePorts() }),
     });
     expect(code).toBe(2);
     expect(out).toEqual([]);

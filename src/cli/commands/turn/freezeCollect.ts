@@ -4,7 +4,9 @@
  *
  * The seam is real rather than arithmetic: everything here answers one question — which of an ask's durable
  * files belong in the fixture, and in what redacted form — while `./freeze.ts` keeps the verb's flags, its
- * manifest and its writes. The question matters on its own because `--through` and `--not-after` truncate
+ * manifest and its writes. The turn records are read from a STAGED record set — the ask's store rows written
+ * out in the retired `live/slack/` layout (`../../../live/turn/freeze/stage.ts`) — so the windowing and the
+ * redaction below read files exactly as they always did. The question matters on its own because `--through` and `--not-after` truncate
  * only the LIFECYCLE LOG, and every other file is a separate document that is simply COPIED.
  * {@link withholdReason} is the rule that keeps those two in step, so a fixture describes one moment rather
  * than two; `../../../live/turn/freeze/window.ts` is where "when was this file written" is answered.
@@ -32,7 +34,7 @@ import {
   redactJsonLines,
 } from "../../../live/turn/freeze/redact.js";
 import { checkpointWindow, entriesOf, readStringField, writtenAfter } from "../../../live/turn/freeze/window.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { legacyTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
 
 export type { FrozenFile } from "../../../live/turn/freeze/manifest.js";
 
@@ -84,23 +86,28 @@ function withComposedAnswer({
  * The composed answer this ask's records name, when it is one a fixture can carry.
  *
  * @param askIdentity the ask being frozen
- * @param home the live state home
+ * @param home the live state home, which the answer must sit inside
+ * @param notAfterIso the instant this freeze's window closes at
+ * @param recordSet the staged record set the marker and review record are read from
+ * @param skipped collects a line when a record names an answer the fixture cannot carry
  * @returns the answer's absolute path, or `undefined` when no record names one inside the home
  */
 function answerPathOf({
   askIdentity,
   home,
   notAfterIso,
+  recordSet,
   skipped,
 }: {
   askIdentity: AskFileKey;
   home: string;
   notAfterIso: string;
+  recordSet: string;
   skipped: string[];
 }): string | undefined {
-  const paths = stateHomePaths({ home });
+  const layout = legacyTurnLayout({ home: recordSet });
   const key = `${askIdentity.channel}-${askIdentity.messageTs}`;
-  const candidates = [`${paths.live.slack.turnMarkers}/${key}.json`, `${paths.live.slack.reviews}/${key}/record.json`];
+  const candidates = [`${layout.turnMarkers}/${key}.json`, `${layout.reviews}/${key}/record.json`];
   for (const candidate of candidates) {
     if (writtenAfter({ notAfterIso, path: candidate })) {
       continue;
@@ -176,6 +183,7 @@ function withholdReason({
  * @param ids the working id map, extended in place
  * @param notAfterIso the last kept event's instant — a record written after it belongs to the part of the
  *   incident the truncation deliberately cut off, and carrying it would make the fixture describe two moments
+ * @param recordSet the ask's turn records, staged out of the store in the retired layout (`stage.ts`)
  * @param skipped collects a line per source left out, for the manifest to state rather than hide
  * @param withheldKinds the lifecycle kinds the truncation dropped, so a durable file recording one of them
  *   is dropped with it
@@ -188,6 +196,7 @@ export function collectFrozenFiles({
   home,
   ids,
   notAfterIso,
+  recordSet,
   skipped,
   withheldKinds,
 }: {
@@ -197,27 +206,24 @@ export function collectFrozenFiles({
   home: string;
   ids: FixtureIdMap;
   notAfterIso: string;
+  recordSet: string;
   skipped: string[];
   withheldKinds: readonly string[];
 }): readonly FrozenFile[] {
-  const paths = stateHomePaths({ home });
+  const layout = legacyTurnLayout({ home: recordSet });
   const key = `${askIdentity.channel}-${askIdentity.messageTs}`;
-  const checkpoints = checkpointWindow({ dir: `${paths.live.slack.checkpoints}/${key}`, notAfterIso });
-  const files: FrozenFile[] = [
-    {
-      contents: redactedAskLog({ denylist, events, home, ids }),
-      relativePath: relativeToHome({ home, path: paths.live.slack.asksJsonl }),
-    },
-  ];
+  const checkpoints = checkpointWindow({ dir: `${layout.checkpoints}/${key}`, notAfterIso });
+  const askLog = relativeToHome({ home: recordSet, path: layout.asksJsonl });
+  const files: FrozenFile[] = [{ contents: redactedAskLog({ denylist, events, home, ids }), relativePath: askLog }];
   appendCompletionLedger({ askIdentity, denylist, events, files, home, ids, notAfterIso });
   const sources = [
-    ...freezeSources({ askIdentity, home }),
+    ...freezeSources({ askIdentity, home, recordSet }),
     ...freezeDirectorySources({
       askIdentity,
       checkpointEntries: checkpoints.entries,
-      detectiveWaves: entriesOf({ dir: `${paths.live.slack.detectives}/${key}` }),
-      home,
-      reviewEntries: entriesOf({ dir: `${paths.live.slack.reviews}/${key}` }),
+      detectiveWaves: entriesOf({ dir: `${layout.detectives}/${key}` }),
+      recordSet,
+      reviewEntries: entriesOf({ dir: `${layout.reviews}/${key}` }),
     }),
   ];
   // The standing verdict declares no instant of its own, so the record naming it is what dates it.
@@ -237,7 +243,7 @@ export function collectFrozenFiles({
       files.push({ contents: redacted, relativePath: source.to });
     }
   }
-  const answer = answerPathOf({ askIdentity, home, notAfterIso, skipped });
+  const answer = answerPathOf({ askIdentity, home, notAfterIso, recordSet, skipped });
   return answer === undefined ? files : withComposedAnswer({ answer, askIdentity, denylist, files, home, ids });
 }
 

@@ -343,7 +343,7 @@ export const MONITORS: readonly MonitorDefinition[] = [
     resolves:
       "the row fires again inside its own threshold, is disabled or held, or a seat takes its repair (`slopweaver automation repair`)",
     source:
-      "$SLOPWEAVER_HOME/live/recipe/ — the definitions, their run stamps, the slot ledger and the repairs register",
+      "the store's recipe registers — the definitions, their run stamps, the slot ledger and the repairs register",
     stopsWork: true,
     unblocks: ({ subject }) =>
       fitLine({ cap: UNBLOCKS_CAP, text: `${subject.id} — ${subject.label}`.replaceAll(/\s+/g, " ") }),
@@ -360,7 +360,7 @@ export const MONITORS: readonly MonitorDefinition[] = [
     prefix: "repairing",
     resolves: "the recipe fires again, or the repair row is done, cancelled or rejected, or its run closes",
     source:
-      "$SLOPWEAVER_HOME/live/recipe/repairs.jsonl against the stopped rows and each repair row's doc and run journal",
+      "the store's `recipe-repairs` register against the stopped rows and each repair row's doc and run journal",
     unblocks: ({ subject }) =>
       fitLine({ cap: UNBLOCKS_CAP, text: `nothing — in hand: ${subject.label}`.replaceAll(/\s+/g, " ") }),
     what: ({ subject }) => repairingWhat({ subject }),
@@ -373,7 +373,7 @@ export const MONITORS: readonly MonitorDefinition[] = [
     id: "corpus-sync-stopped",
     prefix: "corpus",
     resolves: "every corpus resync fires again inside its own threshold, or is disabled or held",
-    source: "$SLOPWEAVER_HOME/live/recipe/ — the `resync-corpus-*` definitions, their run stamps and the slot ledger",
+    source: "the store's recipe registers — the `resync-corpus-*` definitions, their run stamps and the slot ledger",
     stopsWork: true,
     unblocks: ({ subject }) =>
       fitLine({
@@ -492,7 +492,7 @@ export const MONITORS: readonly MonitorDefinition[] = [
     prefix: "health",
     resolves: `the last ${String(FLEET_HEALTH_WINDOW_MS / 3_600_000)}h of scheduled runs fail under the share, fewer than ${String(DEATHS_MIN)} die mid-run, and the listener is on the air`,
     source:
-      "$SLOPWEAVER_HOME/live/recipe/slot-attempts/ (every firing's outcome), the repairs register, and the listener heartbeat",
+      "the store's `recipe-slot-attempts` register (every firing's outcome), the repairs register, and the listener heartbeat",
     unblocks: ({ subject }) => fitLine({ cap: UNBLOCKS_CAP, text: subject.label.replaceAll(/\s+/g, " ") }),
     what: ({ subject }) =>
       fleetHealthWhat({ delta: subject.fleet?.delta, signals: signalsOfKey({ key: subject.key }) }),

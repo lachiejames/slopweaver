@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { turnChecklist } from "../../../../../live/turn/answer.js";
 import { liveTurnPoster, NO_MENTIONS } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import {
   CARD_CHROME,
@@ -22,6 +23,7 @@ describe("liveTurnPoster — finalizeWorking corrects a static frame that could 
   it("writes the truthful frame through chat.update", async () => {
     const log: Recorded[] = [];
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,
@@ -46,6 +48,7 @@ describe("liveTurnPoster — finalizeWorking corrects a static frame that could 
   it("NEVER throws, and reports false, when the underlying updateTurn call itself fails", async () => {
     const log: Recorded[] = [];
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,
@@ -75,6 +78,7 @@ describe("liveTurnPoster — finalizeWorking corrects a static frame that could 
       }
     }
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

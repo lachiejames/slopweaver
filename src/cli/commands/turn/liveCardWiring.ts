@@ -16,19 +16,24 @@
  * on a home that has no token, which is a refusal about the wrong thing: MEASURED against this repo's own
  * `turn dispatch` unit suite, every inline and read-only-subagent case refused that way.
  */
+import { ok, type Result } from "#lib/result.js";
+
 import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { slackBotToken } from "../../../config.js";
 import { isAlreadyGoneThrowable, makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { logger } from "../../../lib/logger.js";
 import { isRecord } from "../../../lib/parsers.js";
 import type { StartedChecklist } from "../../../live/ask/checklist.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { type AskIdentity, askIdentityOf } from "../../../live/ask/identity.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { mayWriteCardOnDisk, parentCardOnDisk } from "../../../live/ask/sharedCard.js";
 import { appendAskLifecycleEvent, startedRefForAsk } from "../../../live/ask/store.js";
 import { dispatchedCardFrame, firstCardFrame } from "../../../live/listen/capture.js";
 import type { Mention } from "../../../live/listen/mention.js";
 import type { TurnRoutingBrief } from "../../../live/turn/brief.js";
 import { writeBrief } from "../../../live/turn/briefStore.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import { liveChecklistAdvancer } from "../../../live/turn/poster.js";
 import { readProgressLog } from "../../../live/turn/progressLog.js";
 import { detectSupervisorSession } from "../../../supervisor/session.js";
@@ -106,16 +111,20 @@ async function postFirstCard({
  * @param brief the routing brief the card hangs off and whose question the frame quotes
  * @param home the resolved state home
  * @param started the card this dispatch proved
- * @returns `"gone"` when Slack reports the card no longer exists, which the gate answers by posting a fresh one
+ * @param stores the turn stores the progress log is read from
+ * @returns `"gone"` when Slack reports the card no longer exists, which the gate answers by posting a fresh one;
+ *   rejects with the store's refusal when the log cannot be read — a redraw from no log would wipe the plan
  */
 async function advanceToDispatchedFrame({
   brief,
   home,
   started,
+  stores,
 }: {
   brief: TurnRoutingBrief;
   home: string;
   started: StartedChecklist;
+  stores: TurnStores;
 }): Promise<"stands" | "gone"> {
   const token = slackBotToken({ home });
   if (token === undefined) {
@@ -127,6 +136,7 @@ async function advanceToDispatchedFrame({
   const detection = detectSupervisorSession({ env: process.env });
   const advancer = liveChecklistAdvancer({
     askIdentity,
+    asks: stores.askLedgers.asks,
     doorLedger: doorLedgerPort(),
     home,
     provenance: preWorkerProvenance({ supervisor: detection.kind === "active" ? detection.session : undefined }),
@@ -135,7 +145,11 @@ async function advanceToDispatchedFrame({
     turnId: started.turnId,
   });
   // The log as it stands, so a RE-dispatch redraws the plan and stages already filed rather than wiping them.
-  const { timeline } = readProgressLog({ askIdentity, home });
+  const log = await readProgressLog({ askIdentity, home, turnRecords: stores.turnRecords });
+  if (log.isErr()) {
+    throw new Error(log.error.message);
+  }
+  const { timeline } = log.value;
   return advancer.advanceWorking({ posted, ...dispatchedCardFrame({ question: brief.question, timeline }) }).then(
     () => "stands" as const,
     (error: unknown) => {
@@ -190,35 +204,40 @@ async function cardStandsByRead({
 /**
  * Build the live {@link LiveCardDeps} for one dispatch.
  *
- * Infallible by construction: the lifecycle read and the brief write need nothing external, and the one
- * thing that does — the post — resolves its own Slack wiring and rejects with the reason when it cannot.
+ * The ask-lifecycle reads and the append go through the ask ledgers (`stores.askLedgers.asks`); the one thing
+ * external beyond the store — the post — resolves its own Slack wiring and rejects with the reason when it cannot.
  *
  * @param brief the routing brief, for the ask the card hangs off and the question it quotes
  * @param briefPath where the proven ref is written back, so every card verb downstream can read it
  * @param home the resolved state home
+ * @param stores the turn stores, built once by the verb's composition root
  * @returns the seams `ensureLiveCard` drives
  */
 export function liveCardDeps({
   brief,
   briefPath,
   home,
+  stores,
 }: {
   brief: TurnRoutingBrief;
   briefPath: string;
   home: string;
+  stores: TurnStores;
 }): LiveCardDeps {
+  const asks = stores.askLedgers.asks;
   return {
-    advanceCard: ({ brief: target, started }) => advanceToDispatchedFrame({ brief: target, home, started }),
-    mayWriteCard: ({ askIdentity, workingTs }) => mayWriteCardOnDisk({ askIdentity, home, workingTs }),
+    advanceCard: ({ brief: target, started }) => advanceToDispatchedFrame({ brief: target, home, started, stores }),
+    mayWriteCard: ({ askIdentity, workingTs }) => mayWriteCardOnDisk({ askIdentity, asks, home, workingTs }),
     mintTurnId: () => `turn-${String(Date.now())}`,
-    parentCard: ({ askIdentity, parentMessageTs }) => parentCardOnDisk({ askIdentity, home, parentMessageTs }),
+    parentCard: ({ askIdentity, parentMessageTs }) => parentCardOnDisk({ askIdentity, asks, home, parentMessageTs }),
     persistStarted: ({ started }) => {
       writeBrief({ brief: { ...brief, started }, path: briefPath });
     },
     postCard: ({ brief: target, turnId }) => postFirstCard({ brief: target, home, turnId }),
     readCard: ({ brief: target, started }) => cardStandsByRead({ brief: target, home, started }),
-    recordChecklistPosted: ({ askIdentity, started }) => {
+    recordChecklistPosted: ({ askIdentity, started }) =>
       appendAskLifecycleEvent({
+        asks,
         event: {
           ...askIdentity,
           kind: "checklist-posted",
@@ -227,9 +246,8 @@ export function liveCardDeps({
           workingTs: started.workingTs,
         },
         home,
-      });
-    },
-    recordedStarted: ({ askIdentity }) => startedRefForAsk({ askIdentity, home }),
+      }),
+    recordedStarted: ({ askIdentity }) => startedRefForAsk({ askIdentity, asks, home }),
   };
 }
 
@@ -246,19 +264,22 @@ export function liveCardDeps({
  * @param askIdentity the ask whose lifecycle log is the surviving record of its card
  * @param brief the brief this worker was dispatched on, as it stands on disk right now
  * @param home the resolved state home
- * @returns the card's ref, or `undefined` when this ask has none
+ * @param asks the ask lifecycle the card's ref is recovered from
+ * @returns the card's ref, `undefined` when this ask has none, or the ask ledger's refusal
  */
-export function cardForWorker({
+export async function cardForWorker({
   askIdentity,
+  asks,
   brief,
   home,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   brief: TurnRoutingBrief;
   home: string;
-}): StartedChecklist | undefined {
+}): Promise<Result<StartedChecklist | undefined, AskLedgerError>> {
   if (brief.started !== undefined) {
-    return brief.started;
+    return ok(brief.started);
   }
-  return startedRefForAsk({ askIdentity, home });
+  return startedRefForAsk({ askIdentity, asks, home });
 }

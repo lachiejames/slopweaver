@@ -10,7 +10,7 @@ import {
   boardDraftSource,
   boardMailAction,
   type GmailBoardDraftError,
-  recordDrafted,
+  GmailBoardDraftErrors,
 } from "./boardDraft.js";
 import { claimBoardDraft, releaseBoardDraft } from "./boardDraftClaim.js";
 import { type GmailDraftArgs, STDIN_SENTINEL } from "./composeCore.js";
@@ -37,12 +37,13 @@ export async function draftUnderClaim({
   store,
 }: {
   board: BoardDraftSource;
-  deps: Pick<GmailComposeDeps, "pidAlive" | "writeDiagnostic">;
+  deps: Pick<GmailComposeDeps, "boardDrafts" | "pidAlive" | "writeDiagnostic">;
   home: string;
   store: () => Promise<StoreEnding>;
 }): Promise<number> {
-  const claimed = claimBoardDraft({
+  const claimed = await claimBoardDraft({
     alive: deps.pidAlive,
+    boardDrafts: deps.boardDrafts,
     digest: board.digest,
     home,
     pid: process.pid,
@@ -55,15 +56,61 @@ export async function draftUnderClaim({
   const claim = claimed.value;
   const still = boardMailAction({ expect: board.digest, home, slug: board.slug });
   if (still.isErr()) {
-    releaseBoardDraft({ claim });
+    await releaseNarrated({ boardDrafts: deps.boardDrafts, claim, deps });
     deps.writeDiagnostic(still.error.message);
     return EXIT_ERROR;
   }
   const stored = await store();
   if (!stored.keepClaim) {
-    releaseBoardDraft({ claim });
+    await releaseNarrated({ boardDrafts: deps.boardDrafts, claim, deps });
   }
   return stored.exit;
+}
+
+/** Release a claim, narrating a store that would not: the draft's own outcome is what the exit code reports. */
+async function releaseNarrated({
+  boardDrafts,
+  claim,
+  deps,
+}: {
+  boardDrafts: GmailComposeDeps["boardDrafts"];
+  claim: Parameters<typeof releaseBoardDraft>[0]["claim"];
+  deps: Pick<GmailComposeDeps, "writeDiagnostic">;
+}): Promise<void> {
+  const released = await releaseBoardDraft({ boardDrafts, claim });
+  if (released.isErr()) {
+    deps.writeDiagnostic(`the board-draft claim was not released: ${released.error.message}`);
+  }
+}
+
+/**
+ * `gmail draft --board <slug> --expect <digest> --clear-abandoned-claim`: delete the claim a press left behind, after
+ * the owner has looked in Gmail's drafts. Refuses while the holder's process is alive. Drafts nothing and plans nothing.
+ *
+ * @param board the row and digest named
+ * @returns the exit code
+ */
+export async function clearAbandonedClaim({
+  board,
+  deps,
+  home,
+}: {
+  board: { readonly slug: string; readonly expect: string };
+  deps: Pick<GmailComposeDeps, "boardDrafts" | "pidAlive" | "writeDiagnostic" | "writeOut">;
+  home: string;
+}): Promise<number> {
+  const cleared = await deps.boardDrafts.clearAbandoned({
+    digest: board.expect,
+    home,
+    pidAlive: deps.pidAlive,
+    slug: board.slug,
+  });
+  if (cleared.isErr()) {
+    deps.writeDiagnostic(cleared.error.message);
+    return EXIT_ERROR;
+  }
+  deps.writeOut(`no abandoned claim remains on ${board.slug}'s mail ${board.expect} — press the draft again`);
+  return EXIT_OK;
 }
 
 /**
@@ -74,24 +121,27 @@ export async function draftUnderClaim({
  * @returns the exit code, keeping the claim when the receipt did not write, so a second press is refused as
  *   abandoned rather than duplicating a draft that exists
  */
-export function recordBoardReceipt({
+export async function recordBoardReceipt({
   board,
   deps,
   draftId,
   home,
 }: {
   board: BoardDraftSource | undefined;
-  deps: Pick<GmailComposeDeps, "writeDiagnostic">;
+  deps: Pick<GmailComposeDeps, "boardDrafts" | "writeDiagnostic">;
   draftId: string;
   home: string;
-}): StoreEnding {
+}): Promise<StoreEnding> {
   if (board === undefined) {
     return { exit: EXIT_OK, keepClaim: false };
   }
   const atIso = new Date().toISOString();
-  const receipt = recordDrafted({ atIso, digest: board.digest, draftId, home, slug: board.slug });
+  const receipt = await deps.boardDrafts.recordReceipt({
+    home,
+    receipt: { atIso, digest: board.digest, draftId, slug: board.slug },
+  });
   if (receipt.isErr()) {
-    deps.writeDiagnostic(receipt.error.message);
+    deps.writeDiagnostic(GmailBoardDraftErrors.receiptUnwritten({ cause: receipt.error.message }).message);
     return { exit: EXIT_ERROR, keepClaim: true };
   }
   return { exit: EXIT_OK, keepClaim: false };
@@ -121,11 +171,18 @@ export async function draftSource({
   home,
 }: {
   args: GmailDraftArgs;
-  deps: Pick<GmailComposeDeps, "readStdin">;
+  deps: Pick<GmailComposeDeps, "boardDrafts" | "readStdin">;
   home: string;
 }): Promise<Result<DraftSource, GmailBoardDraftError>> {
   if (args.board !== undefined) {
-    return boardDraftSource({ expect: args.board.expect, home, slug: args.board.slug }).map((board) => ({
+    return (
+      await boardDraftSource({
+        boardDrafts: deps.boardDrafts,
+        expect: args.board.expect,
+        home,
+        slug: args.board.slug,
+      })
+    ).map((board) => ({
       board,
       formJson: board.formJson,
       replyToId: board.action.replyTo?.messageId,

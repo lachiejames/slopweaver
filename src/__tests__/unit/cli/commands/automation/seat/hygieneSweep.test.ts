@@ -12,14 +12,11 @@ import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import { homeCachePaths } from "../../../../../../homeCache.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../../../../live/automation/definition.js";
-import { readRecipeDefinitionRuns } from "../../../../../../live/automation/definitionRunStore.js";
 import { runShapeForKind } from "../../../../../../live/automation/definitionShape.js";
 import { HYGIENE_SWEEP_KIND } from "../../../../../../live/automation/kinds.js";
-import { readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
-import { stateHomePaths } from "../../../../../../stateHome.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { LANDING_PACKET } from "./fixtures.js";
-import { homeWith, removeHomes, runDueDeps, seatDeps } from "./harness.js";
+import { homeWith, removeHomes, runDueDeps, seatDeps, slotRow, storedRuns } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -60,7 +57,7 @@ describe("a hygiene-sweep row, seated and run under its claim", () => {
       ],
       deps: seat,
     });
-    const held = unwrap(readSlotAttempt({ home, recipeId: "hygiene-sweep", slotIso: "2026-09-15T23:00:00.000Z" }));
+    const held = unwrap(await slotRow({ home, recipeId: "hygiene-sweep", slotIso: "2026-09-15T23:00:00.000Z" }));
     return { opened: seat.opened, token: held!.holderToken };
   }
 
@@ -120,7 +117,7 @@ describe("a hygiene-sweep row, seated and run under its claim", () => {
       `recipe hygiene-sweep · ran · landing packet published to ${path} · ` +
         "work it by skills/automation/SKILL.md § A hygiene-sweep row",
     );
-    const runs = unwrap(readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson }));
+    const runs = await storedRuns({ home });
     expect(runs["hygiene-sweep"]!.watermarkIso).toBe("2026-09-15T23:00:00.000Z");
   });
 
@@ -135,7 +132,7 @@ describe("a hygiene-sweep row, seated and run under its claim", () => {
     expect(code).toBe(EXIT_ERROR);
     expect(readFileSync(path, "utf8")).toBe("yesterday\n");
     expect(deps.out.some((line) => line.includes("recipe hygiene-sweep · READ FAILED ·"))).toBe(true);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 
@@ -147,7 +144,7 @@ describe("a hygiene-sweep row, seated and run under its claim", () => {
     expect(code).toBe(EXIT_ERROR);
     expect(existsSync(unwrap(homeCachePaths({ home })).hygiene.githubLanding)).toBe(false);
     expect(deps.out).not.toContain(LANDING_PACKET);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 });

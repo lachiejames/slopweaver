@@ -13,6 +13,7 @@ import { EXIT_EXPECTED_EMPTY } from "../../../../../cli/exitCodes.js";
 import { readSupervisorEventsTail } from "../../../../../events/store.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { readPendingLoopRespawn, writePendingLoopRespawn } from "../../../../../live/standing/respawnStore.js";
+import { inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -40,31 +41,34 @@ describe("confirmLoopRespawn", () => {
     successorTree: "/repo/.claude/worktrees.noindex/live-loop-18oct-a",
   };
 
-  it("reads 'nothing pending' with no record, and writes none", () => {
+  it("reads 'nothing pending' with no record, and writes none", async () => {
     const dir = home();
+    const { port } = inMemorySupervisorEvents();
 
-    expect(confirmLoopRespawn({ home: dir, nowMs })).toBe(EXIT_EXPECTED_EMPTY);
+    expect(await confirmLoopRespawn({ events: port, home: dir, nowMs })).toBe(EXIT_EXPECTED_EMPTY);
     expect(unwrap(readPendingLoopRespawn({ home: dir }))).toBe(undefined);
-    expect(unwrap(readSupervisorEventsTail({ home: dir }))).toStrictEqual([]);
+    expect(unwrap(await readSupervisorEventsTail({ events: port, home: dir }))).toStrictEqual([]);
   });
 
-  it("reads 'not yet' on an unconfirmed boot with nothing armed, leaving the record unstamped", () => {
+  it("reads 'not yet' on an unconfirmed boot with nothing armed, leaving the record unstamped", async () => {
     const dir = home();
+    const { port } = inMemorySupervisorEvents();
     unwrap(writePendingLoopRespawn({ home: dir, pending }));
 
-    expect(confirmLoopRespawn({ home: dir, nowMs })).toBe(EXIT_EXPECTED_EMPTY);
+    expect(await confirmLoopRespawn({ events: port, home: dir, nowMs })).toBe(EXIT_EXPECTED_EMPTY);
     expect(unwrap(readPendingLoopRespawn({ home: dir }))).toStrictEqual(pending);
-    expect(unwrap(readSupervisorEventsTail({ home: dir }))).toStrictEqual([]);
+    expect(unwrap(await readSupervisorEventsTail({ events: port, home: dir }))).toStrictEqual([]);
   });
 
   // Audit L6-1: a confirmation on record answered 0 though the arm it named was gone.
-  it("refuses a confirmation whose arm is not live, neither re-stamping nor republishing", () => {
+  it("refuses a confirmation whose arm is not live, neither re-stamping nor republishing", async () => {
     const dir = home();
+    const { port } = inMemorySupervisorEvents();
     const stale = { ...pending, confirmedArmId: "bbbb2222", confirmedAtIso: "2026-10-18T04:58:00.000Z" };
     unwrap(writePendingLoopRespawn({ home: dir, pending: stale }));
 
-    expect(confirmLoopRespawn({ home: dir, nowMs })).toBe(EXIT_EXPECTED_EMPTY);
+    expect(await confirmLoopRespawn({ events: port, home: dir, nowMs })).toBe(EXIT_EXPECTED_EMPTY);
     expect(unwrap(readPendingLoopRespawn({ home: dir }))).toStrictEqual(stale);
-    expect(unwrap(readSupervisorEventsTail({ home: dir }))).toStrictEqual([]);
+    expect(unwrap(await readSupervisorEventsTail({ events: port, home: dir }))).toStrictEqual([]);
   });
 });

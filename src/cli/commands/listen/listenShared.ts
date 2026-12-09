@@ -5,12 +5,11 @@
  */
 import { slopweaverHome } from "../../../config.js";
 import type { SupervisorEvent } from "../../../events/event.js";
-import { publishSupervisorEvent } from "../../../events/store.js";
+import { publishSupervisorEvent, type SupervisorEventPort } from "../../../events/store.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import type { ListenerLiveness } from "../../../live/listen/supervise/liveness.js";
 import type { ListenerDeathReason } from "../../../live/listen/supervise/rearm.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { EXIT_USAGE } from "../../exitCodes.js";
 import { type FlagSpec, type ParsedFlags, parseFlags } from "../../parseFlags.js";
 
@@ -101,22 +100,14 @@ export function refuse({ errors, usage }: { errors: readonly string[]; usage: st
 }
 
 /**
- * Resolve `--home` and `--queue` the same way for every verb in this family.
+ * Resolve `--home` the same way for every verb in this family.
  *
  * @param homeFlag the raw `--home` flag value
- * @param queueFlag the raw `--queue` flag value
- * @returns the resolved home and queue path
+ * @returns the resolved home
  */
-export function resolveTargets({ homeFlag, queueFlag }: { homeFlag: unknown; queueFlag: unknown }): {
-  readonly home: string;
-  readonly queuePath: string;
-} {
+export function resolveTargets({ homeFlag }: { homeFlag: unknown }): { readonly home: string } {
   const home = typeof homeFlag === "string" && homeFlag.length > 0 ? homeFlag : slopweaverHome();
-  const queuePath =
-    typeof queueFlag === "string" && queueFlag.length > 0
-      ? queueFlag
-      : stateHomePaths({ home }).live.listener.queueJsonl;
-  return { home, queuePath };
+  return { home };
 }
 
 /**
@@ -126,8 +117,16 @@ export function resolveTargets({ homeFlag, queueFlag }: { homeFlag: unknown; que
  * journal a death because a notification file was unwritable would be strictly worse than one that carried on
  * and said so.
  */
-export function publish({ event, home }: { event: SupervisorEvent; home: string }): void {
-  const failure = publishSupervisorEvent({ event, home });
+export async function publish({
+  event,
+  events,
+  home,
+}: {
+  event: SupervisorEvent;
+  events: SupervisorEventPort;
+  home: string;
+}): Promise<void> {
+  const failure = await publishSupervisorEvent({ event, events, home });
   if (failure !== undefined) {
     logger.error({ msg: `listen supervise: ${failure}` });
   }

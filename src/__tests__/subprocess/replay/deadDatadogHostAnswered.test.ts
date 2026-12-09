@@ -21,20 +21,24 @@
  * at. The binding below reddens if the fixture ever stops carrying the host, so an empty payload can never pass
  * this as silence.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { PLACEMENT_OUT_OF_SCOPE } from "../../../corpus/slack/writeGuardPlacement.js";
+import { unwrap } from "../../../lib/result.js";
 import { exactRecordedAskIdentity } from "../../../live/ask/identity.js";
-import { checkpointDir, readCheckpointSet } from "../../../live/turn/checkpointStore.js";
+import type { CheckpointSet } from "../../../live/turn/checkpoint.js";
+import { readCheckpointSet } from "../../../live/turn/checkpointStore.js";
+import type { TurnRecordPorts } from "../../../live/turn/ports.js";
 import { type AnswerFormAnswer, answerFormSchema } from "../../../outbound/assistant/answerForm.js";
 import { renderAssistantAnswer } from "../../../outbound/assistant/answerMessage.js";
 import type { SlackCardChrome } from "../../../outbound/slack/types.js";
 import { REPEAT_GUARD_OUT_OF_SCOPE } from "../../repeatGuardOutOfScope.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { inMemoryTurnStores } from "../../turnStoresFake.js";
 
 /** The frozen ask, under the freeze's synthetic channel id. */
 const ASK = { channel: "CFIXTUREAA", messageTs: "1790216303.662629", threadTs: "1790208337.731879" };
@@ -73,27 +77,42 @@ function answerArmOf({ text }: { text: string }): AnswerFormAnswer {
 }
 
 /**
- * The last draft the worker validated, as the file the freeze wrote.
+ * The frozen checkpoint set, read through the turn records. In-process only, so the stores are the in-memory ones,
+ * which import the fixture's retired `live/slack/` files on first read exactly as an empty install's store does.
+ *
+ * @returns the set, and the turn records it was read through
+ */
+async function frozenCheckpoints(): Promise<{
+  readonly set: CheckpointSet;
+  readonly turnRecords: TurnRecordPorts;
+}> {
+  const turnRecords = inMemoryTurnStores({ now: () => new Date("2026-09-24T00:00:00.000Z") }).stores.turnRecords;
+  return { set: unwrap(await readCheckpointSet({ askIdentity: ASK, home, turnRecords })), turnRecords };
+}
+
+/**
+ * The last draft the worker validated, as its bytes were stored.
  *
  * @returns the draft's raw text
  */
-function lastDraftText(): string {
-  const drafts = readCheckpointSet({ askIdentity: ASK, home }).drafts;
-  const last = drafts.at(-1)!;
-  return readFileSync(join(checkpointDir({ askIdentity: ASK, home }), last.draftFile), "utf8");
+async function lastDraftText(): Promise<string> {
+  const { set, turnRecords } = await frozenCheckpoints();
+  const last = set.drafts.at(-1)!;
+  const stored = unwrap(await turnRecords.checkpoints.drafts({ home, identity: ASK }));
+  return stored.find((draft) => draft.fileName === last.draftFile)!.text;
 }
 
 describe("replay: dead-datadog-host-answered-24sep", () => {
-  it("binds: the frozen draft still carries the dead host the answer linked", () => {
+  it("binds: the frozen draft still carries the dead host the answer linked", async () => {
     materialiseFixture({ into: home, slug: "dead-datadog-host-answered-24sep" });
-    expect(readCheckpointSet({ askIdentity: ASK, home }).drafts.length).toBe(2);
-    expect(lastDraftText()).toContain("https://app.ap2.datadoghq.com/[REDACTED]");
+    expect((await frozenCheckpoints()).set.drafts.length).toBe(2);
+    expect(await lastDraftText()).toContain("https://app.ap2.datadoghq.com/[REDACTED]");
   });
 
   it("refuses the rendered answer at the Slack write client, naming ap2.datadoghq.com", async () => {
     materialiseFixture({ into: home, slug: "dead-datadog-host-answered-24sep" });
     const payload = renderAssistantAnswer({
-      answer: answerArmOf({ text: lastDraftText() }),
+      answer: answerArmOf({ text: await lastDraftText() }),
       askIdentity: exactRecordedAskIdentity({ askIdentity: ASK }),
       chrome: CHROME,
       mentions: { groups: new Map(), people: new Map() },

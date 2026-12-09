@@ -20,11 +20,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { unwrap } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { dispatchIdOf } from "../../../live/turn/dispatch.js";
-import { readCurrentGenerationTurnMarker, turnMarkerPath } from "../../../live/turn/turnMarkerStore.js";
+import { type DurableTurnMarker, readCurrentGenerationTurnMarker } from "../../../live/turn/turnMarkerStore.js";
+import { legacyTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
+import { askKeyOf } from "../../../live/turn/turnRecordStore.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -126,16 +130,37 @@ function materialiseAtDispatch({ into }: { into: string }): {
     messageTs: manifest.ask.messageTs,
     threadTs: manifest.ask.threadTs,
   };
-  const markerPath = turnMarkerPath({ askIdentity, home: into });
+  // The marker is still the retired file here: the store imports it on the first operation, so removing the file
+  // BEFORE any verb runs is removing it from the store's starting state, and the fixture itself is untouched.
+  const markerPath = join(legacyTurnLayout({ home: into }).turnMarkers, `${askKeyOf({ identity: askIdentity })}.json`);
   if (existsSync(markerPath)) {
     rmSync(markerPath);
   }
   return { askIdentity, dispatchId: dispatchIdOf({ askIdentity }) };
 }
 
-describe("replay: validate-refusal-finalised", () => {
-  it("refuses an over-cap answer non-terminally — no SLOPWEAVER_TURN_FAILED, no durable marker", () => {
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+/**
+ * The ask's current-generation durable marker, read through the store the home selects.
+ *
+ * @param askIdentity the frozen ask
+ * @returns the marker, or `undefined`
+ */
+async function currentMarker({ askIdentity }: { askIdentity: AskIdentity }): Promise<DurableTurnMarker | undefined> {
+  return unwrap(await readCurrentGenerationTurnMarker({ askIdentity, home, stores: replayStores() }));
+}
+
+describe.skipIf(replayStoreAbsent())("replay: validate-refusal-finalised", () => {
+  const lane = replayStoreLane({ prefix: "validate_refusal_finalised" });
+
+  /** The fixture at its dispatch, with a fresh store selected for the home. */
+  const atDispatch = async (): Promise<ReturnType<typeof materialiseAtDispatch>> => {
+    const materialised = materialiseAtDispatch({ into: home });
+    await lane.select({ home });
+    return materialised;
+  };
+
+  it("refuses an over-cap answer non-terminally — no SLOPWEAVER_TURN_FAILED, no durable marker", async () => {
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     writeFileSync(answerPath, JSON.stringify(OVER_CAP_ANSWER), "utf8");
 
@@ -153,11 +178,11 @@ describe("replay: validate-refusal-finalised", () => {
     // `--failed` writes, or the loop's sweep finalises the ask before the worker can fix it — the exact
     // defect this fixture was frozen to catch.
     expect(output).not.toContain("SLOPWEAVER_TURN_FAILED");
-    expect(readCurrentGenerationTurnMarker({ askIdentity, home })).toBeUndefined();
+    expect(await currentMarker({ askIdentity })).toBeUndefined();
   });
 
-  it("recovers when the SAME worker trims the SAME answer and re-runs the exact same command", () => {
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+  it("recovers when the SAME worker trims the SAME answer and re-runs the exact same command", async () => {
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     writeFileSync(answerPath, JSON.stringify(OVER_CAP_ANSWER), "utf8");
     const first = runSlopweaver({
@@ -172,7 +197,7 @@ describe("replay: validate-refusal-finalised", () => {
 
     expect(second.status).toBe(0);
     expect(`${second.stdout}${second.stderr}`).toContain("SLOPWEAVER_TURN_READY");
-    expect(readCurrentGenerationTurnMarker({ askIdentity, home })?.kind).toBe("ready");
+    expect((await currentMarker({ askIdentity }))!.kind).toBe("ready");
   });
 
   it("froze through dispatched, withholding the incident's own failed event", () => {

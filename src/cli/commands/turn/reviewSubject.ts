@@ -15,7 +15,7 @@ import { askIdentityFromDispatchId, type FreshDispatchRecord } from "../../../li
 import { currentGenerationDispatchRecord, noDispatchRecordReason } from "../../../live/turn/dispatchStore.js";
 
 import { parseRoutingDecision } from "../../../live/turn/judgement.js";
-
+import type { TurnStores } from "../../../live/turn/ports.js";
 import { reviewPartyName } from "../../../live/turn/review.js";
 
 import type { FreshVisibleSessionRef, RespondDecision } from "../../../live/turn/tier.js";
@@ -58,27 +58,35 @@ export interface ReviewSubject {
 /**
  * The subject for the worker's form — everything comes off the durable dispatch record.
  *
- * @returns the resolved subject, or why the dispatch record could not supply one
+ * @param dispatchId the dispatch token
+ * @param home the resolved state home
+ * @param stores the turn stores the dispatch record and the ask lifecycle are read from
+ * @returns the resolved subject, or why the dispatch record could not supply one (a store outage among them)
  */
-export function dispatchSubject({
+export async function dispatchSubject({
   dispatchId,
   home,
+  stores,
 }: {
   dispatchId: string;
   home: string;
-}): Result<ReviewSubject, TurnCommandError> {
+  stores: TurnStores;
+}): Promise<Result<ReviewSubject, TurnCommandError>> {
   const askIdentity = askIdentityFromDispatchId({ dispatchId });
   if (askIdentity === undefined) {
     return err(TurnCommandErrors.dispatchTokenInvalid({ dispatchId }));
   }
-  const record: FreshDispatchRecord | undefined = currentGenerationDispatchRecord({ askIdentity, home });
+  const current = await currentGenerationDispatchRecord({ askIdentity, home, stores });
+  if (current.isErr()) {
+    return err(TurnCommandErrors.upstreamRefused({ reasons: [current.error.message] }));
+  }
+  const record: FreshDispatchRecord | undefined = current.value;
   if (record === undefined) {
-    return err(
-      TurnCommandErrors.dispatchRecordMissingBecause({
-        dispatchId,
-        reason: noDispatchRecordReason({ askIdentity, home }),
-      }),
-    );
+    const reason = await noDispatchRecordReason({ askIdentity, home, turnRecords: stores.turnRecords });
+    if (reason.isErr()) {
+      return err(TurnCommandErrors.upstreamRefused({ reasons: [reason.error.message] }));
+    }
+    return err(TurnCommandErrors.dispatchRecordMissingBecause({ dispatchId, reason: reason.value }));
   }
   const brief = readBrief({ path: record.briefPath });
   if (brief.isErr()) {

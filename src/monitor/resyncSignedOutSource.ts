@@ -11,6 +11,7 @@ import type { HandRegisterPort } from "../hand/registerPort.js";
 import { type HandRow, isSettledRow } from "../hand/row.js";
 import { readHandRegister } from "../hand/store.js";
 import { err, ok, type Result } from "../lib/result.js";
+import type { RecipeStorePorts } from "../live/automation/ports.js";
 import { readActiveResyncStates } from "../live/resync/activeState.js";
 import { stateHomePaths } from "../stateHome.js";
 
@@ -91,20 +92,23 @@ export async function readSignInCards({
  *
  * @param home the Slopweaver home holding the resync state, the hand register, the pin and the sign-in looks
  * @param register the hand register's door
+ * @param recipe the recipe registers, of which the resync records and the definitions are read
  * @returns the reading, unmeasurable when the hand register itself will not read
  */
 export async function readResyncSignedOut({
   home,
   register,
+  recipe,
 }: {
   home: string;
   register: HandRegisterPort;
+  recipe: RecipeStorePorts;
 }): Promise<MonitorReading> {
-  const paths = stateHomePaths({ home });
   // Only rows that still exist: a retired row's last wall is never met again, so it is not the owner's to clear.
-  const { states, corrupt, definitionProblem } = readActiveResyncStates({
-    definitionsDir: paths.live.recipe.definitionsDir,
-    stateDir: paths.live.recipe.resyncStateDir,
+  const { states, corrupt, definitionProblem } = await readActiveResyncStates({
+    definitions: recipe.definitions,
+    home,
+    resyncState: recipe.resyncState,
   });
   const cards = await readSignInCards({ home, register });
   if (cards.isErr()) {
@@ -127,6 +131,7 @@ export async function readResyncSignedOut({
     blind.push(`the sign-in looks could not be read, so every Datadog or GitHub wall is held: ${probes.error.message}`);
   }
   const blindSpot = blind.length === 0 ? undefined : blind.join("; ");
+  const paths = stateHomePaths({ home });
   return evaluateResyncSignedOut({
     blindSpot,
     cards: cards.value,

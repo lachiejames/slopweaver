@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  EVENTS_TAIL_FLAG_NAMES,
-  eventsTailRequest,
-  parseEventsTailArgs,
-  passesFilters,
-} from "../../../cli/commands/events/tail.js";
-import { resolveStartOffset } from "../../../cli/commands/events/tailStart.js";
+import { EVENTS_TAIL_FLAG_NAMES, eventsTailRequest, parseEventsTailArgs } from "../../../cli/commands/events/tail.js";
+import { passesFilters } from "../../../cli/commands/events/tailDrain.js";
+import { resolveTailStart } from "../../../cli/commands/events/tailStart.js";
 import { EVENTS_TAIL_USAGE } from "../../../cli/commands/events/tailUsage.js";
+import { SupervisorEventStoreErrors } from "../../../events/errors.js";
 import type { ListenerStreamEvent, RecipeStreamEvent } from "../../../events/event.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
+import { inMemorySupervisorEvents, SUPERVISOR_FAKE_NOW } from "../../supervisorEventFake.js";
 
 const home = "/tmp/slopweaver-tail-request";
 
@@ -60,7 +58,7 @@ describe("the flags", () => {
     expect(unwrap(request({ args: ["--cursor", "supervisor"] })).cursorName).toBe("supervisor");
   });
 
-  it("takes an explicit byte offset", () => {
+  it("takes an explicit seq", () => {
     expect(unwrap(request({ args: ["--since", "512"] })).since).toBe(512);
   });
 
@@ -96,7 +94,7 @@ describe("rejections", () => {
     expect(unwrapErr(request({ args: ["--source", "github"] })).length).toBe(1);
   });
 
-  it("refuses a non-numeric offset", () => {
+  it("refuses a non-numeric seq", () => {
     expect(unwrapErr(request({ args: ["--since", "beginning"] })).length).toBe(1);
   });
 
@@ -157,16 +155,74 @@ describe("the help text", () => {
 });
 
 describe("where a run starts reading", () => {
-  it("refuses an unusable cursor name even when --since skips the cursor read, since the run writes it back", () => {
+  it("refuses an unusable cursor name even when --since skips the cursor position, since the run writes it back", async () => {
+    const { port, ledger } = inMemorySupervisorEvents();
     const refusal = unwrapErr(
-      resolveStartOffset({ request: unwrap(request({ args: ["--cursor", "../oops", "--since", "0"] })) }),
+      await resolveTailStart({
+        events: port,
+        request: unwrap(request({ args: ["--cursor", "../oops", "--since", "0"] })),
+      }),
     );
-    expect(refusal.code).toBe("CURSOR_NAME_UNUSABLE");
+    expect(refusal).toStrictEqual(SupervisorEventStoreErrors.nameUnusable({ name: "../oops" }));
+    expect(ledger.store.opened).toBe(0);
   });
 
-  it("starts at --since without reading a usable cursor", () => {
+  it("starts after --since, keeping the named cursor's revision for the write-back", async () => {
+    const { port } = inMemorySupervisorEvents();
+    unwrap(await port.advanceCursor({ afterSeq: 7, expectedRevision: undefined, home, name: "supervisor" }));
     expect(
-      unwrap(resolveStartOffset({ request: unwrap(request({ args: ["--cursor", "supervisor", "--since", "42"] })) })),
-    ).toBe(42);
+      unwrap(
+        await resolveTailStart({
+          events: port,
+          request: unwrap(request({ args: ["--cursor", "supervisor", "--since", "42"] })),
+        }),
+      ),
+    ).toStrictEqual({ afterSeq: 42, cursorRevision: 1 });
+  });
+
+  it("starts after the named cursor's seq when no --since is given", async () => {
+    const { port } = inMemorySupervisorEvents();
+    unwrap(await port.advanceCursor({ afterSeq: 7, expectedRevision: undefined, home, name: "supervisor" }));
+    expect(
+      unwrap(await resolveTailStart({ events: port, request: unwrap(request({ args: ["--cursor", "supervisor"] })) })),
+    ).toStrictEqual({ afterSeq: 7, cursorRevision: 1 });
+  });
+
+  it("starts at the beginning for a name never recorded", async () => {
+    const { port } = inMemorySupervisorEvents();
+    expect(
+      unwrap(await resolveTailStart({ events: port, request: unwrap(request({ args: ["--cursor", "fresh"] })) })),
+    ).toStrictEqual({ afterSeq: 0, cursorRevision: undefined });
+  });
+
+  it("refuses a cursor row that will not decode, unless --since bypasses it", async () => {
+    const { port, cursors } = inMemorySupervisorEvents();
+    unwrap(await port.readTail({ home, limit: 1 }));
+    cursors.store.rows.set("bad", {
+      createdAt: SUPERVISOR_FAKE_NOW,
+      document: { afterSeq: -1 },
+      key: "bad",
+      revision: 1,
+      updatedAt: SUPERVISOR_FAKE_NOW,
+    });
+    expect(
+      unwrapErr(await resolveTailStart({ events: port, request: unwrap(request({ args: ["--cursor", "bad"] })) })),
+    ).toStrictEqual(
+      SupervisorEventStoreErrors.cursorInvalid({ detail: "afterSeq is not a non-negative whole number", name: "bad" }),
+    );
+    expect(
+      unwrap(
+        await resolveTailStart({ events: port, request: unwrap(request({ args: ["--cursor", "bad", "--since", "3"] })) }),
+      ),
+    ).toStrictEqual({ afterSeq: 3, cursorRevision: undefined });
+  });
+
+  it("refuses with the store's own outage, never a position", async () => {
+    const { port, ledger } = inMemorySupervisorEvents();
+    ledger.failNext({ code: "storeUnavailable" });
+    expect(
+      unwrapErr(await resolveTailStart({ events: port, request: unwrap(request({ args: ["--cursor", "supervisor"] })) }))
+        .code,
+    ).toBe("SUPERVISOR_EVENTS_STORE_UNAVAILABLE");
   });
 });

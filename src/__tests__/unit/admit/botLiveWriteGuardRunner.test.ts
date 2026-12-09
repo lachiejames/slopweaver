@@ -1,21 +1,41 @@
 /**
  * `admit/botLiveWriteGuardRunner.ts` — the hook a bot turn meets before a migration or a live write runs. The
  * rule: the bot never runs a migration and never acts on staging or prod unless the owner explicitly
- * asked; another person's request never opens it. Each case runs the real runner over a real temp home.
+ * asked; another person's request never opens it. Each case runs the real runner over a real temp home whose retired
+ * `live/slack/` files the in-memory turn stores import once, as a fresh store would.
  */
-import { chmodSync } from "node:fs";
-
 import { afterEach, describe, expect, it } from "vitest";
 
-import { botLiveWriteRefusal, runBotLiveWriteGuard } from "../../../admit/botLiveWriteGuardRunner.js";
-import { askLifecyclePath } from "../../../live/ask/store.js";
+import { botLiveWriteRefusal, runBotLiveWriteGuard, runBotLiveWriteGuardOver } from "../../../admit/botLiveWriteGuardRunner.js";
+import { AskLedgerErrors } from "../../../live/ask/errors.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../ledgerFake.js";
+import { inMemoryTurnStores } from "../../turnStoresFake.js";
 import { dispatchAsk, ENGINEER, freshHome, OWNER, removeHomes, WORKER_SESSION } from "./botTurnFixture.js";
 
 const dirs: string[] = [];
 
+/** One set of in-memory turn stores per home, so every guard run over one home reads one store. */
+const storesByHome = new Map<string, ReturnType<typeof inMemoryTurnStores>>();
+
+/** How many times the runner built its stores, per home. */
+const opens = new Map<string, number>();
+
 afterEach(() => {
   removeHomes({ dirs });
+  storesByHome.clear();
+  opens.clear();
 });
+
+/** The home's turn stores, made on first use. */
+const storesFor = ({ home }: { home: string }): ReturnType<typeof inMemoryTurnStores> => {
+  const existing = storesByHome.get(home);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const made = inMemoryTurnStores({ now: () => new Date("2026-10-13T03:00:00.000Z") });
+  storesByHome.set(home, made);
+  return made;
+};
 
 const RERUN = "yarn prisma migrate deploy";
 
@@ -36,8 +56,13 @@ const runGuard = async ({
   const lines: string[] = [];
   const env = hatch ? { SLOPWEAVER_ALLOW_BOT_LIVE_WRITE: "1", SLOPWEAVER_HOME: home } : { SLOPWEAVER_HOME: home };
   const payload = JSON.stringify({ session_id: sessionId, tool_input: { command }, tool_name: tool });
-  const code = await runBotLiveWriteGuard({
+  const code = await runBotLiveWriteGuardOver({
     env,
+    openStores: () => {
+      const before = opens.get(home);
+      opens.set(home, before === undefined ? 1 : before + 1);
+      return storesFor({ home }).stores;
+    },
     readStdin: () => Promise.resolve(payload),
     writeError: (line) => {
       lines.push(line);
@@ -82,28 +107,29 @@ describe("runBotLiveWriteGuard — a colleague's ask", () => {
     expect(text).toContain("writes to a live system — kubectl");
   });
 
-  it("holds when the ask log is there but unreadable, rather than reading it as no bot turn", async () => {
+  it("holds when the ask ledger's store cannot be reached, rather than reading it as no bot turn", async () => {
     const home = freshHome({ dirs, ownerUserId: OWNER });
     dispatchAsk({ announcedAs: WORKER_SESSION, asker: ENGINEER, home, messageTs: "1791000005.000100" });
-    const log = askLifecyclePath({ home });
-    chmodSync(log, 0o000);
+    storesFor({ home }).fakes.asks.failNext({ code: "storeUnavailable" });
 
     const held = await runGuard({ command: RERUN, home });
     const read = await runGuard({ command: "yarn prisma migrate status", home });
-    chmodSync(log, 0o600);
 
     expect(held.code).toBe(2);
-    expect(held.text).toContain(`${log} exists but cannot be read`);
-    expect(held.text).toContain("This hold has no escape hatch: make that state readable");
+    expect(held.text).toContain(
+      `cannot be told: ${AskLedgerErrors.storeUnavailable({ doing: "be opened", ledger: "slack-asks", reason: LEDGER_FAKE_OUTAGE_REASON }).message}.`,
+    );
+    expect(held.text).toContain("This hold has no escape hatch: make that state readable (the store reachable)");
     expect(read.code).toBe(0);
   });
 
-  it("lets a read through: the investigation is the job", async () => {
+  it("lets a read through without opening a store: the investigation is the job", async () => {
     const home = freshHome({ dirs, ownerUserId: OWNER });
     dispatchAsk({ announcedAs: WORKER_SESSION, asker: ENGINEER, home, messageTs: "1791000004.000100" });
 
     expect((await runGuard({ command: "yarn prisma migrate status", home })).code).toBe(0);
     expect((await runGuard({ command: "kubectl -n production logs deploy/api --tail 200", home })).code).toBe(0);
+    expect(opens.get(home)).toBe(undefined);
   });
 });
 

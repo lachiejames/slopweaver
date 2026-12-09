@@ -29,8 +29,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { tickNowLine } from "../../../cli/commands/turn/watchNowLine.js";
+import { unwrap } from "../../../lib/result.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -42,7 +44,9 @@ let briefPath: string;
 let decisionPath: string;
 let manifest: ReturnType<typeof materialiseFixture>;
 
-beforeEach(() => {
+const lane = replayStoreLane({ prefix: "inline_turn_silent_card" });
+
+beforeEach(async () => {
   workspace = mkdtempSync(join(tmpdir(), "slop-replay-inline-card-"));
   home = join(workspace, "home");
   manifest = materialiseFixture({ into: home, slug: SLUG });
@@ -56,6 +60,9 @@ beforeEach(() => {
     .map((line) => JSON.parse(line) as { kind: string; decision?: unknown })
     .find((event) => event.kind === "dispatched")!;
   writeFileSync(decisionPath, JSON.stringify(dispatched.decision), "utf8");
+  if (!replayStoreAbsent()) {
+    await lane.select({ home });
+  }
 });
 
 afterEach(() => {
@@ -84,7 +91,7 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   return { status: result.status!, stderr: result.stderr, stdout: result.stdout };
 }
 
-describe("replay: inline-turn-silent-card-19sep", () => {
+describe.skipIf(replayStoreAbsent())("replay: inline-turn-silent-card-19sep", () => {
   it("the inline handoff starts the card's ticker before it asks for an answer", { timeout: 60_000 }, () => {
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--home", home, "--brief", briefPath, "--decision", decisionPath],
@@ -100,13 +107,16 @@ describe("replay: inline-turn-silent-card-19sep", () => {
     expect(compose).toBeGreaterThan(ticker);
   });
 
-  it("the ticker's card says how long the owner had waited when they looked", () => {
-    const line = tickNowLine({
-      activity: { callsSoFar: 0, latest: undefined },
-      askIdentity: manifest.ask,
-      home,
-      nowIso: manifest.replayNowIso,
-    });
+  it("the ticker's card says how long the owner had waited when they looked", async () => {
+    const line = unwrap(
+      await tickNowLine({
+        activity: { callsSoFar: 0, latest: undefined },
+        askIdentity: manifest.ask,
+        home,
+        nowIso: manifest.replayNowIso,
+        stores: replayStores(),
+      }),
+    );
 
     expect(manifest.replayNowIso).toBe("2026-09-19T03:45:00.000Z");
     expect(line).toBe("now: still working, 22m");

@@ -294,7 +294,7 @@ export async function resolveAllMentions({
  * a finding is told where findings go before it is told what their DM carries, and a post to their DM that declares
  * no purpose is told that before it is told it asked them something.
  */
-function firstDestinationRefusal({
+async function firstDestinationRefusal({
   artifact,
   cardOptions,
   deps,
@@ -304,21 +304,25 @@ function firstDestinationRefusal({
   cardOptions: SlackCardOptions;
   deps: CardAdmissionDeps;
   formKind: ParsedFormOfKind["formKind"];
-}): readonly string[] {
+}): Promise<readonly string[]> {
   const { channel, home } = cardOptions;
   const promptChannel = deps.promptChannel({ home });
   const promptChannelErrors = automationPromptChannelRefusal({ channel, formKind, promptChannel });
   if (promptChannelErrors.length > 0) {
     return promptChannelErrors;
   }
+  const approved = await deps.approvedScheduledChannels({ home });
+  // An unread register approves nothing — the refusing direction — and a refusal it causes says why.
   const scheduledPostErrors = scheduledPostChannelRefusal({
-    approvedChannels: deps.approvedScheduledChannels({ home }),
+    approvedChannels: approved.isOk() ? approved.value : [],
     channel,
     idempotencyKey: cardOptions.idempotencyKey,
     promptChannel,
   });
   if (scheduledPostErrors.length > 0) {
-    return scheduledPostErrors;
+    return approved.isOk()
+      ? scheduledPostErrors
+      : [...scheduledPostErrors, `the recipe rows' channel approvals could not be read: ${approved.error}`];
   }
   const ownerUserId = deps.ownerUserId({ home });
   // Owner rule: a finding goes to the channel and thread they approved on its card, never a DM.
@@ -398,7 +402,7 @@ export async function admittedCardOrRefusals({
     return err(parsed.error);
   }
   const { artifact, formKind } = parsed.value;
-  const destinationErrors = firstDestinationRefusal({ artifact, cardOptions, deps, formKind });
+  const destinationErrors = await firstDestinationRefusal({ artifact, cardOptions, deps, formKind });
   if (destinationErrors.length > 0) {
     return err(SlackDeliveryErrors.upstreamRefused({ reasons: destinationErrors }));
   }

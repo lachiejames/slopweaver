@@ -13,6 +13,7 @@ import { type AskIdentity, askIdentityOf } from "../../../live/ask/identity.js";
 import { appendAskLifecycleEvent, capturedAskFor } from "../../../live/ask/store.js";
 import type { TurnRoutingBrief } from "../../../live/turn/brief.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import type { ReadOnlyTask } from "../../../live/turn/subagent.js";
 import { leaseExpiryFromNow, type RespondDecision } from "../../../live/turn/tier.js";
 import type { HarnessName } from "../../../sessionHarness/harnessName.js";
@@ -83,8 +84,43 @@ function printCardClock({
   }
 }
 
+/**
+ * Record a handed-back tier's `dispatched` event, refusing when the ask ledger will not take it — a tier handed
+ * back with no dispatch recorded would leave the sweep reading the ask as never routed.
+ *
+ * @param askIdentity the ask being dispatched
+ * @param decision the validated `respond` decision
+ * @param home the resolved state home
+ * @param leaseExpiresAt the lease this dispatch is recorded under
+ * @param stores the turn stores
+ * @param tier which handed-back tier
+ * @returns the refusal's exit code, or `undefined` once recorded
+ */
+async function recordHandedBackDispatch({
+  askIdentity,
+  decision,
+  home,
+  leaseExpiresAt,
+  stores,
+  tier,
+}: {
+  askIdentity: AskIdentity;
+  decision: RespondDecision;
+  home: string;
+  leaseExpiresAt: string;
+  stores: TurnStores;
+  tier: "inline" | "read-only-subagent";
+}): Promise<number | undefined> {
+  const appended = await appendAskLifecycleEvent({
+    asks: stores.askLedgers.asks,
+    event: { ...askIdentity, decision, kind: "dispatched", leaseExpiresAt, tier, tsIso: new Date().toISOString() },
+    home,
+  });
+  return appended.isErr() ? refuse({ code: EXIT_ERROR, errors: [appended.error.message] }) : undefined;
+}
+
 /** Handle the `inline` tier: record it, hand the next command straight back. */
-function handleInline({
+async function handleInline({
   askIdentity,
   briefPath,
   card,
@@ -92,6 +128,7 @@ function handleInline({
   decisionPath,
   home,
   leaseExpiresAt,
+  stores,
 }: {
   askIdentity: AskIdentity;
   briefPath: string;
@@ -100,18 +137,12 @@ function handleInline({
   decisionPath: string;
   home: string;
   leaseExpiresAt: string;
-}): number {
-  appendAskLifecycleEvent({
-    event: {
-      ...askIdentity,
-      decision,
-      kind: "dispatched",
-      leaseExpiresAt,
-      tier: "inline",
-      tsIso: new Date().toISOString(),
-    },
-    home,
-  });
+  stores: TurnStores;
+}): Promise<number> {
+  const refused = await recordHandedBackDispatch({ askIdentity, decision, home, leaseExpiresAt, stores, tier: "inline" });
+  if (refused !== undefined) {
+    return refused;
+  }
   logger.out({ line: `the live progress card for this ask is ${askIdentity.channel}/${card.workingTs}` });
   printCardClock({ briefPath, home, tier: "inline" });
   logger.out({ line: "inline — compose the answer now, from context and judgement alone, then run:" });
@@ -122,7 +153,7 @@ function handleInline({
 }
 
 /** Handle the FIRST `read-only-subagent` call: record it, hand back the task to run natively. */
-function handleReadOnlySubagentFirstCall({
+async function handleReadOnlySubagentFirstCall({
   askIdentity,
   briefPath,
   card,
@@ -131,6 +162,7 @@ function handleReadOnlySubagentFirstCall({
   home,
   leaseExpiresAt,
   question,
+  stores,
 }: {
   askIdentity: AskIdentity;
   briefPath: string;
@@ -140,18 +172,19 @@ function handleReadOnlySubagentFirstCall({
   home: string;
   leaseExpiresAt: string;
   question: string;
-}): number {
-  appendAskLifecycleEvent({
-    event: {
-      ...askIdentity,
-      decision,
-      kind: "dispatched",
-      leaseExpiresAt,
-      tier: "read-only-subagent",
-      tsIso: new Date().toISOString(),
-    },
+  stores: TurnStores;
+}): Promise<number> {
+  const refused = await recordHandedBackDispatch({
+    askIdentity,
+    decision,
     home,
+    leaseExpiresAt,
+    stores,
+    tier: "read-only-subagent",
   });
+  if (refused !== undefined) {
+    return refused;
+  }
   const task: ReadOnlyTask = { ask: askIdentity, instructions: subagentInstructionsFor({ decision, question }) };
   logger.out({ line: `the live progress card for this ask is ${askIdentity.channel}/${card.workingTs}` });
   printCardClock({ briefPath, home, tier: "read-only-subagent" });
@@ -178,15 +211,28 @@ function handleReadOnlySubagentFirstCall({
  *
  * @param askIdentity the ask just dispatched
  * @param home the resolved state home
+ * @param stores the turn stores the captured ask is read from
  */
 async function convergeDispatchedReaction({
   askIdentity,
   home,
+  stores,
 }: {
   askIdentity: AskIdentity;
   home: string;
+  stores: TurnStores;
 }): Promise<void> {
-  const entry = capturedAskFor({ channel: askIdentity.channel, home, messageTs: askIdentity.messageTs });
+  const captured = await capturedAskFor({
+    asks: stores.askLedgers.asks,
+    channel: askIdentity.channel,
+    home,
+    messageTs: askIdentity.messageTs,
+  });
+  if (captured.isErr()) {
+    logger.error({ msg: `turn dispatch: the reaction was not converged — ${captured.error.message}` });
+    return;
+  }
+  const entry = captured.value;
   if (entry === undefined) {
     return;
   }
@@ -216,6 +262,7 @@ async function convergeDispatchedReaction({
  * @param harness where a `fresh-visible-session` worker opens; the other two tiers open nothing
  * @param home the resolved state home
  * @param leaseExpiresAt the freshly minted lease this dispatch is recorded under
+ * @param stores the turn stores
  * @returns the process exit code
  */
 async function runTier({
@@ -228,6 +275,7 @@ async function runTier({
   harness,
   home,
   leaseExpiresAt,
+  stores,
 }: {
   askIdentity: AskIdentity;
   brief: TurnRoutingBrief;
@@ -238,9 +286,10 @@ async function runTier({
   harness: HarnessName;
   home: string;
   leaseExpiresAt: string;
+  stores: TurnStores;
 }): Promise<number> {
   if (decision.tier === "inline") {
-    return handleInline({ askIdentity, briefPath, card, decision, decisionPath, home, leaseExpiresAt });
+    return handleInline({ askIdentity, briefPath, card, decision, decisionPath, home, leaseExpiresAt, stores });
   }
   if (decision.tier === "read-only-subagent") {
     return handleReadOnlySubagentFirstCall({
@@ -252,6 +301,7 @@ async function runTier({
       home,
       leaseExpiresAt,
       question: brief.question,
+      stores,
     });
   }
   return handleFreshVisibleSession({
@@ -264,6 +314,7 @@ async function runTier({
     leaseExpiresAt,
     question: brief.question,
     routingInput: brief.routingInput,
+    stores,
     userId: brief.userId,
   });
 }
@@ -272,6 +323,7 @@ async function runTier({
  * The initial (`--brief --decision`, no `--subagent-report`) mode: judge, then execute or hand back.
  *
  * @param harness where a `fresh-visible-session` worker opens — `--harness`, defaulted by the shared parser
+ * @param stores the turn stores, built once by the verb's composition root
  * @returns the process exit code
  */
 export async function runInitial({
@@ -279,13 +331,15 @@ export async function runInitial({
   decisionPath,
   harness,
   home,
+  stores,
 }: {
   briefPath: string;
   decisionPath: string;
   harness: HarnessName;
   home: string;
+  stores: TurnStores;
 }): Promise<number> {
-  const loaded = loadedAndAdmitted({ briefPath, decisionPath, home });
+  const loaded = await loadedAndAdmitted({ briefPath, decisionPath, home, stores });
   if ("code" in loaded) {
     return loaded.code;
   }
@@ -293,7 +347,7 @@ export async function runInitial({
   const askIdentity = askIdentityOf({ source: brief });
   const parsed = loaded.decision;
   if (parsed.response === "no-response" || parsed.response === "for-a-human") {
-    return handleNoResponse({ brief, decision: parsed, home });
+    return handleNoResponse({ brief, decision: parsed, home, stores });
   }
   const admissible = admissibleRespondDecision({ decision: parsed, routingInput: brief.routingInput });
   if (admissible.isErr()) {
@@ -301,7 +355,7 @@ export async function runInitial({
   }
   // BEFORE the lease is minted and before any worker is handed anything: an ask that cannot be shown live
   // progress is not dispatched at all. `./ensureCard.ts` carries the measured incident this closes.
-  const card = await ensureLiveCard({ brief, deps: liveCardDeps({ brief, briefPath, home }) });
+  const card = await ensureLiveCard({ brief, deps: liveCardDeps({ brief, briefPath, home, stores }) });
   if (card.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: [card.error.message] });
   }
@@ -317,6 +371,7 @@ export async function runInitial({
     harness,
     home,
     leaseExpiresAt,
+    stores,
   });
   // The SELF-RECOVERY half of the phantom-reaction fix, and the one call site that covers all three tiers.
   //
@@ -329,7 +384,7 @@ export async function runInitial({
   // Measured on one ask: without this, a re-dispatch left the warning a phantom finding had correctly raised
   // standing over a live worker for 43 minutes. See `../../../live/turn/reactionState.ts`.
   if (code === EXIT_OK) {
-    await convergeDispatchedReaction({ askIdentity, home });
+    await convergeDispatchedReaction({ askIdentity, home, stores });
   }
   return code;
 }
@@ -337,6 +392,7 @@ export async function runInitial({
 /**
  * Load the brief and decision for `--subagent-report` mode, then dispatch to {@link handleSubagentReport}.
  *
+ * @param stores the turn stores, built once by the verb's composition root
  * @returns the process exit code
  */
 export async function runSubagentReportMode({
@@ -344,11 +400,13 @@ export async function runSubagentReportMode({
   decisionPath,
   home,
   reportPath,
+  stores,
 }: {
   briefPath: string;
   decisionPath: string;
   home: string;
   reportPath: string;
+  stores: TurnStores;
 }): Promise<number> {
   const briefResult = readBrief({ path: briefPath });
   if (briefResult.isErr()) {
@@ -381,5 +439,6 @@ export async function runSubagentReportMode({
     decisionPath,
     home,
     reportPath,
+    stores,
   });
 }

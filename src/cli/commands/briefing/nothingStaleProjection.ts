@@ -29,6 +29,7 @@ import { type HomeCacheError, type HomeCachePaths, homeCachePaths } from "../../
 import { err, type Result } from "../../../lib/result.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { loadLiftedRecipeDefinitions } from "../../../live/automation/definitionStore.js";
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import { holdStands } from "../../../live/automation/failureHold.js";
 import type { LiveHygienePaths } from "../../../live/hygiene/paths.js";
 import type { HygieneDocumentRead } from "../../../live/hygiene/reportRead.js";
@@ -193,18 +194,29 @@ function readRunReceipts({
 
 /**
  * This home's installed definitions in their LIFTED view — the one the scheduler decides firing by, so a
- * failure hold whose finding is settled reads as lifted here too — or why the directory would not list. A file
+ * failure hold whose finding is settled reads as lifted here too — or why the register would not read. A row
  * that does not parse is simply not a row here; the row it held reads as missing, which names it.
  *
  * @param home the state home whose definitions and board are read
+ * @param recipe the definitions and retirement registers
  * @returns the definitions, or the reason
  */
-function installedRows({ home }: { readonly home: string }): InstalledRows {
-  const roster = loadLiftedRecipeDefinitions({ home });
-  if (roster.directoryError !== null) {
-    return { reason: roster.directoryError };
+async function installedRows({
+  home,
+  recipe,
+}: {
+  readonly home: string;
+  readonly recipe: Pick<RecipeStorePorts, "definitions" | "retirements">;
+}): Promise<InstalledRows> {
+  const roster = await loadLiftedRecipeDefinitions({
+    definitions: recipe.definitions,
+    home,
+    retirements: recipe.retirements,
+  });
+  if (roster.isErr()) {
+    return { reason: roster.error.message };
   }
-  return { definitions: roster.definitions };
+  return { definitions: roster.value.definitions };
 }
 
 /**
@@ -295,15 +307,18 @@ function readFindings({
  *
  * @param home the state home to read
  * @param nowIso the instant the section is read at — the page's own ready instant
+ * @param recipe the definitions and retirement registers the installed rows are read through
  * @returns the validated section, or the refusal naming why it could not render whole
  */
-export function gatherNothingStaleSection({
+export async function gatherNothingStaleSection({
   home,
   nowIso,
+  recipe,
 }: {
   readonly home: string;
   readonly nowIso: string;
-}): Result<BriefingSection, NothingStaleSectionError> {
+  readonly recipe: Pick<RecipeStorePorts, "definitions" | "retirements">;
+}): Promise<Result<BriefingSection, NothingStaleSectionError>> {
   const homePaths = stateHomePaths({ home });
   const cache = homeCachePaths({ home });
   const owed = readSlackOwedDocument({ home }).map((document) => ({
@@ -321,7 +336,7 @@ export function gatherNothingStaleSection({
     ? readRunReceipts({ rows: landing.value.document.rows, runsDir: homePaths.runs })
     : new Map<string, RunReceipt>();
   const { findings, census } = readSweepPair({ cache, home });
-  const installed = installedRows({ home });
+  const installed = await installedRows({ home, recipe });
   return projectNothingStale({
     inputs: {
       board: inputOf({

@@ -10,6 +10,7 @@
  * Safe to run on a schedule, and that is the whole design: the decision reads no clock, so a set that has
  * not changed can be looked at every fifteen minutes forever and the owner is never pinged twice about it.
  */
+import { err, ok, type Result } from "#lib/result.js";
 import { macosOnly, raiseHandNote } from "../../../hand/note/raise.js";
 import { buildPushNotice } from "../../../hand/push/notice.js";
 import {
@@ -23,8 +24,9 @@ import { sendPushNotice } from "../../../hand/push/send.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import type { HandStep } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
+import { type AskLifecyclePort, type SlackAskLedgers, slackAskLedgers } from "../../../live/ask/ports.js";
 import { blockedAsks } from "../../../live/turn/blockedOnHuman.js";
 import { noteKeptDown } from "../../../monitor/kindAnswerGate.js";
 import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
@@ -51,23 +53,34 @@ import { pushPassInputs } from "./pushAwake.js";
  * A `ready-to-resume` row is deliberately NOT a subject: the owner has already done that one, and what is owed is a
  * re-dispatch by a session rather than anything of the owner's.
  *
- * An absent or unreadable ask log yields NO subjects rather than a failure — `readAskLifecycleText` answers
- * the empty string for both, and this lane treats that as "nothing waiting". That is the conservative
- * reading rather than a gap: the lane can only ever ADD a notification, so a missing input makes it quieter
- * instead of making it guess, exactly as `../../../briefing/blockedAsks.ts` reasons about the same log.
+ * A home that never captured an ask yields NO subjects. A ledger the store cannot give is a refusal: the verb ends
+ * with the ledger's message rather than push as though nothing waited.
  *
+ * @param asks the ask lifecycle port
  * @param home the state home
- * @returns the waiting asks, as premises
+ * @returns the waiting asks, as premises, or the ledger's refusal
  */
-export function waitingAskPremises({ home }: { home: string }): readonly WaitingAskPremise[] {
-  const parsed = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
-  return blockedAsks({ folded: foldAskLifecycle({ events: parsed.events }) })
-    .filter((ask) => ask.standing === "waiting" && ask.blocked.need !== "other")
-    .map((ask) => ({
-      headline: ask.blocked.what,
-      id: `${ask.channel}/${ask.messageTs}`,
-      kind: ask.blocked.need === "sign-in" ? ("sign-in" as const) : ("go-ahead" as const),
-    }));
+export async function waitingAskPremises({
+  asks,
+  home,
+}: {
+  asks: AskLifecyclePort;
+  home: string;
+}): Promise<Result<readonly WaitingAskPremise[], AskLedgerError>> {
+  const text = await asks.readAll({ home });
+  if (text.isErr()) {
+    return err(text.error);
+  }
+  const parsed = parseAskLifecycleLog({ text: text.value });
+  return ok(
+    blockedAsks({ folded: foldAskLifecycle({ events: parsed.events }) })
+      .filter((ask) => ask.standing === "waiting" && ask.blocked.need !== "other")
+      .map((ask) => ({
+        headline: ask.blocked.what,
+        id: `${ask.channel}/${ask.messageTs}`,
+        kind: ask.blocked.need === "sign-in" ? ("sign-in" as const) : ("go-ahead" as const),
+      })),
+  );
 }
 
 /**
@@ -95,16 +108,25 @@ export function outstandingSubjects({
 /**
  * Run `hand push` against injected seams.
  *
+ * @param askLedgers the Slack ask ledgers the waiting asks are read from
  * @param rest the argv tail after `hand push`
  * @param deps everything the verb touches outside itself
  * @returns the process exit code
  */
-export async function runHandPush({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
+export async function runHandPush({
+  askLedgers,
+  rest,
+  deps,
+}: {
+  askLedgers: SlackAskLedgers;
+  rest: readonly string[];
+  deps: HandDeps;
+}): Promise<number> {
   const gated = refuseRunnerOnStandingRuling({ noun: "hand", rest, verb: "push" });
   if (gated !== undefined) {
     return gated;
   }
-  return pushPass({ deps, rest });
+  return pushPass({ askLedgers, deps, rest });
 }
 
 /** Answer `--help`, or parse the argv: an exit code when the verb ends here, else the parsed flags. */
@@ -131,7 +153,15 @@ function pushFlags({
 }
 
 /** One `hand push` pass, past the ruling gate {@link runHandPush} asks first. */
-async function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
+async function pushPass({
+  askLedgers,
+  rest,
+  deps,
+}: {
+  askLedgers: SlackAskLedgers;
+  rest: readonly string[];
+  deps: HandDeps;
+}): Promise<number> {
   const values = pushFlags({ deps, rest });
   if (typeof values === "number") {
     return values;
@@ -164,7 +194,12 @@ async function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDep
   }
   const { before, pressFaulted, steps } = inputs.value;
   const faulted = ({ code }: { code: number }): number => (pressFaulted ? EXIT_ERROR : code);
-  const outstanding = outstandingSubjects({ asks: waitingAskPremises({ home: resolvedHome }), steps });
+  const waiting = await waitingAskPremises({ asks: askLedgers.asks, home: resolvedHome });
+  if (waiting.isErr()) {
+    deps.writeDiagnostic(`hand push: ${waiting.error.message}`);
+    return EXIT_ERROR;
+  }
+  const outstanding = outstandingSubjects({ asks: waiting.value, steps });
   const decision = decidePush({ before, outstanding });
   if (values["dry-run"] === true) {
     return faulted({
@@ -380,5 +415,6 @@ function report({
 
 /** `slopweaver hand push`. */
 export const handPushCommand = defineCommand({
-  run: (argv) => runHandPush({ deps: productionHandDeps(), rest: argv.slice(VERB_ARG_OFFSET) }),
+  run: (argv) =>
+    runHandPush({ askLedgers: slackAskLedgers(), deps: productionHandDeps(), rest: argv.slice(VERB_ARG_OFFSET) }),
 });

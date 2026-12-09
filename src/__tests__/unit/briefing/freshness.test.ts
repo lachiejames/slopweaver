@@ -334,7 +334,12 @@ describe("a stored record that is there but corrupt", () => {
     expect(text).toContain(`last success unknown: ${corrupt.message}`);
   });
 
-  it("marks every row unreadable when the directory holding the records cannot be listed", () => {
+  it("marks every row unreadable when the store holding the records cannot be read", () => {
+    const outage = ResyncErrors.storeUnavailable({
+      doing: "be opened",
+      reason: "connect ECONNREFUSED",
+      register: "resync-state",
+    });
     const projection = projectFreshness({
       nowIso: NOW,
       observations: fresh,
@@ -342,13 +347,12 @@ describe("a stored record that is there but corrupt", () => {
       policies,
       registered: allIds,
       states: new Map(),
-      unreadable: [ResyncErrors.stateDirUnreadable({ detail: "EACCES", stateDir: "/state/resync" })],
+      unreadable: [outage],
     });
-    expect(projection.rows.map((row) => row.recordUnreadable)).toEqual([
-      "the resync state directory /state/resync is there but cannot be listed (EACCES) — restore its permissions or the target of its link so its records read again; moving it aside starts every target's history over",
-      "the resync state directory /state/resync is there but cannot be listed (EACCES) — restore its permissions or the target of its link so its records read again; moving it aside starts every target's history over",
-      "the resync state directory /state/resync is there but cannot be listed (EACCES) — restore its permissions or the target of its link so its records read again; moving it aside starts every target's history over",
-    ]);
+    const said =
+      "the store could not be opened for the resync-state register: connect ECONNREFUSED — nothing was read from or " +
+      "written to the retired file; run `slopweaver store status`";
+    expect(projection.rows.map((row) => row.recordUnreadable)).toEqual([said, said, said]);
   });
 });
 

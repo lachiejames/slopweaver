@@ -14,7 +14,7 @@
  * "the run stamps would not open". The briefing can afford that — its gate can only ever add a refusal. A
  * monitor cannot: a monitor that reads "could not look" as "nothing is wrong" settles every open card and
  * then stays silent forever, which is exactly the silence this join exists to end. So an unreadable run-stamp
- * store is an `err`, a definition file that would not parse is carried in `rejected`, and each caller decides
+ * store is an `err`, a definition row that would not parse is carried in `rejected`, and each caller decides
  * what that means for its own surface.
  *
  * A `MISSED` row's detail is then explained from the supervisor's own tick ledger (`./supervisorStops.ts`): with no
@@ -31,28 +31,30 @@
  */
 import { err, ok, type Result } from "#lib/result.js";
 
-import { stateHomePaths } from "../../stateHome.js";
-
 import type { RecipeDefinition } from "./definition.js";
 import { judgeRecipeDue } from "./definitionDue.js";
+import type { RecipeDefinitionPort } from "./definitionPort.js";
+import type { DefinitionRunPort } from "./definitionRunPort.js";
 import { type RecipeDefinitionRun, readRecipeDefinitionRuns } from "./definitionRunStore.js";
 import { loadRecipeDefinitions } from "./definitionStore.js";
+import { recipeErrorLines } from "./errors.js";
 import { holderAliveFor, type ProcessAlive, recipeHolderAlive } from "./holderLiveness.js";
 import { type CurrentSlotHold, type SilenceCandidate, type SilentRow, silentRows } from "./silentRows.js";
 import { judgeSlotAttempt, type RecipeSlotAttempt, type RecipeSlotOutcome } from "./slotAttempt.js";
+import type { RecipeSlotAttemptPort } from "./slotAttemptPort.js";
 import { readSlotAttempt } from "./slotLedger.js";
 import { steerFor } from "./steers.js";
 import { explainSilentRows } from "./supervisorStops.js";
 
 /** What one read of the recipe stores found. */
 export interface SilentRecipeReading {
-  /** How many definition files parsed, live or not — zero means there was nothing on disk to judge. */
+  /** How many definition rows parsed, live or not — zero means there was nothing in the store to judge. */
   readonly definitions: number;
   /** How many of those are live: enabled and under no uncleared hold. */
   readonly eligibleRows: number;
   /** The live rows that have gone quiet past their own threshold, worst first. */
   readonly silent: readonly SilentRow[];
-  /** Every definition file that could not become a row, as `<file>: <why>` — a row nobody can judge. */
+  /** Every definition row that could not be read, as `<recipeId>.json: <why>` — a row nobody can judge. */
   readonly rejected: readonly string[];
 }
 
@@ -67,20 +69,87 @@ export interface SilentRecipeReading {
  * @param home the state home whose slot ledger is read
  * @returns that firing's ledger row, or `null`
  */
-export function storedSlotAttempt({
+export async function storedSlotAttempt({
   home,
   recipeId,
   slotIso,
+  slotAttempts,
 }: {
   home: string;
   recipeId: string;
   slotIso: string;
-}): RecipeSlotAttempt | null {
-  const stored = readSlotAttempt({ home, recipeId, slotIso });
+  slotAttempts: RecipeSlotAttemptPort;
+}): Promise<RecipeSlotAttempt | null> {
+  const stored = await readSlotAttempt({ home, recipeId, slotAttempts, slotIso });
   if (stored.isErr()) {
     return null;
   }
   return stored.value;
+}
+
+/** The key a prefetched firing is looked up under. */
+function firingKey({ recipeId, slotIso }: { recipeId: string; slotIso: string }): string {
+  return JSON.stringify([recipeId, slotIso]);
+}
+
+/**
+ * Every firing {@link silentRowsAmong} will ask about, read from the ledger ONCE, as the synchronous lookup that
+ * judgement takes. Which firings it asks about follows from the definitions, the run stamps and the clock alone —
+ * never from what a lookup answers — so a dry pass that only records the questions names exactly the reads the real
+ * pass makes: each current firing, and each run stamp's watermark firing.
+ *
+ * @param home the state home whose slot ledger is read
+ * @param slotAttempts the slot ledger's port
+ * @param definitions the rows being judged
+ * @param runs every row's run stamp
+ * @param nowIso the instant the judgement runs at
+ * @param processAlive the probe the judgement checks a holder with
+ * @returns one firing of one row, or `null` when nothing attempted it or it would not read
+ */
+export async function prefetchedSlotAttempts({
+  home,
+  slotAttempts,
+  definitions,
+  runs,
+  nowIso,
+  processAlive,
+}: {
+  home: string;
+  slotAttempts: RecipeSlotAttemptPort;
+  definitions: readonly RecipeDefinition[];
+  runs: Readonly<Record<string, RecipeDefinitionRun>>;
+  nowIso: string;
+  processAlive: ProcessAlive;
+}): Promise<(args: { recipeId: string; slotIso: string }) => RecipeSlotAttempt | null> {
+  const wanted = new Map<string, { recipeId: string; slotIso: string }>();
+  silentRowsAmong({
+    definitions,
+    nowIso,
+    processAlive,
+    runs,
+    slotAttemptFor: (firing) => {
+      wanted.set(firingKey(firing), firing);
+      return null;
+    },
+    stampedOutcomeFor: ({ recipeId, run }) => {
+      wanted.set(firingKey({ recipeId, slotIso: run.watermarkIso }), { recipeId, slotIso: run.watermarkIso });
+      return null;
+    },
+  });
+  const read = new Map<string, RecipeSlotAttempt>();
+  for (const [key, firing] of wanted) {
+    const stored = await storedSlotAttempt({ ...firing, home, slotAttempts });
+    if (stored !== null) {
+      read.set(key, stored);
+    }
+  }
+  return (firing) => {
+    const stored = read.get(firingKey(firing));
+    if (stored === undefined) {
+      return null;
+    }
+    return stored;
+  };
 }
 
 /**
@@ -172,45 +241,64 @@ function failureHoldIgnored({ definition }: { definition: RecipeDefinition }): R
  * @param home the state home whose recipe store, run stamps and slot ledger are read
  * @param nowIso the instant every row's due-ness and period are judged at
  * @param processAlive the probe a held firing's holder is checked with — the real `kill(pid, 0)` unless a test passes one
- * @returns the reading, or one line per reason the run stamps could not be read
+ * @param definitions the definitions register's port
+ * @param definitionRuns the run stamps' port
+ * @param slotAttempts the slot ledger's port
+ * @returns the reading, or one line per reason the definitions or the run stamps could not be read
  */
-export function readSilentRecipeRows({
+export async function readSilentRecipeRows({
   home,
   nowIso,
   processAlive = recipeHolderAlive,
+  definitions,
+  definitionRuns,
+  slotAttempts,
 }: {
   home: string;
   nowIso: string;
   processAlive?: ProcessAlive | undefined;
-}): Result<SilentRecipeReading> {
-  const paths = stateHomePaths({ home });
+  definitions: RecipeDefinitionPort;
+  definitionRuns: DefinitionRunPort;
+  slotAttempts: RecipeSlotAttemptPort;
+}): Promise<Result<SilentRecipeReading>> {
   // The STORED view: a failure hold is set aside whatever its finding says, and the owner's own hold never reads
   // the board, so the lifted view would cost a board read per held row and change nothing.
-  const roster = loadRecipeDefinitions({ board: null, directory: paths.live.recipe.definitionsDir });
-  const runs = readRecipeDefinitionRuns({ path: paths.live.recipe.definitionRunsJson });
+  const roster = await loadRecipeDefinitions({ board: null, definitions, home });
+  if (roster.isErr()) {
+    return err(recipeErrorLines({ error: roster.error }));
+  }
+  const runs = await readRecipeDefinitionRuns({ definitionRuns, home });
   if (runs.isErr()) {
     return err(runs.error);
   }
-  const among = silentRowsAmong({
-    definitions: roster.definitions,
+  const lookup = await prefetchedSlotAttempts({
+    definitions: roster.value.definitions,
+    home,
     nowIso,
     processAlive,
     runs: runs.value,
-    slotAttemptFor: ({ recipeId, slotIso }) => storedSlotAttempt({ home, recipeId, slotIso }),
-    // One file per firing under a hashed name, so only the watermark's firing is read here: a stamp written by an
+    slotAttempts,
+  });
+  const among = silentRowsAmong({
+    definitions: roster.value.definitions,
+    nowIso,
+    processAlive,
+    runs: runs.value,
+    slotAttemptFor: lookup,
+    // One row per firing under a hashed key, so only the watermark's firing is read here: a stamp written by an
     // older firing settling late matches nothing and reads as unknown, never as worked.
     stampedOutcomeFor: ({ recipeId, run }) => {
-      const stored = readSlotAttempt({ home, recipeId, slotIso: run.watermarkIso });
-      if (stored.isErr() || stored.value === null) {
+      const stored = lookup({ recipeId, slotIso: run.watermarkIso });
+      if (stored === null) {
         return null;
       }
-      return stampedOutcomeOf({ attempts: [stored.value], run });
+      return stampedOutcomeOf({ attempts: [stored], run });
     },
   });
   return ok({
-    definitions: roster.definitions.length,
+    definitions: roster.value.definitions.length,
     eligibleRows: among.eligibleRows,
-    rejected: roster.rejected.map((rejected) => `${rejected.file}: ${rejected.error.message}`),
+    rejected: roster.value.rejected.map((rejected) => `${rejected.file}: ${rejected.error.message}`),
     silent: explainSilentRows({ home, rows: among.silent }).rows,
   });
 }

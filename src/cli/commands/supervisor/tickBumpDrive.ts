@@ -9,9 +9,10 @@
  * Two hand-built shapes this cannot see, and it reads both as an absent row: a drive row stored under another file
  * name and rejected, whose repository nothing in the rejection names; and a definitions directory that is a dangling
  * symlink, which `definitionStore.ts` reads as absent because it treats every `ENOENT` as a fresh install. Closing
- * the second is that store telling a missing path from a broken one, for every reader. A runs file that is present
- * and unreadable judges every stored drive row as never run, which is DUE, so those repositories are left to the
- * automation pass — exactly what `automation due` itself does with that file. Both print why.
+ * the second is that store telling a missing path from a broken one, for every reader. A runs register that will not
+ * read (a row that will not decode, or a store that cannot be reached) judges every stored drive row as never run,
+ * which is DUE, so those repositories are left to the automation pass — exactly what `automation due` itself does
+ * with that register. Both print why.
  */
 import { judgeRecipeDefinitions } from "../../../live/automation/definitionDue.js";
 import {
@@ -21,7 +22,7 @@ import {
 } from "../../../live/automation/definitionRunStore.js";
 import { loadLiftedRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { latestFiringAtOrBefore } from "../../../live/automation/firingCalculus.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import {
   type BumpDriveCover,
   bumpDriveCovers,
@@ -52,29 +53,37 @@ export interface TickBumpDriveSelection {
  *   held to (`../../../supervisor/scratch/tickConfinement.ts`)
  * @param landingRepos the seat's landing repositories
  * @param nowIso the tick's instant, which each row's cadence is judged against
+ * @param recipe the recipe registers the rows' runs are read from
  * @returns the repositories to drive and the lines saying why each was or was not
  */
-export function tickBumpDriveSelection({
+export async function tickBumpDriveSelection({
   home,
   landingRepos,
   nowIso,
+  recipe,
 }: {
   home: string;
   landingRepos: readonly string[];
   nowIso: string;
-}): TickBumpDriveSelection {
+  recipe: RecipeStorePorts;
+}): Promise<TickBumpDriveSelection> {
   if (landingRepos.length === 0) {
     return { lines: [], repos: [] };
   }
-  const roster = loadLiftedRecipeDefinitions({ home });
-  if (roster.directoryError !== null) {
+  const lifted = await loadLiftedRecipeDefinitions({
+    definitions: recipe.definitions,
+    home,
+    retirements: recipe.retirements,
+  });
+  if (lifted.isErr()) {
     return {
       lines: [
-        `bump-drive: driving no repository — ${roster.directoryError}, so an absent row cannot be told from a due one`,
+        `bump-drive: driving no repository — ${lifted.error.message}, so an absent row cannot be told from a due one`,
       ],
       repos: [],
     };
   }
+  const roster = lifted.value;
   const unreadDrives = roster.rejected.filter((rejected) => rejected.file.startsWith(DRIVE_FILE_PREFIX));
   if (unreadDrives.length > 0) {
     const files = unreadDrives.map((rejected) => rejected.file).join(", ");
@@ -85,7 +94,7 @@ export function tickBumpDriveSelection({
       repos: [],
     };
   }
-  const runsRead = readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson });
+  const runsRead = await readRecipeDefinitionRuns({ definitionRuns: recipe.definitionRuns, home });
   const unreadRuns = runsRead.isErr()
     ? runsRead.error.map((line) => `bump-drive: ${line} — every stored drive row is judged never run, so due`)
     : [];
@@ -118,19 +127,22 @@ export function tickBumpDriveSelection({
  * @param home the state home whose automation rows decide, and every reading runs against: the ambient one, or the
  *   scratch one a confined open is held to
  * @param nowIso the tick's instant
+ * @param recipe the recipe registers the bump-drive selection reads
  * @param seat the seat's constants, which name the landing repositories and the loop key
  * @returns the readings, and the lines the digest prints for the drive choice
  */
-export function tickOpenReadings({
+export async function tickOpenReadings({
   home,
   nowIso,
+  recipe,
   seat,
 }: {
   home: string;
   nowIso: string;
+  recipe: RecipeStorePorts;
   seat: Pick<TickSeat, "landingRepos" | "loopSessionKey">;
-}): { readonly readings: readonly TickReading[]; readonly lines: readonly string[] } {
-  const selection = tickBumpDriveSelection({ home, landingRepos: seat.landingRepos, nowIso });
+}): Promise<{ readonly readings: readonly TickReading[]; readonly lines: readonly string[] }> {
+  const selection = await tickBumpDriveSelection({ home, landingRepos: seat.landingRepos, nowIso, recipe });
   return {
     lines: selection.lines,
     readings: tickReadings({

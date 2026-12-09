@@ -6,7 +6,8 @@
  * under test is which argv each is handed and what the claims file holds afterwards, and a recording
  * function observes that without writing a board row or opening a workspace. No mocks, per `testing.md`.
  */
-import { chmodSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -24,13 +25,12 @@ import { buildSettledRow } from "../../../../../../hand/row.js";
 import { buildHandStep } from "../../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../../hand/store.js";
 import { err, ok, type Result, unwrap } from "../../../../../../lib/result.js";
-import { readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
+import { RecipeSlotAttemptErrors } from "../../../../../../live/automation/slotAttemptErrors.js";
 import type { ResyncState } from "../../../../../../live/resync/outcome.js";
-import { writeResyncState } from "../../../../../../live/resync/outcomeStore.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import { COOLING_WHY, EXHAUSTED_WHY, resyncRow, SEAT_CHECKOUT, verbRunRow } from "./fixtures.js";
-import { failFiring, holdOnDisk, homeWith, removeHomes, seatDeps } from "./harness.js";
+import { failFiring, holdAtNextRead, homeWith, removeHomes, seatDeps, slotRow } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -49,7 +49,7 @@ describe("recipe seat", () => {
       ["automations-seat-token-00", "--model", "sonnet", "--home", home, "--harness", "cmux"],
     ]);
     const held = unwrap(
-      readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),
+      await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),
     );
     expect(held!.holder).toBe("automations-seat-token-00");
   });
@@ -149,7 +149,7 @@ describe("recipe seat", () => {
     expect(deps.opened).toEqual([]);
     expect(deps.diag[0]).toContain("no declared main checkout");
     // The firing is held in the slot ledger now, so "claims nothing" is asserted there: no attempt was opened.
-    expect(existsSync(stateHomePaths({ home }).live.recipe.slotAttemptsDir)).toBe(false);
+    expect(unwrap(await deps.recipe.slotAttempts.scan({ home }))).toEqual([]);
   });
 
   it("puts the claim token in the ask, which is the only way the seated session can run the row", async () => {
@@ -184,7 +184,7 @@ describe("recipe seat", () => {
     });
     expect(code).toBe(EXIT_ERROR);
     expect(
-      unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
+      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
     ).toBe(null);
   });
 
@@ -197,35 +197,43 @@ describe("recipe seat", () => {
     });
     expect(code).toBe(EXIT_DEFERRED);
     expect(
-      unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
+      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
     ).toBe(null);
   });
 
   it("exits 1, not 4, when a deferred spawn's claim will not release, since that claim still holds the row", async () => {
     const home = homeWith({ rows: [resyncRow()] });
-    const attemptsDir = stateHomePaths({ home }).live.recipe.slotAttemptsDir;
     const deps = seatDeps({ spawnExitCode: EXIT_DEFERRED });
+    const ledger = deps.recipe.slotAttempts;
+    // The claim is in the ledger by the time the session is asked for; from then on the store refuses its removal.
+    let refuseRelease = false;
     const deferring: typeof deps = {
       ...deps,
       openSession: () => {
-        // The claim is on disk by now; a read-only directory refuses its removal.
-        chmodSync(attemptsDir, 0o500);
+        refuseRelease = true;
         return Promise.resolve(EXIT_DEFERRED);
       },
+      recipe: {
+        ...deps.recipe,
+        slotAttempts: {
+          ...ledger,
+          release: (request) =>
+            refuseRelease
+              ? Promise.resolve(
+                  err(RecipeSlotAttemptErrors.storeUnavailable({ doing: "delete the row", reason: "store down" })),
+                )
+              : ledger.release(request),
+        },
+      },
     };
-    try {
-      const code = await runRecipeSeat({
-        argv: ["node", "slopweaver", "recipe", "seat", "--limit", "4", "--model", "sonnet", "--home", home],
-        deps: deferring,
-      });
-      expect(code).toBe(EXIT_ERROR);
-      expect(
-        unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))!
-          .recipeId,
-      ).toBe("resync-atlas-trelica");
-    } finally {
-      chmodSync(attemptsDir, 0o700);
-    }
+    const code = await runRecipeSeat({
+      argv: ["node", "slopweaver", "recipe", "seat", "--limit", "4", "--model", "sonnet", "--home", home],
+      deps: deferring,
+    });
+    expect(code).toBe(EXIT_ERROR);
+    expect(
+      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))!.recipeId,
+    ).toBe("resync-atlas-trelica");
   });
 
   it("releases its claims and opens nothing when the board row cannot be written", async () => {
@@ -238,7 +246,7 @@ describe("recipe seat", () => {
     expect(code).toBe(EXIT_ERROR);
     expect(deps.opened).toEqual([]);
     expect(
-      unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
+      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
     ).toBe(null);
   });
 
@@ -263,7 +271,7 @@ describe("recipe seat", () => {
         resyncRow({ params: { argv: ["recipe", "resync", "--atlas", "trelica"] }, recipeId: "resync-atlas-trelica" }),
       ],
     });
-    failFiring({ home, recipeId: "resync-atlas-github" });
+    await failFiring({ home, recipeId: "resync-atlas-github" });
     const deps = seatDeps();
     const code = await runRecipeSeat({
       argv: ["node", "slopweaver", "recipe", "seat", "--limit", "1", "--model", "sonnet", "--home", home],
@@ -276,7 +284,7 @@ describe("recipe seat", () => {
       "automation seat · automations-seat-token-00 seated on sonnet with 1 row(s): resync-atlas-trelica",
     ]);
     expect(
-      unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))!.holder,
+      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))!.holder,
     ).toBe("automations-seat-token-00");
   });
 
@@ -290,7 +298,7 @@ describe("recipe seat", () => {
         resyncRow({ params: { argv: ["recipe", "resync", "--atlas", "trelica"] }, recipeId: "resync-atlas-trelica" }),
       ],
     });
-    failFiring({ attempts: 3, home, recipeId: "resync-atlas-github" });
+    await failFiring({ attempts: 3, home, recipeId: "resync-atlas-github" });
     const deps = seatDeps();
     const code = await runRecipeSeat({
       argv: ["node", "slopweaver", "recipe", "seat", "--limit", "1", "--model", "sonnet", "--home", home],
@@ -335,7 +343,10 @@ describe("recipe seat", () => {
         lastSuccessAtIso: null,
         recipeId: "resync-atlas-github",
       };
-      unwrap(writeResyncState({ state: wall, stateDir: stateHomePaths({ home }).live.recipe.resyncStateDir }));
+      // Seeded as the retired record the seat's resync-state register imports on its first read.
+      const stateDir = stateHomePaths({ home }).live.recipe.resyncStateDir;
+      mkdirSync(stateDir, { recursive: true });
+      writeFileSync(join(stateDir, "resync-atlas-github.json"), JSON.stringify(wall));
       return home;
     }
 
@@ -433,7 +444,7 @@ describe("recipe seat", () => {
     const home = homeWith({
       rows: [resyncRow({ recipeId: "resync-atlas-github" }), resyncRow({ recipeId: "resync-atlas-trelica" })],
     });
-    failFiring({ home, recipeId: "resync-atlas-github" });
+    await failFiring({ home, recipeId: "resync-atlas-github" });
     const deps = seatDeps();
     const code = await runRecipeSeat({
       argv: ["node", "slopweaver", "recipe", "seat", "--limit", "10", "--model", "sonnet", "--dry-run", "--home", home],
@@ -450,7 +461,7 @@ describe("recipe seat", () => {
 
   it("exits 3 and opens nothing when the ledger refuses every spawn-shaped row", async () => {
     const home = homeWith({ rows: [resyncRow()] });
-    failFiring({ home, recipeId: "resync-atlas-trelica" });
+    await failFiring({ home, recipeId: "resync-atlas-trelica" });
     const deps = seatDeps();
     const code = await runRecipeSeat({
       argv: ["node", "slopweaver", "recipe", "seat", "--limit", "4", "--model", "sonnet", "--home", home],
@@ -472,6 +483,7 @@ describe("recipe seat", () => {
         resyncRow({ params: { argv: ["recipe", "resync", "--atlas", "trelica"] }, recipeId: "resync-atlas-trelica" }),
       ],
     });
+    const hold = holdAtNextRead({ home, recipeId: "resync-atlas-github" });
     const recorded = seatDeps();
     const code = await runRecipeSeat({
       argv: ["node", "slopweaver", "recipe", "seat", "--limit", "4", "--model", "sonnet", "--home", home],
@@ -479,7 +491,7 @@ describe("recipe seat", () => {
         ...recorded,
         // Runs after the plan and before the claim — the window a sibling's failure lands in.
         checkoutFor: (): Result<string> => {
-          holdOnDisk({ home, recipeId: "resync-atlas-github" });
+          hold.arm();
           return ok(SEAT_CHECKOUT);
         },
       },
@@ -490,19 +502,20 @@ describe("recipe seat", () => {
       "automation seat · automations-seat-token-00 seated on sonnet with 1 row(s): resync-atlas-trelica",
     );
     expect(
-      unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-github", slotIso: "2026-09-15T23:00:00.000Z" })),
+      unwrap(await slotRow({ home, recipeId: "resync-atlas-github", slotIso: "2026-09-15T23:00:00.000Z" })),
     ).toBe(null);
   });
 
   it("opens no session and exits 3 when every planned row was held before it could be claimed", async () => {
     const home = homeWith({ rows: [resyncRow()] });
+    const hold = holdAtNextRead({ home, recipeId: "resync-atlas-trelica" });
     const recorded = seatDeps();
     const code = await runRecipeSeat({
       argv: ["node", "slopweaver", "recipe", "seat", "--limit", "4", "--model", "sonnet", "--home", home],
       deps: {
         ...recorded,
         checkoutFor: (): Result<string> => {
-          holdOnDisk({ home, recipeId: "resync-atlas-trelica" });
+          hold.arm();
           return ok(SEAT_CHECKOUT);
         },
       },

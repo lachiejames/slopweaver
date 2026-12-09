@@ -130,7 +130,7 @@ function fixedSeams({
       recording.appended.push(event);
       return ok(true);
     },
-    approvedScheduledChannels: () => [],
+    approvedScheduledChannels: () => Promise.resolve(ok([])),
     lockRegister: () => ok(() => undefined),
     bareRefContext: () => ({ repos: [] }),
     codexDraft: async () => codexAnswer,

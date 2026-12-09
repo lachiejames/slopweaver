@@ -26,7 +26,7 @@ import { resolveGmailClient } from "../../../live/gmail/client.js";
 import type { GmailError } from "../../../live/gmail/errors.js";
 import type { GmailTriageDocument } from "../../../live/gmail/triage.js";
 import { readCardedKeys, type TriageCardedKeysRead } from "../../../live/gmail/triageCardedStore.js";
-import { pinTriageCard, readTriageCard } from "../../../live/gmail/triageCards.js";
+import { type TriageCardPort, triageCardPort } from "../../../live/gmail/triageCards.js";
 import { readGmailTriage } from "../../../live/gmail/triageRead.js";
 import {
   presentGmailTriageGroup,
@@ -67,7 +67,7 @@ export interface GmailTriageDeps extends TriagePinDeps {
     home: string;
   }) => Result<{ readonly path: string }, IngestError>;
   /** Which of the reading's keys an open card already stands for (`live/gmail/triageCardedStore.ts`). */
-  readonly readCarded: (args: { home: string; keys: ReadonlySet<string> }) => TriageCardedKeysRead;
+  readonly readCarded: (args: { home: string; keys: ReadonlySet<string> }) => Promise<TriageCardedKeysRead>;
   readonly home: () => string;
   readonly writeOut: (line: string) => void;
 }
@@ -84,7 +84,7 @@ function homeOf({ args, deps }: { args: GmailTriageArgs; deps: GmailTriageDeps }
  * Read which of the reading's keys an open card already stands for, saying on stderr what the scan could not read —
  * an unread pin or card row never makes a group read as carded, so it is carded again and named, never skipped.
  */
-function readCarded({
+async function readCarded({
   args,
   deps,
   document,
@@ -92,9 +92,9 @@ function readCarded({
   args: GmailTriageArgs;
   deps: GmailTriageDeps;
   document: GmailTriageDocument;
-}): TriageCardedKeysRead["standingsByKey"] {
+}): Promise<TriageCardedKeysRead["standingsByKey"]> {
   const keys = new Set(document.groups.map((group) => group.key));
-  const read = deps.readCarded({ home: homeOf({ args, deps }), keys });
+  const read = await deps.readCarded({ home: homeOf({ args, deps }), keys });
   for (const line of read.diagnostics) {
     deps.writeDiagnostic(`gmail triage: ${line}`);
   }
@@ -132,7 +132,7 @@ async function printOneGroup({
     return EXIT_EXPECTED_EMPTY;
   }
   // Read BEFORE a `--pin` writes: the new pin has no card row yet, and must not read as the group already carded.
-  const carded = readCarded({ args, deps, document });
+  const carded = await readCarded({ args, deps, document });
   // A card pins at most the newest MAX_CARD_MAIL_MESSAGES, so it acts on exactly the mail it draws; the rest stay in
   // the inbox for the next reading.
   const ids = group.entries
@@ -259,7 +259,7 @@ export async function runGmailTriage({
 }
 
 /** Print the reading in the shape the flags asked for — one card, one group, the ruled mail, or all of it. */
-function printReading({
+async function printReading({
   args,
   deps,
   document,
@@ -267,7 +267,7 @@ function printReading({
   args: GmailTriageArgs;
   deps: GmailTriageDeps;
   document: GmailTriageDocument;
-}): number | Promise<number> {
+}): Promise<number> {
   if (args.card !== undefined) {
     return printCard({ args, deps, document, home: homeOf({ args, deps }), slug: args.card });
   }
@@ -277,7 +277,7 @@ function printReading({
   if (args.ruled) {
     return printRuled({ args, deps, document });
   }
-  const carded = readCarded({ args, deps, document });
+  const carded = await readCarded({ args, deps, document });
   deps.writeOut(
     args.json
       ? renderGmailTriageReadingJson({ carded, document })
@@ -300,16 +300,22 @@ function printReading({
  * @param rulesPort the store door the install's own triage policy is read through
  * @returns the grant-aware reader, the snapshot and pin stores and output sinks
  */
-export function productionGmailTriageDeps({ rulesPort }: { rulesPort: GmailTriageRulesPort }): GmailTriageDeps {
+export function productionGmailTriageDeps({
+  cardsPort,
+  rulesPort,
+}: {
+  cardsPort: TriageCardPort;
+  rulesPort: GmailTriageRulesPort;
+}): GmailTriageDeps {
   return {
     capture: captureCardMailWithGrant,
     discardMail: removeCardMailStore,
     home: slopweaverHome,
     lock: ({ home, slug }) =>
       acquireOperationLock({ home, key: `gmail-triage-pin:${slug}`, nowIso: new Date().toISOString() }),
-    pin: pinTriageCard,
-    readCard: readTriageCard,
-    readCarded: readCardedKeys,
+    pin: cardsPort.pin,
+    readCard: cardsPort.read,
+    readCarded: ({ home, keys }) => readCardedKeys({ cards: cardsPort, home, keys }),
     readArchiveRules: rulesPort.read,
     readMail: readCardMailStore,
     triage: async ({ home, limit, policy }) => {
@@ -339,7 +345,7 @@ export function productionGmailTriageDeps({ rulesPort }: { rulesPort: GmailTriag
 export const gmailTriageCommand = defineCommand({
   run: (argv) =>
     runGmailTriage({
-      deps: productionGmailTriageDeps({ rulesPort: gmailTriageRulesPort() }),
+      deps: productionGmailTriageDeps({ cardsPort: triageCardPort(), rulesPort: gmailTriageRulesPort() }),
       rest: argv.slice(VERB_ARG_OFFSET),
     }),
 });

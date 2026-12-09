@@ -12,12 +12,14 @@
  * decreasing, and correctness not decreasing at all. An extra review round costs the first and buys
  * nothing on the second when the round is re-finding what the last one found.
  *
- * Pure reads through the injected seam; no model, no network.
+ * Pure: the verdicts are read from the store by the caller (`./reviewVerdicts.ts`) and handed in; no model, no
+ * network, no file.
  */
-import { join } from "node:path";
-
 import { absentAs } from "#lib/absent.js";
+import type { Result } from "#lib/result.js";
+
 import { isRecord } from "../lib/parsers.js";
+import type { TurnRecordError } from "../live/turn/turnRecordErrors.js";
 import { agreeing, countOf } from "./countPhrase.js";
 import type { FrictionFinding } from "./finding.js";
 import {
@@ -29,8 +31,17 @@ import {
   oneLine,
   type ReflectWindow,
   type Sighting,
-  type SubstrateReader,
 } from "./substrate.js";
+
+/** One ask's review verdicts as stored, with its standing round's spawn instant. */
+export interface AskReviewVerdicts {
+  /** The ask's key, `<channel>-<messageTs>`, which every evidence line points at. */
+  readonly ask: string;
+  /** The standing review record's `spawnedAt`, or `""` when it has none: the instant a current verdict is dated by. */
+  readonly spawnedAt: string;
+  /** Every stored verdict, under the file name it had (`verdict.json`, `verdict-superseded-…`). */
+  readonly verdicts: readonly { readonly fileName: string; readonly text: string }[];
+}
 
 /**
  * Rounds at which an ask is an outlier rather than an ordinary two-pass review.
@@ -80,28 +91,19 @@ function readVerdict({ text, atIso }: { text: string; atIso: string }): VerdictR
   return { atIso, claims, outcome: field({ key: "outcome", record: parsed }) };
 }
 
-/** Every verdict file in one ask's directory, oldest first, with the instant each was written. */
-function askVerdicts({ askDir, reader }: { askDir: string; reader: SubstrateReader }): readonly VerdictReading[] {
-  const recordText = reader.readText(join(askDir, "record.json"));
-  let spawnedAt = "";
-  if (recordText !== undefined) {
-    try {
-      const record: unknown = JSON.parse(recordText);
-      spawnedAt = isRecord(record) ? field({ key: "spawnedAt", record }) : "";
-    } catch {
-      spawnedAt = "";
-    }
-  }
-  return reader
-    .listNames(askDir)
-    .filter((name) => name.startsWith("verdict") && name.endsWith(".json"))
-    .flatMap((name) => {
-      const text = reader.readText(join(askDir, name));
-      if (text === undefined) {
-        return [];
-      }
+/**
+ * Every verdict one ask stored, oldest first, each dated by its own archive name or, for the current one, by the
+ * standing round's spawn instant.
+ *
+ * @param review the ask's stored verdicts and spawn instant
+ * @returns the decoded verdicts, oldest first
+ */
+function askVerdicts({ review }: { review: AskReviewVerdicts }): readonly VerdictReading[] {
+  return review.verdicts
+    .filter(({ fileName }) => fileName.startsWith("verdict") && fileName.endsWith(".json"))
+    .flatMap(({ fileName, text }) => {
       const verdict = readVerdict({
-        atIso: absentAs({ value: verdictIsoFromName({ name }), whenAbsent: spawnedAt }),
+        atIso: absentAs({ value: verdictIsoFromName({ name: fileName }), whenAbsent: review.spawnedAt }),
         text,
       });
       return verdict === undefined ? [] : [verdict];
@@ -252,31 +254,34 @@ function reviewFindings({
  * 3. **An ask that took several rounds at all** — the mean-time-to-respond north star, whose current average
  *    is skewed by exactly these outliers.
  *
- * @param reviewsDir the per-ask review directories
- * @param reader the filesystem seam
+ * @param reviews every ask's stored verdicts, read from the store by the caller, or why they could not be
  * @param window the run's bounds
  * @returns the findings, what was read, and what could not be
  */
 export function collectReviewClaimClasses({
-  reviewsDir,
-  reader,
+  reviews,
   window,
 }: {
-  reviewsDir: string;
-  reader: SubstrateReader;
+  reviews: Result<readonly AskReviewVerdicts[], TurnRecordError>;
   window: ReflectWindow;
 }): CollectorReading {
+  if (reviews.isErr()) {
+    return {
+      findings: [],
+      residue: [`the review verdicts could not be read: ${reviews.error.message}`],
+      rowsRead: 0,
+      source: "review-claims",
+    };
+  }
   const readings: { readonly ask: string; readonly reading: AskReading }[] = [];
   let rowsRead = 0;
-  for (const ask of reader.listNames(reviewsDir).toSorted((a, b) => a.localeCompare(b))) {
-    const verdicts = askVerdicts({ askDir: join(reviewsDir, ask), reader }).filter((verdict) =>
-      inWindow({ tsIso: verdict.atIso, window }),
-    );
+  for (const review of reviews.value.toSorted((a, b) => a.ask.localeCompare(b.ask))) {
+    const verdicts = askVerdicts({ review }).filter((verdict) => inWindow({ tsIso: verdict.atIso, window }));
     if (verdicts.length === 0) {
       continue;
     }
     rowsRead += verdicts.length;
-    readings.push({ ask, reading: askReading({ ask, verdicts }) });
+    readings.push({ ask: review.ask, reading: askReading({ ask: review.ask, verdicts }) });
   }
   const asksByClass = new Map<string, { readonly asks: Set<string>; readonly sample: string; readonly last: string }>();
   for (const { ask, reading } of readings) {

@@ -41,7 +41,8 @@ Datadog needs before it accepts backdated ones is a one-off `datadog submit`, ne
 ```
 
 `params` is exactly `{ producer }`. A firing runs `datadog produce --producer <name> --day <slot day>` then
-`datadog submit --series <file> --allow-late`; the file is kept under `$SLOPWEAVER_HOME/live/recipe/metrics-push/`.
+`datadog submit --series <file> --allow-late`; the file is a runtime handoff (`metrics-push/<recipeId>/<utcDay>.json`
+in the runtime directory), and the exact payload sent is recorded in the store's `recipe-metrics-push` register.
 `perSlot: true`, so a hole walks one day per tick ([exactly once](exactly-once.md)). Turn Historical Metrics
 Ingestion on first with `slopweaver datadog hmi --metric <names> --enable`, or every backdated point is dropped.
 

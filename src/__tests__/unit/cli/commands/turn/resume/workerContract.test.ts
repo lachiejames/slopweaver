@@ -16,8 +16,8 @@ import { dispatchedFixture } from "./harness.js";
 afterEach(removeFixtureDirs);
 
 describe("freshResumeLines — the worker contract", () => {
-  it("hands the worker the whole chain it owns: validate, review, poll, post, or report failure", () => {
-    const { briefPath, home } = dispatchedFixture();
+  it("hands the worker the whole chain it owns: validate, review, poll, post, or report failure", async () => {
+    const { briefPath, home } = await dispatchedFixture();
     const record: FreshDispatchRecord = {
       ...ASK_IDENTITY,
       askPermalink: "https://example.slack.com/archives/C1/p1785000000000100",
@@ -68,8 +68,8 @@ describe("freshResumeLines — the worker contract", () => {
     expect(text).toContain("You own this ask to its terminal outcome — nobody else posts for you.");
   });
 
-  it("makes keeping the thread's card honest step 0, with the worker's own tier and this brief's path", () => {
-    const { briefPath, home } = dispatchedFixture();
+  it("makes keeping the thread's card honest step 0, with the worker's own tier and this brief's path", async () => {
+    const { briefPath, home } = await dispatchedFixture();
     const record: FreshDispatchRecord = {
       ...ASK_IDENTITY,
       askPermalink: "https://example.slack.com/archives/C1/p1785000000000100",
@@ -111,8 +111,8 @@ describe("freshResumeLines — the worker contract", () => {
   // The ticker is the half that does not depend on the worker remembering anything, so it is step 0a and the
   // stages are 0b. `turn watch` once appeared NOWHERE in these printed lines — it lived only in
   // the loop supervisor's own skill docs, and a worker reading its own brief had no way to learn it existed.
-  it("names the turn watch ticker as step 0a, ahead of the stages, with this brief and home on it", () => {
-    const { briefPath, home } = dispatchedFixture();
+  it("names the turn watch ticker as step 0a, ahead of the stages, with this brief and home on it", async () => {
+    const { briefPath, home } = await dispatchedFixture();
     const record: FreshDispatchRecord = {
       ...ASK_IDENTITY,
       askPermalink: "https://example.slack.com/archives/C1/p1785000000000100",
@@ -169,8 +169,8 @@ describe("freshResumeLines — the worker contract", () => {
     expect(stages).toBe(ticker + 2);
   });
 
-  it("states the exact provenance label the door will check, from THIS dispatch's own workspace", () => {
-    const { briefPath, home } = dispatchedFixture();
+  it("states the exact provenance label the door will check, from THIS dispatch's own workspace", async () => {
+    const { briefPath, home } = await dispatchedFixture();
     const record: FreshDispatchRecord = {
       ...ASK_IDENTITY,
       askPermalink: "https://example.slack.com/archives/C1/p1785000000000100",

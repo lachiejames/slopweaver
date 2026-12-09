@@ -7,13 +7,13 @@
  * imported back: the sweep prints its clock-wake arm, so it imports the type from this leaf, which keeps this
  * module free of any import of `./scheduledRecover.ts`. The prefixed `log` narration moved for the same reason.
  */
-import { publishSupervisorEvent, readSupervisorEventsTail } from "../../../events/store.js";
+import { publishSupervisorEvent, readSupervisorEventsTail, type SupervisorEventPort } from "../../../events/store.js";
 import type { IncidentDetectReport } from "../../../incident/detect.js";
 import { logger } from "../../../lib/logger.js";
 import type { EmittedMention } from "../../../live/listen/handoff.js";
 import type { RecoveryReport } from "../../../live/listen/recover.js";
 import type { RecoverySweepState, RecoveryWindow } from "../../../live/listen/recoverSchedule.js";
-import { writeRecoverySweepState } from "../../../live/listen/recoverScheduleStore.js";
+import type { RecoverySweepPort } from "../../../live/listen/recoverScheduleStore.js";
 import type { RecoveryChannelExclusion, RecoveryCoverageFailure } from "../../../live/listen/recoverShared.js";
 import type { RecoveryWorkspaceResult } from "../../../live/listen/recoverSweep.js";
 import type { RecoveryThreadCoverage } from "../../../live/listen/recoverThreadPlan.js";
@@ -78,19 +78,21 @@ export const log = ({ line }: { line: string }): void => {
  * @param state the sweep state just persisted
  * @param failures how many coverage failures this sweep reported
  */
-function gripeIfStalled({
+async function gripeIfStalled({
+  events,
   home,
   nowMs,
   state,
   failures,
 }: {
+  events: SupervisorEventPort;
   home: string;
   nowMs: number;
   state: RecoverySweepState;
   failures: number;
-}): void {
+}): Promise<void> {
   const { liveness } = currentLiveness({ home, nowMs });
-  const tail = readSupervisorEventsTail({ home });
+  const tail = await readSupervisorEventsTail({ events, home });
   const event = recoveryStalledEvent({
     armId: "armId" in liveness ? liveness.armId : undefined,
     atIso: new Date(nowMs).toISOString(),
@@ -104,7 +106,7 @@ function gripeIfStalled({
   if (event === undefined) {
     return;
   }
-  const problem = publishSupervisorEvent({ event, home });
+  const problem = await publishSupervisorEvent({ event, events, home });
   log({ line: problem === undefined ? event.why : `could not publish recovery-stalled: ${problem}` });
 }
 
@@ -123,29 +125,35 @@ function gripeIfStalled({
  * @param window this sweep's own window
  * @returns the process exit code
  */
-export function finishSweep({
+export async function finishSweep({
+  events,
+  expectedRevision,
   home,
   incidents,
   migrating,
   nowMs,
   previous,
+  recoverySweep,
   recovered,
   report,
   scan,
   strandedCaptured,
   window,
 }: {
+  events: SupervisorEventPort;
+  expectedRevision: number | undefined;
   home: string;
   incidents: IncidentDetectReport;
   migrating: boolean;
   nowMs: number;
   previous: RecoverySweepState | undefined;
+  recoverySweep: RecoverySweepPort;
   recovered: readonly EmittedMention[];
   report: RecoveryReport;
   scan: WorkspaceScan;
   strandedCaptured: number;
   window: RecoveryWindow;
-}): number {
+}): Promise<number> {
   const state = nextSweepState({
     complete: scan.complete,
     latestExclusiveTs: window.latestExclusiveTs,
@@ -154,12 +162,12 @@ export function finishSweep({
     previous,
     threadCheckpoints: scan.threadCheckpoints,
   });
-  const written = writeRecoverySweepState({ home, state });
+  const written = await recoverySweep.write({ expectedRevision, home, state });
   const failures = written.isOk()
     ? scan.failures
     : [...scan.failures, { reason: written.error.message, stage: "discovery" as const }];
   const complete = scan.complete && written.isOk();
-  gripeIfStalled({ failures: failures.length, home, nowMs, state });
+  await gripeIfStalled({ events, failures: failures.length, home, nowMs, state });
   const output: ScheduledRecoverOutput = {
     completeness: complete ? "complete" : "partial",
     excludedBy: report.excludedBy,

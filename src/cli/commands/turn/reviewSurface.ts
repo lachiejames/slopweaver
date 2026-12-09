@@ -18,7 +18,7 @@ import {
   unsubmittedReviewerMinutes,
 } from "../../../live/turn/reviewDelivery.js";
 import { reviewRoundInFlight } from "../../../live/turn/reviewRoundInFlight.js";
-import { readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
+import { readReviewRecord, readVerdictFile, type ReviewStores } from "../../../live/turn/reviewStore.js";
 import { listCmuxWorkspacesThrough, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
 import { withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 
@@ -177,6 +177,7 @@ export function realReviewerSweepDeps(): ReviewerSweepDeps {
  * @param home the resolved state home
  * @param nowIso the current instant, which is what turns "no delivery record" into a duration
  * @param writeLine where the sweep's own line goes
+ * @param turnRecords the review port the record and verdict are read through
  */
 export async function reconcileStrandedReviewer({
   askIdentity,
@@ -184,15 +185,28 @@ export async function reconcileStrandedReviewer({
   home,
   nowIso,
   writeLine,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   deps: ReviewerSweepDeps;
   home: string;
   nowIso: string;
   writeLine: (input: { line: string }) => void;
+  turnRecords: ReviewStores;
 }): Promise<void> {
-  const record = readReviewRecord({ askIdentity, home });
-  if (record === undefined || !reviewRoundInFlight({ record, verdictRead: readVerdictFile({ record }) })) {
+  const stored = await readReviewRecord({ askIdentity, home, turnRecords });
+  if (stored.isErr()) {
+    writeLine({
+      line: `reviewer-unread: ${askIdentity.channel}/${askIdentity.messageTs} — ${stored.error.message}; nothing re-submitted`,
+    });
+    return;
+  }
+  const record = stored.value;
+  if (record === undefined) {
+    return;
+  }
+  const verdictRead = await readVerdictFile({ home, record, turnRecords });
+  if (!reviewRoundInFlight({ record, verdictRead })) {
     return;
   }
   const read = await deps.reviewerSurface({ record });

@@ -6,10 +6,15 @@
  */
 import { slackBotToken } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
+import { err, ok, type Result } from "../../../lib/result.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
+import type { IgnoredAsk } from "../../../live/ask/ignore.js";
+import type { IgnoredConversation } from "../../../live/ask/ignoredConversation.js";
 import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
 import { ignoredEntranceVerdict } from "../../../live/ask/ignoredEntrance.js";
 import { currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
+import type { AskLifecyclePort, SlackAskLedgers } from "../../../live/ask/ports.js";
 import { capturedAskFor } from "../../../live/ask/store.js";
 import type { MentionSurface } from "../../../live/listen/mention.js";
 import { responderHatchOpenNow } from "../../../live/listen/responderHatch.js";
@@ -130,26 +135,73 @@ export function briefTargetFromFlags({
  * Spreadable rather than `string | undefined` because `exactOptionalPropertyTypes` is on: an explicit
  * `recordedText: undefined` is a different thing from an absent one, and only the absent one is honest here.
  */
-function recordedTextFor({ home, values }: { home: string; values: Readonly<Record<string, string | boolean>> }): {
-  readonly recordedText?: string;
-} {
+async function recordedTextFor({
+  asks,
+  home,
+  values,
+}: {
+  asks: AskLifecyclePort;
+  home: string;
+  values: Readonly<Record<string, string | boolean>>;
+}): Promise<Result<{ readonly recordedText?: string }, AskLedgerError>> {
   const channel = str({ key: "channel", values });
   const messageTs = str({ key: "message-ts", values });
   if (channel === undefined || messageTs === undefined || str({ key: "text", values }) !== undefined) {
     // Nothing to look up, or the caller supplied the question itself. Both are the ordinary case, and a
     // whole-log fold is not worth paying for either of them.
-    return {};
+    return ok({});
   }
-  const recorded = capturedAskFor({ channel, home, messageTs })?.text;
+  const captured = await capturedAskFor({ asks, channel, home, messageTs });
+  if (captured.isErr()) {
+    return err(captured.error);
+  }
+  const recorded = captured.value?.text;
   if (recorded === undefined) {
-    return {};
+    return ok({});
   }
   logger.info({
     msg:
       "turn brief: recovered the question from the ask-lifecycle log — --text was not passed for " +
       `${channel}/${messageTs}`,
   });
-  return { recordedText: recorded };
+  return ok({ recordedText: recorded });
+}
+
+/**
+ * Both ignore registries, read for one brief, or the exit code their refusal already logged: an ask whose registry
+ * cannot be read is never briefed, because an ignored ask must not be answered for want of its registry.
+ *
+ * @param askLedgers the ask ledgers, both ignore registries among them
+ * @param home the resolved state home
+ * @returns the two folded registries, or the exit code
+ */
+async function ignoreRegistries({
+  askLedgers,
+  home,
+}: {
+  askLedgers: SlackAskLedgers;
+  home: string;
+}): Promise<
+  | {
+      readonly ignoredAsks: ReadonlyMap<string, IgnoredAsk>;
+      readonly ignoredConversations: ReadonlyMap<string, IgnoredConversation>;
+    }
+  | { readonly code: number }
+> {
+  const ignoredAsks = await currentlyIgnoredAsks({ home, ignoredAsks: askLedgers.ignoredAsks });
+  if (ignoredAsks.isErr()) {
+    logger.error({ msg: `turn brief: ${ignoredAsks.error.message}` });
+    return { code: EXIT_ERROR };
+  }
+  const ignoredConversations = await currentlyIgnoredConversations({
+    home,
+    ignoredConversations: askLedgers.ignoredConversations,
+  });
+  if (ignoredConversations.isErr()) {
+    logger.error({ msg: `turn brief: ${ignoredConversations.error.message}` });
+    return { code: EXIT_ERROR };
+  }
+  return { ignoredAsks: ignoredAsks.value, ignoredConversations: ignoredConversations.value };
 }
 
 /**
@@ -157,22 +209,30 @@ function recordedTextFor({ home, values }: { home: string; values: Readonly<Reco
  * flag-build, responder, permanent-ignore and high-stakes checks into one flat step so the verb stays a
  * simple sequence of refusals rather than re-growing the same nested complexity those checks had there.
  *
+ * @param askLedgers the ask ledgers: the lifecycle (for a recovered question) and both ignore registries
  * @param home the resolved state home
  * @param values the parsed flag values
  * @returns the admitted target, or the exit code a refusal already logged
  */
 export async function admittedTargetOrRefusal({
+  askLedgers,
   home,
   values,
 }: {
+  askLedgers: SlackAskLedgers;
   home: string;
   values: Readonly<Record<string, string | boolean>>;
 }): Promise<BriefTarget | { readonly code: number }> {
+  const recorded = await recordedTextFor({ asks: askLedgers.asks, home, values });
+  if (recorded.isErr()) {
+    logger.error({ msg: `turn brief: ${recorded.error.message}` });
+    return { code: EXIT_ERROR };
+  }
   const built = briefTargetFromFlags({
     responderAllowOpen: responderHatchOpenNow({ home }),
     responderWhitelist: loadResponderWhitelist({ home }),
     values,
-    ...recordedTextFor({ home, values }),
+    ...recorded.value,
   });
   if ("refused" in built) {
     // No usage line: the invocation was well-formed and reports an expected denial, not a mistake. No
@@ -195,11 +255,11 @@ export async function admittedTargetOrRefusal({
     logger.error({ msg: TURN_BRIEF_USAGE });
     return { code: EXIT_USAGE };
   }
-  const ignoredVerdict = ignoredEntranceVerdict({
-    askIdentity: built.target,
-    ignoredAsks: currentlyIgnoredAsks({ home }),
-    ignoredConversations: currentlyIgnoredConversations({ home }),
-  });
+  const registries = await ignoreRegistries({ askLedgers, home });
+  if ("code" in registries) {
+    return registries;
+  }
+  const ignoredVerdict = ignoredEntranceVerdict({ askIdentity: built.target, ...registries });
   if (ignoredVerdict !== undefined) {
     // Same code as a responder refusal, for the same reason: a well-formed invocation reporting an
     // expected denial, not a mistake — no routing, brief write or Slack call happens past this point.

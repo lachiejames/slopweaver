@@ -16,22 +16,16 @@
  *
  * Only a `failed` or `dead` outcome settled at or after the hold's `askedIso`, on a row the owner holds now. Nothing
  * fires a held row, so a failure settled after the hold is exactly the race this exists for; an older one predates
- * the hold and was a failure hold's business. A ledger file that will not read is COUNTED, never skipped silently —
- * but only while some owner hold stands, so a corrupt row elsewhere cannot fail a tick that has nothing to look for.
+ * the hold and was a failure hold's business. A ledger row that will not read — or a ledger the store will not serve —
+ * is COUNTED, never skipped silently — but only while some owner hold stands, so a corrupt row elsewhere cannot fail
+ * a tick that has nothing to look for.
  */
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-
 import { parseStrictIsoInstantMs } from "#lib/date.js";
-import { errorMessage } from "#lib/errorMessage.js";
-import { isAbsentError, nonBlockingFileBytes } from "#lib/presentFile.js";
-import { safeJsonParse } from "#lib/safeJson.js";
 
-import { stateHomePaths } from "../../stateHome.js";
 import type { RecipeDefinition } from "./definition.js";
 import { failureFindingSlug } from "./failureHold.js";
 import type { RecipeSlotAttempt } from "./slotAttempt.js";
-import { attemptOf } from "./slotAttemptCodec.js";
+import type { RecipeSlotAttemptPort } from "./slotAttemptPort.js";
 
 /** One failure beneath the owner's hold, and the finding it should have filed. */
 interface OwnerHeldFailure {
@@ -74,17 +68,6 @@ function ownerHoldsSince({ definitions }: { readonly definitions: readonly Recip
   return { heldSince, unread };
 }
 
-/** One ledger row, or `undefined` when it will not read as one. */
-function readSlotRow({ path }: { readonly path: string }): RecipeSlotAttempt | undefined {
-  try {
-    // Non-blocking, since a FIFO would hang the tick, and strict, since a repaired byte is a row misread.
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(nonBlockingFileBytes({ path }));
-    return attemptOf({ value: safeJsonParse({ label: path, text }) });
-  } catch {
-    return undefined;
-  }
-}
-
 /** What one ledger row says: a failure beneath the owner's hold, a line that would not read, or nothing to report. */
 function judgeSlotRow({
   heldSince,
@@ -116,37 +99,34 @@ function judgeSlotRow({
 }
 
 /**
- * Every failure settled beneath a standing owner hold, in ledger file order.
+ * Every failure settled beneath a standing owner hold, in ledger key order.
  *
+ * @param slotAttempts the slot ledger's port
  * @param definitions the rows to look for owner holds on
  * @param home the state home whose ledger to read
  * @returns the failures and their findings, and what would not read
  */
-export function ownerHeldFailures({
+export async function ownerHeldFailures({
+  slotAttempts,
   definitions,
   home,
 }: {
+  readonly slotAttempts: RecipeSlotAttemptPort;
   readonly definitions: readonly RecipeDefinition[];
   readonly home: string;
-}): OwnerHeldFailures {
+}): Promise<OwnerHeldFailures> {
   const { heldSince, unread } = ownerHoldsSince({ definitions });
-  const dir = stateHomePaths({ home }).live.recipe.slotAttemptsDir;
   if (heldSince.size === 0) {
     return { failures: [], unread };
   }
-  let names: string[];
-  try {
-    names = readdirSync(dir).filter((name) => name.endsWith(".json"));
-  } catch (cause) {
-    // Only a ledger genuinely not there holds nothing: `existsSync` answers false on EACCES too.
-    if (isAbsentError({ error: cause, path: dir })) {
-      return { failures: [], unread };
-    }
-    return { failures: [], unread: [...unread, `${dir} would not list: ${errorMessage({ error: cause })}`] };
+  const scanned = await slotAttempts.scan({ home });
+  if (scanned.isErr()) {
+    // An outage is COUNTED like any row that would not read: a failure beneath the hold may be unseen.
+    return { failures: [], unread: [...unread, `the slot ledger would not read: ${scanned.error.message}`] };
   }
   const failures: OwnerHeldFailure[] = [];
-  for (const name of names.toSorted()) {
-    const judged = judgeSlotRow({ heldSince, name, row: readSlotRow({ path: join(dir, name) }) });
+  for (const { key, attempt } of scanned.value) {
+    const judged = judgeSlotRow({ heldSince, name: key, row: attempt.isOk() ? attempt.value : undefined });
     if (judged === null) {
       continue;
     }

@@ -2,14 +2,15 @@
  * The `machine capacity` shell over a fake deps factory — a plain injected fake, never a `vi.mock`, per
  * `.claude/rules/testing.md`. The pure ranking/classification/verdict logic is covered directly in
  * `src/__tests__/unit/live/machine/capacity/`; this file covers the shell's own wiring: flag parsing,
- * `--json`, publishing an alert onto the supervisor stream (a real fixture round-trip, not a mock), and the
+ * `--json`, publishing an alert onto the supervisor stream (the real port over an in-memory ledger, not a mock), the
+ * dispatch register and disk limits setting read through their ports, and the
  * plan ceilings read beside the machine through a fixed-input `readPlans` seam, so no keychain, network or
  * Codex app-server is touched.
  *
  * The `cpuCount` seam is why the load hold reads 45 in every expectation here: `3 x 15`, the figure
  * `skills/supervisor/reference/fleet-capacity.md` carries for this 15-core device.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -18,10 +19,18 @@ import { runMachineCapacityWithDeps } from "../../../../../cli/commands/machine/
 import { MACHINE_CAPACITY_USAGE } from "../../../../../cli/commands/machine/capacityUsage.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import type { Logger } from "../../../../../lib/logger.js";
+import { unwrap } from "../../../../../lib/result.js";
+import type { DiskLimitSettingRead } from "../../../../../live/machine/diskLimits.js";
+import type { DiskLimitPort } from "../../../../../live/machine/diskLimitsStore.js";
+import { MachineDispatchStoreErrors } from "../../../../../live/machine/dispatchErrors.js";
 import { parseProcessStatRows } from "../../../../../live/machine/hiddenCpu.js";
-import type { MachineCapacityDeps } from "../../../../../live/machine/read.js";
+import type { MachineCapacityDeps, MachineCapacityDepsFor } from "../../../../../live/machine/read.js";
 import { DEFAULT_THRESHOLDS } from "../../../../../plans/thresholds.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryDiskLimitPort, unavailableDiskLimitPort } from "../../../../diskLimitsFake.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../../ledgerFake.js";
+import { type InMemoryMachineDispatches, inMemoryMachineDispatches } from "../../../../machineDispatchFake.js";
+import { FIXTURE_OUTAGE_REASON } from "../../../../singletonRegisterFixture.js";
+import { type InMemorySupervisorEvents, inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
 import { ENDPOINT_PS_STAT_TEXT, TWO_SAMPLE_TOP_CPU_TEXT } from "../../../live/machine/hiddenCpuFixtures.js";
 
 /** A logger that records what the verb printed, by stream. */
@@ -140,6 +149,15 @@ function fakeDepsFor({
   });
 }
 
+let home = "";
+let events: InMemorySupervisorEvents;
+let dispatches: InMemoryMachineDispatches;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "slopweaver-machine-capacity-"));
+  events = inMemorySupervisorEvents();
+  dispatches = inMemoryMachineDispatches();
+});
+
 /** `slopweaver machine capacity <tail>` — the tail starts at argv index 4. */
 function run({
   tail,
@@ -147,19 +165,22 @@ function run({
   depsFor,
   plans = NO_PLANS,
   planReads = [],
+  limits = memoryDiskLimitPort(),
 }: {
   tail: readonly string[];
   log: Pick<Logger, "error" | "out">;
-  depsFor: () => MachineCapacityDeps;
+  depsFor: MachineCapacityDepsFor;
   plans?: PlanCeilingInputs;
   /** Each plan read's `nowIso`, appended as it happens — the witness a test counts reads by. */
   planReads?: string[];
+  limits?: DiskLimitPort;
 }): Promise<number> {
   return runMachineCapacityWithDeps({
     argv: ["node", "slopweaver", "machine", "capacity", ...tail],
     depsFor,
     log,
     nowIso: "2026-08-31T00:19:00.000Z",
+    ports: { dispatches: dispatches.port, events: events.port, limits },
     readPlans: ({ nowIso }) => {
       planReads.push(nowIso);
       return Promise.resolve(plans);
@@ -167,10 +188,10 @@ function run({
   });
 }
 
-let home = "";
-beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "slopweaver-machine-capacity-"));
-});
+/** Every line the run published onto the supervisor stream, in order. */
+function streamLines(): string[] {
+  return events.ledger.store.lines.map((stored) => stored.line.toString("utf8"));
+}
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
@@ -205,7 +226,7 @@ describe("runMachineCapacityWithDeps", () => {
     const exit = await run({ depsFor: fakeDepsFor(), log, tail: ["--home", home] });
     expect(exit).toBe(EXIT_OK);
     expect(out.at(-1)).toContain("machine capacity: ok on memory and cpu");
-    expect(() => readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8")).toThrow();
+    expect(streamLines()).toStrictEqual([]);
   });
 
   it("exits error and publishes one alert onto the supervisor stream when the foreign hog crosses its threshold", async () => {
@@ -216,7 +237,7 @@ describe("runMachineCapacityWithDeps", () => {
       tail: ["--home", home],
     });
     expect(exit).toBe(EXIT_ERROR);
-    const stream = readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8").trim().split("\n");
+    const stream = streamLines();
     expect(stream).toHaveLength(1);
     const event: unknown = JSON.parse(stream[0]!);
     expect(event).toMatchObject({
@@ -247,7 +268,7 @@ describe("runMachineCapacityWithDeps", () => {
       tail: ["--home", home],
     });
     expect(exit).toBe(EXIT_ERROR);
-    const stream = readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8").trim().split("\n");
+    const stream = streamLines();
     expect(stream).toHaveLength(1);
     expect(JSON.parse(stream[0]!)).toMatchObject({
       fleetChildLabel: "Python",
@@ -266,7 +287,7 @@ describe("runMachineCapacityWithDeps", () => {
     });
     expect(exit).toBe(EXIT_ERROR);
     expect(out.at(-1)).toContain("machine capacity: HOLD on memory (compressor at 100% of its segments limit");
-    const stream = readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8").trim().split("\n");
+    const stream = streamLines();
     expect(stream).toHaveLength(1);
     const event: unknown = JSON.parse(stream[0]!);
     expect(event).toMatchObject({
@@ -291,10 +312,7 @@ describe("runMachineCapacityWithDeps", () => {
       log,
       tail: ["--home", home],
     });
-    const kinds = readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => (JSON.parse(line) as { kind: string }).kind);
+    const kinds = streamLines().map((line) => (JSON.parse(line) as { kind: string }).kind);
     expect(kinds).toEqual(["capacity-hold", "capacity-alert"]);
   });
 
@@ -305,7 +323,7 @@ describe("runMachineCapacityWithDeps", () => {
     expect(out.at(-1)).toBe(
       "machine capacity: HOLD on cpu (1-min load 46.5, hold at 45, idle unmeasured, so load judged alone) — 1-min load 46.5 · idle unmeasured · top foreign hog 'daemon' at 0.5 GB · swap 0.5/4 GB · compressor 15% of segments limit · 3 swapfiles",
     );
-    const stream = readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8").trim().split("\n");
+    const stream = streamLines();
     const event: unknown = JSON.parse(stream[0]!);
     expect(event).toMatchObject({
       holdOn: "cpu",
@@ -321,7 +339,7 @@ describe("runMachineCapacityWithDeps", () => {
     const deps = fakeDepsFor({ cpuSample: TWO_SAMPLE_TOP_CPU_TEXT, topText: HOLD_LOAD_TOP_TEXT });
     expect(await run({ depsFor: deps, log, tail: ["--home", home] })).toBe(EXIT_OK);
     expect(out.at(-1)).toContain("machine capacity: ok on memory and cpu — 1-min load 46.5 · 64.35% idle ·");
-    expect(() => readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8")).toThrow();
+    expect(streamLines()).toStrictEqual([]);
     const json = captureLogger();
     await run({ depsFor: deps, log: json.log, tail: ["--home", home, "--json"] });
     const parsed = JSON.parse(json.out[0]!) as { ceilings: { ceilings: { id: string; headroom: number }[] } };
@@ -349,7 +367,7 @@ describe("runMachineCapacityWithDeps", () => {
       log,
       tail: ["--home", home],
     });
-    const stream = readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8").trim().split("\n");
+    const stream = streamLines();
     expect(JSON.parse(stream[0]!)).toMatchObject({ holdOn: "memory and cpu", kind: "capacity-hold" });
   });
 
@@ -363,7 +381,7 @@ describe("runMachineCapacityWithDeps", () => {
     expect(out.at(-1)).toBe(
       "machine capacity: ok on memory and cpu — 1-min load 1 · 64.35% idle · top foreign hog 'daemon' at 0.5 GB · hidden from top: 'com.example.endpoint.Agent' +3 more, 2.8 cores of cpu unattributed · swap 0.5/4 GB · compressor 15% of segments limit · 3 swapfiles",
     );
-    expect(() => readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8")).toThrow();
+    expect(streamLines()).toStrictEqual([]);
     const json = captureLogger();
     await run({ depsFor: deps, log: json.log, tail: ["--home", home, "--json"] });
     expect(JSON.parse(json.out[0]!)).toMatchObject({
@@ -473,5 +491,57 @@ describe("runMachineCapacityWithDeps", () => {
     });
     expect(exit).toBe(EXIT_OK);
     expect(out).toContain("  could not read: codex: the plan register could not be read");
+  });
+
+  it("carries the dispatch register's standing in --json, read off the store", async () => {
+    unwrap(
+      await dispatches.port.append({
+        home,
+        row: {
+          id: "d1",
+          load1: 46.5,
+          observedIso: "2026-08-31T00:10:00.000Z",
+          seated: { kind: "seated", slug: "machine-load-bfs-d1", workspace: "machine-load-bfs-d1" },
+          settled: undefined,
+          signature: "hold|bfs|foreign",
+          subject: { kill: undefined, label: "bfs", sessionId: undefined, tree: [], why: "bfs at 300% cpu" },
+          triggers: ["hold"],
+        },
+      }),
+    );
+    const { log, out } = captureLogger();
+
+    await run({ depsFor: fakeDepsFor(), log, tail: ["--home", home, "--json"] });
+
+    expect((JSON.parse(out[0]!) as { dispatch: { open: number; covering: number } }).dispatch).toMatchObject({
+      covering: 1,
+      open: 1,
+      subject: "bfs",
+    });
+  });
+
+  it("prints NO --json document and exits 1 when the dispatch register will not read — the gate then blocks", async () => {
+    const { errs, log, out } = captureLogger();
+    dispatches.ledger.failNext({ code: "storeUnavailable" });
+
+    expect(await run({ depsFor: fakeDepsFor(), log, tail: ["--home", home, "--json"] })).toBe(EXIT_ERROR);
+    expect(out).toStrictEqual([]);
+    expect(errs).toStrictEqual([
+      `machine capacity: no --json document — ${MachineDispatchStoreErrors.storeUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON }).message}`,
+    ]);
+  });
+
+  it("hands the machine reading the owner's disk limits setting, an outage as unreadable, never calculated", async () => {
+    const settings: DiskLimitSettingRead[] = [];
+    const depsFor: MachineCapacityDepsFor = ({ setting }) => {
+      settings.push(setting);
+      return fakeDepsFor()();
+    };
+
+    await run({ depsFor, limits: unavailableDiskLimitPort(), log: captureLogger().log, tail: ["--home", home] });
+
+    expect(settings).toStrictEqual([
+      { kind: "unreadable", message: `the disk limits setting's store could not be opened: ${FIXTURE_OUTAGE_REASON}` },
+    ]);
   });
 });

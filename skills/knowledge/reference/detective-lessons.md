@@ -29,11 +29,13 @@ somewhere — has one answer per kind of thing:
 
 - **A lesson or a trace** lands in the `memories` table through `knowledge record` / `knowledge trace`, and
   the next wave's `knowledge detect` reads it back.
-- **A wave's briefs and reports** land in the TURN'S RECORD SET when the verb is given the turn:
-  `store detect … --ask <channel>/<messageTs>` (and `knowledge detect` the same) writes to
-  `live/slack/detectives/<channel>-<messageTs>/<store|recall>-<ms>/`, beside a `wave.json`. A wave passed
-  `--out` into the session scratchpad dies with it. Without `--ask`
-  the wave lands under `detective/` and the verb says a freeze will not find it; `--ask` beside `--out` is refused.
+- **A wave's record** joins the TURN'S RECORD SET when the verb is given the turn: `store detect … --ask
+  <channel>/<messageTs>` (and `knowledge detect` the same) stores its `wave.json` as the turn's
+  `slack-detective-waves` store row. Its briefs and reports are working files for the running wave, under the home's
+  runtime directory (`<runtime>/detective-waves/<channel>-<messageTs>/<store|recall>-<ms>/`) — read the reports
+  while the wave runs; record what they found with `knowledge record`/`trace`. A wave passed `--out` into the session
+  scratchpad dies with it. Without `--ask` the wave lands under `detective/` and the verb says a freeze will not find
+  it; `--ask` beside `--out` is refused.
 - **`turn freeze` carries each `wave.json`, never the prose.** A report quotes what its detective read,
   unredacted, and the fixture redactor is an allowlist over JSON keys (`src/detective/waveHome.ts`).
 

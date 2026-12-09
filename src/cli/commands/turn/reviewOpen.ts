@@ -3,10 +3,10 @@
  * that reviewer is, deliver its pickup, and report.
  *
  * The prepare-then-record-then-deliver order is the contract, and the launcher keeps it on either harness: the
- * record is written inside its initial-message resolver, at the address the harness prepared, so a reviewer that
- * reads its packet before the record naming it exists is the race this ordering closes — the same one `turn
- * dispatch` closes for a worker. `./reviewPacket.js` owns what the reviewer READS; this file owns when it is
- * opened.
+ * record is stored — and the packet materialised into the ask's drop — inside its pre-delivery step, at the address
+ * the harness prepared, so a reviewer that reads its packet before the record naming it exists is the race this
+ * ordering closes — the same one `turn dispatch` closes for a worker. `./reviewPacket.js` owns what the reviewer
+ * READS; this file owns when it is opened.
  */
 import { readFileSync } from "node:fs";
 
@@ -16,11 +16,19 @@ import { runningCheckoutBranch, runningCheckoutRoot } from "../../../lib/gitRepo
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { answerableProjectionOf, validateAnswerForDispatch } from "../../../live/turn/briefAnswerable.js";
+import type { TurnRecordPorts } from "../../../live/turn/ports.js";
 import { answerDigestOf } from "../../../live/turn/poster.js";
 import { appendProgressLogEvent } from "../../../live/turn/progressLog.js";
 import { reviewerPickupPrompt } from "../../../live/turn/review.js";
 import { resolveReviewPacketImages } from "../../../live/turn/reviewImages.js";
-import { archiveSupersededVerdict, reviewPaths, writeReviewedAnswer } from "../../../live/turn/reviewStore.js";
+import {
+  archiveSupersededVerdict,
+  previousAnswerChanges,
+  type ReviewPaths,
+  reviewPaths,
+  writeReview,
+  writeReviewedAnswer,
+} from "../../../live/turn/reviewStore.js";
 import { packetCarriesClock } from "../../../live/turn/reviewThroughput.js";
 import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import { type AnswerFormAnswer, parseAnswerArm } from "../../../outbound/assistant/answerForm.js";
@@ -36,9 +44,12 @@ import {
   readOutgoingRound,
   type ThreadReadClaim,
 } from "./reviewOpenAdmission.js";
-import { inheritedRound, recordReview } from "./reviewPacket.js";
+import { type ComposedReview, composeReview, inheritedRound } from "./reviewPacket.js";
 import { type ReviewSubject, readJson } from "./reviewSubject.js";
 import { launchTurnSession } from "./turnSessionHost.js";
+
+/** Writes the packet and the record for the reviewer at its prepared address, answering the packet's path. */
+type RecordReviewer = (options: { reviewer: FreshVisibleSessionRef }) => Promise<Result<string, string>>;
 
 /*
  * An early return rather than `runningCheckoutBranch() ?? "detached"`: `no-silent-fallback` refuses the `??`,
@@ -93,26 +104,26 @@ export function validatedAnswer({
  * The reviewer's packet and record, written at the address its harness prepared — then the packet's clock checked,
  * before a single character of the pickup is sent.
  *
- * Every failure is an `err`, never a throw: this runs inside the launcher's initial-message resolver, and an `err`
- * there is what makes the launcher send nothing (and, on the app, abort the prepared session).
+ * Every failure is an `err`, never a throw: this runs inside the launcher's pre-delivery step, and an `err` there is
+ * what makes the launcher send nothing (and, on the app, abort the prepared session).
  *
  * @param record writes the packet and the record for the reviewer at its prepared address
  * @param reviewer where the harness prepared the reviewer
- * @returns `ok` once both are on disk and the packet carries its clock, or why the pickup must not be sent
+ * @returns `ok` once both are stored, the packet is in the drop and carries its clock, or why the pickup must not
+ *   be sent
  */
-function recordBeforePickup({
+async function recordBeforePickup({
   record,
   reviewer,
 }: {
-  record: (options: { reviewer: FreshVisibleSessionRef }) => string;
+  record: RecordReviewer;
   reviewer: FreshVisibleSessionRef;
-}): Result<void, TurnCommandError> {
-  let packetPath: string;
-  try {
-    packetPath = record({ reviewer });
-  } catch (error) {
-    return err(TurnCommandErrors.reviewerBootFailed({ cause: `its record could not be written: ${String(error)}` }));
+}): Promise<Result<void, TurnCommandError>> {
+  const written = await record({ reviewer });
+  if (written.isErr()) {
+    return err(TurnCommandErrors.reviewerBootFailed({ cause: `its record could not be written: ${written.error}` }));
   }
+  const packetPath = written.value;
   // The packet's clock is composed by code, so this only fires if a later edit drops it — and then no
   // reviewer starts a round blind to the fact that it is on the asker's critical path.
   if (!packetCarriesClock({ packet: readFileSync(packetPath, "utf8") })) {
@@ -146,13 +157,13 @@ async function launchReviewer({
 }: {
   home: string;
   plan: ReturnType<typeof planReviewSession>;
-  record: (options: { reviewer: FreshVisibleSessionRef }) => string;
+  record: RecordReviewer;
   subject: ReviewSubject;
 }): Promise<Result<FreshVisibleSessionRef, TurnCommandError>> {
   const refusal: { error: TurnCommandError | undefined } = { error: undefined };
   const launch = await launchTurnSession({
-    beforeDelivery: ({ session }) => {
-      const written = recordBeforePickup({ record, reviewer: session });
+    beforeDelivery: async ({ session }) => {
+      const written = await recordBeforePickup({ record, reviewer: session });
       if (written.isErr()) {
         refusal.error = written.error;
         return err(written.error.message);
@@ -199,7 +210,7 @@ function reviewPlan({
   subject,
 }: {
   model: string;
-  paths: ReturnType<typeof reviewPaths>;
+  paths: ReviewPaths;
   subject: ReviewSubject;
 }): ReturnType<typeof planReviewSession> {
   const effort = opusSpawnEffort({ host: subject.host, model });
@@ -218,23 +229,11 @@ function reviewPlan({
 }
 
 /**
- * Move the outgoing round's verdict out of the fixed path, and say so when there was one.
- *
- * @param paths the ask's review paths
- */
-function archiveAndReport({ paths }: { paths: ReturnType<typeof reviewPaths> }): void {
-  const archived = archiveSupersededVerdict({ paths });
-  if (archived !== undefined) {
-    logger.out({ line: `archived the previous round's verdict to ${archived} before opening this one` });
-  }
-}
-
-/**
  * What an opened review prints — where the reviewer is, which bytes it is bound to, where its verdict lands.
  *
  * @param answerDigest the digest the verdict must name for the door to accept it
  * @param model the reviewer's pinned model
- * @param paths the ask's review paths
+ * @param paths the ask's drop paths
  * @param round which round this is, 1-based
  * @param handle the reviewer's own handle on its harness
  */
@@ -247,7 +246,7 @@ function reportOpened({
 }: {
   answerDigest: string;
   model: string;
-  paths: ReturnType<typeof reviewPaths>;
+  paths: ReviewPaths;
   round: number;
   handle: string;
 }): void {
@@ -258,27 +257,6 @@ function reportOpened({
   logger.out({ line: `verdict will land at ${paths.verdict}` });
 }
 
-/**
- * File this round on the turn's progress log, so the card's loop draws it as a phase. Called only once a
- * reviewer holds its pickup: a round that never opened would be a phase nothing happened in. The card shows
- * it on the next push, by whichever writer.
- *
- * @param askIdentity the ask whose progress log this appends to
- * @param home the resolved state home
- * @param round the review round that just opened
- */
-function recordReviewPhase({
-  askIdentity,
-  home,
-  round,
-}: {
-  askIdentity: ReviewSubject["askIdentity"];
-  home: string;
-  round: number;
-}): void {
-  appendProgressLogEvent({ askIdentity, event: { kind: "review", round, tsIso: new Date().toISOString() }, home });
-}
-
 /** What {@link openReview} is handed once the subject and the answer are resolved. */
 interface OpenReviewInput {
   readonly answer: AnswerFormAnswer;
@@ -287,6 +265,7 @@ interface OpenReviewInput {
   readonly model: string;
   readonly subject: ReviewSubject;
   readonly threadRead: ThreadReadClaim;
+  readonly turnRecords: TurnRecordPorts;
 }
 
 /**
@@ -294,8 +273,8 @@ interface OpenReviewInput {
  * report — all under the ask's open lock, so two opens at once cannot both judge the same absence
  * (`./reviewOpenAdmission.ts`).
  *
- * @param input the validated answer, where it was read from, the home, the reviewer's model, the subject and the
- *   caller's claim about its own read of the thread
+ * @param input the validated answer, where it was read from, the home, the reviewer's model, the subject, the
+ *   caller's claim about its own read of the thread, and the turn records
  * @returns the exit code: OK once a reviewer is booted and holding its pickup
  */
 export async function openReview(input: OpenReviewInput): Promise<number> {
@@ -312,74 +291,147 @@ export async function openReview(input: OpenReviewInput): Promise<number> {
 }
 
 /**
+ * Judge the outgoing round, read ONCE, and say what the incoming one may open on. An unreadable record (a store that
+ * cannot be reached among them), a round whose reviewer is still in flight, or an answer the admission refuses — each
+ * refuses before the archive, the loop-breakage rows, the reviewed answer, the session-ledger row or a boot.
+ *
+ * @param input everything {@link openReview} was handed
+ * @returns the round the incoming one inherits, or the lines to refuse with
+ */
+async function admittedRound({
+  answer,
+  home,
+  subject,
+  threadRead,
+  turnRecords,
+}: OpenReviewInput): Promise<Result<ReturnType<typeof inheritedRound>, readonly string[]>> {
+  // Read the outgoing round BEFORE the archive moves its verdict out of the way — whether a reviewer is still on
+  // it, the round number and the claims it left open all come off records this verb's next steps disturb.
+  const outgoing = await readOutgoingRound({ askIdentity: subject.askIdentity, home, turnRecords });
+  const occupied = outgoingRoundRefusal({ askIdentity: subject.askIdentity, outgoing });
+  if (occupied !== undefined) {
+    return err(turnCommandErrorLines({ error: occupied }));
+  }
+  const inherited = inheritedRound({ outgoing });
+  const blocked = await openRefusals({ answer, home, inherited, subject, threadRead, turnRecords });
+  return blocked.length > 0 ? err(blocked) : ok(inherited);
+}
+
+/**
+ * Store one composed round: the reviewed answer's snapshot, then the packet and the record (`writeReview`, which
+ * archives a verdict that landed since the pre-spawn archive — the same guarded step at the other end of the window).
+ *
+ * @param answer the reviewed answer
+ * @param answerDigest its digest
+ * @param home the resolved state home
+ * @param packetPath the packet's drop path, answered once everything is stored
+ * @param review the composed packet and record
+ * @param subject the ask
+ * @param turnRecords the review port
+ * @returns the packet's path, or why the round could not be stored
+ */
+async function storeComposedReview({
+  answer,
+  answerDigest,
+  home,
+  packetPath,
+  review,
+  subject,
+  turnRecords,
+}: {
+  answer: AnswerFormAnswer;
+  answerDigest: string;
+  home: string;
+  packetPath: string;
+  review: ComposedReview;
+  subject: ReviewSubject;
+  turnRecords: TurnRecordPorts;
+}): Promise<Result<string, string>> {
+  const snapshot = await writeReviewedAnswer({
+    answer,
+    askIdentity: subject.askIdentity,
+    digest: answerDigest,
+    home,
+    turnRecords,
+  });
+  if (snapshot.isErr()) {
+    return err(snapshot.error.message);
+  }
+  const written = await writeReview({ home, packet: review.packet, record: review.record, turnRecords });
+  return written.isErr() ? err(written.error.message) : ok(packetPath);
+}
+
+/**
  * {@link openReview}'s body, with the open lock held.
  *
- * The outgoing round is read ONCE and judged before anything else: an unreadable record, or a round whose reviewer
- * is still in flight, refuses before the archive, the loop-breakage rows, the reviewed answer, the session-ledger
- * row or a boot. The round this one inherits comes off the same read.
- *
- * The packet's images are resolved BEFORE the launch, not inside the synchronous `recordReview` the launcher's
- * resolver runs, so the packet's one filesystem read stays visible to every caller. An attachment that will not
- * read is a ROW in the inventory, never a dropped entry — a packet silently omitting a picture it could not open
- * tells the reviewer there is nothing to look at.
+ * The packet's images and the change list are read BEFORE the launch, so the pre-delivery step only composes and
+ * stores. An attachment that will not read is a ROW in the inventory, never a dropped entry — a packet silently
+ * omitting a picture it could not open tells the reviewer there is nothing to look at.
  *
  * @param input everything {@link openReview} was handed
  * @returns the exit code: OK once a reviewer is booted and holding its pickup
  */
-async function openReviewHeld({
-  answer,
-  answerPath,
-  home,
-  model,
-  subject,
-  threadRead,
-}: OpenReviewInput): Promise<number> {
+async function openReviewHeld(input: OpenReviewInput): Promise<number> {
+  const { answer, answerPath, home, model, subject, turnRecords } = input;
   const paths = reviewPaths({ askIdentity: subject.askIdentity, home });
-  // Read the outgoing round BEFORE the archive moves its verdict out of the way — whether a reviewer is still on
-  // it, the round number and the claims it left open all come off files this verb's next steps disturb.
-  const outgoing = readOutgoingRound({ askIdentity: subject.askIdentity, home });
-  const occupied = outgoingRoundRefusal({ askIdentity: subject.askIdentity, outgoing });
-  if (occupied !== undefined) {
-    return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: occupied }) });
+  if (paths.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [paths.error.message] });
   }
-  const inherited = inheritedRound({ outgoing });
-  const blocked = await openRefusals({ answer, home, inherited, subject, threadRead });
-  if (blocked.length > 0) {
-    return refuse({ code: EXIT_ERROR, errors: blocked });
+  const admitted = await admittedRound(input);
+  if (admitted.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: admitted.error });
   }
-  // BEFORE the spawn, not only when the record is written. A verdict left at the fixed path by a previous
-  // round is what made `--poll` close the incoming reviewer, so no reviewer is opened while one is still
-  // sitting there — and a session must not have to remember this, which is why it is here and not in a skill.
-  archiveAndReport({ paths });
+  const inherited = admitted.value;
+  // BEFORE the spawn, not only when the record is written. A verdict a previous round left current is what made
+  // `--poll` close the incoming reviewer, so no reviewer is opened while one still stands — and a session must not
+  // have to remember this, which is why it is here and not in a skill.
+  const archived = await archiveSupersededVerdict({ askIdentity: subject.askIdentity, home, turnRecords });
+  if (archived.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [archived.error.message] });
+  }
+  if (archived.value !== undefined) {
+    logger.out({ line: `archived the previous round's verdict as ${archived.value} before opening this one` });
+  }
   recordRoundCap({ askIdentity: subject.askIdentity, home, round: inherited.round });
   recordCarryStarvation({ askIdentity: subject.askIdentity, home, inherited });
-  const plan = reviewPlan({ model, paths, subject });
+  const plan = reviewPlan({ model, paths: paths.value, subject });
   const answerDigest = answerDigestOf({ answer });
   const images = await resolveReviewPacketImages({ paths: answer.images });
-  const launched = await launchReviewer({
+  const changes = await previousAnswerChanges({
+    answer,
+    askIdentity: subject.askIdentity,
     home,
-    plan,
-    record: ({ reviewer }) => {
-      writeReviewedAnswer({ answer, askIdentity: subject.askIdentity, digest: answerDigest, home });
-      recordReview({
-        answer,
-        answerDigest,
-        answerPath,
-        home,
-        images,
-        inherited,
-        reviewer,
-        spawnedAt: plan.spawnedAt,
-        subject,
-      });
-      return paths.packet;
-    },
-    subject,
+    inherited,
+    turnRecords,
   });
+  const record: RecordReviewer = async ({ reviewer }) => {
+    const review = composeReview({
+      answer,
+      answerDigest,
+      answerPath,
+      changes,
+      images,
+      inherited,
+      paths: paths.value,
+      reviewer,
+      spawnedAt: plan.spawnedAt,
+      subject,
+    });
+    return storeComposedReview({ answer, answerDigest, home, packetPath: paths.value.packet, review, subject, turnRecords });
+  };
+  const launched = await launchReviewer({ home, plan, record, subject });
   if (launched.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: launched.error }) });
   }
-  recordReviewPhase({ askIdentity: subject.askIdentity, home, round: inherited.round });
-  reportOpened({ answerDigest, handle: launched.value.handle, model, paths, round: inherited.round });
+  const phase = await appendProgressLogEvent({
+    askIdentity: subject.askIdentity,
+    event: { kind: "review", round: inherited.round, tsIso: new Date().toISOString() },
+    home,
+    turnRecords,
+  });
+  if (phase.isErr()) {
+    logger.error({ msg: `turn review: this round could not be filed on the card's progress log: ${phase.error.message}` });
+  }
+  reportOpened({ answerDigest, handle: launched.value.handle, model, paths: paths.value, round: inherited.round });
   return EXIT_OK;
 }

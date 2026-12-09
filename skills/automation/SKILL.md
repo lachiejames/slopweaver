@@ -6,7 +6,7 @@ argument-hint: "seat --limit <n> --model <name>, or the board row `automation se
 
 # Automations — nothing stands by, a pass decides
 
-An automation is a row in `$SLOPWEAVER_HOME/live/recipe/definitions`: a cadence, a kind this repository
+An automation is a row in the store's `recipe-definitions` register: a cadence, a kind this repository
 ships, and that kind's parameters. There is **no clock**. The rule: no cron, no launch agent, no
 headless model, nothing that spins up sessions the supervisor does not control. A row runs because a
 supervisor pass read that it was due and judged it worth the cost, whatever the row is called (a recipe, a
@@ -143,7 +143,7 @@ slopweaver automation register-standing --repo <owner/name>
 A team repository's rows are a registration in `$SLOPWEAVER_HOME`, never compiled in
 ([team repository rows](reference/team-repository-rows.md)). **A declared row that does not belong on THIS install
 is RETIRED, never deleted or held**: `automation retire <id> --anchor <owner-words anchor> --words "<exact quote>" --why
-"<why>"` records it in `live/recipe/retirements.json`, removes the file, and `--undo` gives it back
+"<why>"` records it in the store's `recipe-retirements`, removes the row, and `--undo` gives it back
 ([retired rows](reference/retired-rows.md)). A REPOSITORY DRIFT row is corrected by `automation repoint <id>`, never
 removed ([own-repository rows](reference/own-repository-rows.md)).
 
@@ -180,8 +180,8 @@ worst priority and its trend, and ranks by a derived matrix: [priority matrix](r
 [Automations](../../site/content/console/automations.mdx)). **A row nothing will ever seat prints above every other
 line**, tallied as `N STRANDED`, because every number on that tally reads healthy while it is true ([a kind a seat can reach](reference/a-kind-a-seat-can-reach.md)).
 
-A LATE row prints how late it is against its cadence, and `$SLOPWEAVER_HOME/live/recipe/resync-state/<recipeId>.json`
-adds each target's last attempt, last SUCCESS and any blocker; no gauge sits behind either, so both are READ at a
+A LATE row prints how late it is against its cadence, and each target's resync record (the store's
+`recipe-resync-state` row) adds its last attempt, last SUCCESS and any blocker; no gauge sits behind either, so both are READ at a
 pass. A DELETED row is the case listing cannot
 see, the definitions directory being the only register, so the rows this build REQUIRES are declared in code and an
 absent one prints FIRST above every other line: [declared rows](reference/declared-rows.md). The owner's view of the same records is `automation freshness`, the stored-copy line inside a Slack panel: [source freshness](reference/source-freshness.md). A seat repairing a stop runs `automation repair <recipeId> --row <slug>`: the owner's card becomes a note naming the seat ([monitor](../monitor/SKILL.md)).

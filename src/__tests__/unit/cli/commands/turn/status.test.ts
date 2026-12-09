@@ -13,6 +13,7 @@ import { answerProvenanceLabel } from "../../../../../cli/commands/turn/core.js"
 import {
   parseTurnStatusArgs,
   runTurnStatus,
+  runTurnStatusWith,
   turnStatusCommand,
   turnStatusPlan,
   turnStatusTierFromFlag,
@@ -25,6 +26,17 @@ import { buildTurnRoutingBrief } from "../../../../../live/turn/brief.js";
 import type { RoutingJudgementInput } from "../../../../../live/turn/judgement.js";
 import { LIVE_STATUS_CAP } from "../../../../../live/turn/liveStatusCap.js";
 import { secretFilePath, stateHomePaths } from "../../../../../stateHome.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
+
+/**
+ * Run `turn status`'s real body over fresh in-memory stores — each case is one push, so nothing carries over.
+ *
+ * @param argv the full argv, as the router passes it
+ * @returns the exit code
+ */
+function statusIn(argv: readonly string[]): Promise<number> {
+  return runTurnStatusWith({ argv, stores: inMemoryTurnStores({ now: () => new Date() }).stores });
+}
 
 const ROUTING_INPUT: RoutingJudgementInput = {
   availableCapabilities: [],
@@ -256,13 +268,13 @@ describe("statusPushEvents", () => {
 
 describe("turn status usage", () => {
   it("prints usage and exits OK on --help, before any flag parsing", async () => {
-    expect(await runTurnStatus(["node", "slopweaver", "turn", "status", "--help"])).toBe(0);
+    expect(await statusIn(["node", "slopweaver", "turn", "status", "--help"])).toBe(0);
   });
 });
 
 describe("turn status refusals — before any effect", () => {
   it("refuses with a usage code when --brief is missing", async () => {
-    expect(await runTurnStatus(["node", "slopweaver", "turn", "status", "--status", "reading"])).toBe(EXIT_USAGE);
+    expect(await statusIn(["node", "slopweaver", "turn", "status", "--status", "reading"])).toBe(EXIT_USAGE);
   });
 
   it("refuses with a usage code when --status is missing", async () => {
@@ -271,12 +283,12 @@ describe("turn status refusals — before any effect", () => {
     const briefPath = join(dir, "brief.json");
     writeFileSync(briefPath, JSON.stringify(briefWithStarted()), "utf8");
 
-    expect(await runTurnStatus(["node", "slopweaver", "turn", "status", "--brief", briefPath])).toBe(EXIT_USAGE);
+    expect(await statusIn(["node", "slopweaver", "turn", "status", "--brief", briefPath])).toBe(EXIT_USAGE);
   });
 
   it("refuses an unrecognised --tier before ever reading the brief", async () => {
     expect(
-      await runTurnStatus([
+      await statusIn([
         "node",
         "slopweaver",
         "turn",
@@ -293,7 +305,7 @@ describe("turn status refusals — before any effect", () => {
 
   it("reports an error when the brief file cannot be read", async () => {
     expect(
-      await runTurnStatus([
+      await statusIn([
         "node",
         "slopweaver",
         "turn",
@@ -312,7 +324,7 @@ describe("turn status refusals — before any effect", () => {
     const briefPath = join(dir, "brief.json");
     writeFileSync(briefPath, JSON.stringify(briefWithStarted()), "utf8");
 
-    const code = await runTurnStatus([
+    const code = await statusIn([
       "node",
       "slopweaver",
       "turn",
@@ -335,7 +347,7 @@ describe("turn status refusals — before any effect", () => {
     const briefPath = join(dir, "brief.json");
     writeFileSync(briefPath, JSON.stringify(briefWithoutStarted()), "utf8");
 
-    const code = await runTurnStatus([
+    const code = await statusIn([
       "node",
       "slopweaver",
       "turn",
@@ -358,7 +370,7 @@ describe("turn status refusals — before any effect", () => {
     const briefPath = join(dir, "brief.json");
     writeFileSync(briefPath, JSON.stringify(briefWithStarted()), "utf8");
 
-    const code = await runTurnStatus([
+    const code = await statusIn([
       "node",
       "slopweaver",
       "turn",
@@ -398,7 +410,7 @@ describe("turn status --dry-run — the behavioural probe this run adds a dry-ru
     mkdirSync(dirname(tokenPath), { recursive: true });
     writeFileSync(tokenPath, "xoxb-test", "utf8");
 
-    const code = await runTurnStatus([
+    const code = await statusIn([
       "node",
       "slopweaver",
       "turn",

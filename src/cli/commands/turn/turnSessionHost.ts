@@ -94,7 +94,7 @@ export async function launchTurnSession({
   home: string;
   plan: VisibleSessionPlan;
   launchVerb: string;
-  beforeDelivery: (options: { readonly session: FreshVisibleSessionRef }) => Result<void, string>;
+  beforeDelivery: (options: { readonly session: FreshVisibleSessionRef }) => Promise<Result<void, string>>;
 }): Promise<Result<FreshSessionLaunched, FreshSessionLaunchFailure>> {
   const harnessDeps = productionHarnessSpawnDeps({ harness, options: {} });
   try {

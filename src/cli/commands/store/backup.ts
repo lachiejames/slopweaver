@@ -15,14 +15,12 @@
  * could not stage, or whose send to any destination failed, exits non-zero, which `run-due` records against the
  * row; every night overwrites `$SLOPWEAVER_HOME/backups/store/last.json`, which `store backup --status` reads.
  */
-import { join } from "node:path";
-
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
-import { writeDefinitionKeepingHold } from "../../../live/automation/failureHoldStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { type RecipeDefinitionPort, recipeDefinitionPort } from "../../../live/automation/definitionPort.js";
+import { definitionRowLabel, writeDefinitionKeepingHold } from "../../../live/automation/failureHoldStore.js";
 import { storeUrl } from "../../../store/config.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
@@ -85,7 +83,7 @@ const BACKUP_USAGE =
   "  a registry that cannot be read, holds the whole run and exits non-zero, --status included.";
 const REGISTER_USAGE =
   `usage: slopweaver store backup-register [--cadence "<cron>"] [--home <dir>] [--json]\n` +
-  `  Writes the ${BACKUP_RECIPE_ID} verb-run row into $SLOPWEAVER_HOME/live/recipe/definitions (default cadence\n` +
+  `  Writes the ${BACKUP_RECIPE_ID} verb-run row into the store's recipe-definitions register (default cadence\n` +
   `  "${DEFAULT_BACKUP_CADENCE}", local time) and the ${BACKUP_SWEEP_RECIPE_ID} row, which runs\n` +
   `  store backup --sweep-only at "${BACKUP_SWEEP_CADENCE}" (--cadence moves only the daily row), so a night the\n` +
   `  drive was out starts sending at the first firing after it is plugged in — while the scheduler ticks and the\n` +
@@ -159,7 +157,24 @@ export async function runStoreBackup(argv: readonly string[]): Promise<number> {
  * @param argv the full process argv
  * @returns the process exit code
  */
-export function runStoreBackupRegister(argv: readonly string[]): number {
+export function runStoreBackupRegister(argv: readonly string[]): Promise<number> {
+  return runStoreBackupRegisterOver({ argv, definitions: recipeDefinitionPort() });
+}
+
+/**
+ * `store backup-register` over whichever definitions register it is handed — production's, or a test's in-memory one.
+ *
+ * @param argv the full process argv
+ * @param definitions the definitions register's port
+ * @returns the process exit code
+ */
+export async function runStoreBackupRegisterOver({
+  argv,
+  definitions,
+}: {
+  argv: readonly string[];
+  definitions: RecipeDefinitionPort;
+}): Promise<number> {
   const rest = argv.slice(argv[3] === "backup-register" ? 4 : 3);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: REGISTER_USAGE });
@@ -171,12 +186,17 @@ export function runStoreBackupRegister(argv: readonly string[]): number {
   }
   const home = resolvedHome({ home: parsed.value.home });
   const nowIso = new Date().toISOString();
-  const daily = writeRow({ definition: backupRecipeDefinition({ cadence: parsed.value.cadence }), home, nowIso });
+  const daily = await writeRow({
+    definition: backupRecipeDefinition({ cadence: parsed.value.cadence }),
+    definitions,
+    home,
+    nowIso,
+  });
   if (daily.isErr()) {
     logger.error({ msg: `store backup-register: ${daily.error}` });
     return EXIT_ERROR;
   }
-  const sweep = writeRow({ definition: backupSweepRecipeDefinition(), home, nowIso });
+  const sweep = await writeRow({ definition: backupSweepRecipeDefinition(), definitions, home, nowIso });
   if (sweep.isErr()) {
     logger.error({ msg: `store backup-register: ${sweep.error}` });
     return EXIT_ERROR;
@@ -197,27 +217,32 @@ export function runStoreBackupRegister(argv: readonly string[]): number {
 }
 
 /**
- * Write one backup recipe row into the home's definition store, keeping a hold already standing on it.
+ * Write one backup recipe row into the home's definitions register, keeping a hold already standing on it.
  *
  * @param definition the row to write
+ * @param definitions the definitions register's port
  * @param home the Slopweaver home
  * @param nowIso the instant the write is stamped with
  * @returns what was written and whether it replaced a row, or the reason it could not be written
  */
-function writeRow({
+async function writeRow({
   definition,
+  definitions,
   home,
   nowIso,
 }: {
   definition: RecipeDefinition;
+  definitions: RecipeDefinitionPort;
   home: string;
   nowIso: string;
-}): Result<{ readonly definition: RecipeDefinition; readonly path: string; readonly replaced: boolean }, string> {
-  const path = join(stateHomePaths({ home }).live.recipe.definitionsDir, `${definition.recipeId}.json`);
-  const outcome = writeDefinitionKeepingHold({ definition, home, nowIso, path });
+}): Promise<
+  Result<{ readonly definition: RecipeDefinition; readonly path: string; readonly replaced: boolean }, string>
+> {
+  const outcome = await writeDefinitionKeepingHold({ definition, definitions, home, nowIso });
   if (outcome.isErr()) {
     return err(outcome.error.message);
   }
+  const path = definitionRowLabel({ recipeId: definition.recipeId });
   return ok({ definition: outcome.value.written, path, replaced: outcome.value.replaced });
 }
 

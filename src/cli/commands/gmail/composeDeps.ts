@@ -18,6 +18,7 @@ import type { GmailCapability } from "../../../live/gmail/scopes.js";
 import { pidAlive } from "../../../live/listen/supervise/currentLiveness.js";
 import { parseGmailComposeForm } from "../../../outbound/gmail/form.js";
 
+import { boardDraftPort } from "./boardDraftStore.js";
 import type { GmailComposeDeps } from "./composeRun.js";
 
 /**
@@ -41,6 +42,7 @@ export function productionGmailComposeDeps(): GmailComposeDeps {
       const bound = boundApi({ capability: "send", home });
       return bound.isErr() ? err(bound.error) : applyGmailSend({ api: bound.value.api, plan });
     },
+    boardDrafts: boardDraftPort(),
     doorLedger: doorLedgerPort(),
     home: slopweaverHome,
     pidAlive,

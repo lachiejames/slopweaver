@@ -2,17 +2,13 @@
  * `slopweaver automation run-due` over a `datadog-alert-digest` row: a probe read that composes the card and a
  * door-routed post, a row aiming at a team channel, and every refusal and failure that posts nothing.
  */
-import { join } from "node:path";
-
 import { afterEach, describe, expect, it } from "vitest";
 
-import { unwrap } from "../../../../../../lib/result.js";
-import { readRecipeDefinitionRuns } from "../../../../../../live/automation/definitionRunStore.js";
 import { defaultIntro, introFlagArgs } from "../../../../../../live/automation/firstFiring.js";
 import { slotDeliveryKey } from "../../../../../../live/automation/slotLedger.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { argvFor, DIGEST_FORM, digestRow, firingAt, PROMPT_CHANNEL } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, removeHomes, storedRuns } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -83,7 +79,7 @@ describe("recipe run-due", () => {
     expect(code).toBe(1);
     expect(injected.dispatched).toEqual([]);
     expect(injected.out.some((line) => line.includes("READ FAILED") && line.includes("nothing was posted"))).toBe(true);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 

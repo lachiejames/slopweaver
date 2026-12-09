@@ -190,7 +190,7 @@ dead ones were deleted rather than carried ([state-doc.md](state-doc.md) § Rule
 - **`Read` caps at 25k tokens** — `File content (N tokens) exceeds maximum allowed tokens (25000)`. Read a large file by offset, or delegate the read.
 - **`slopweaver github read` needs a full https URL** — not `--repo`/`--number`.
 - **`slopweaver handover answer` wants `--answer`**, `handover settle` wants `--as filed|answered|declined` (and `--card done|recut|kept` on a relay row over an open hand card), and `handover reconcile --json`'s `unregistered` entries are strings, not objects.
-- **The harness stops a background bash at its `timeout`**: 30 minutes by default, 2 hours at most (`timeout: 7200000`). MEASURED: a `automation resync --atlas datadog` backgrounded with `timeout: 7200000` ran 76m30s to success (`resync-state/resync-atlas-datadog.json`); with none, the same walk died at 30 minutes.
+- **The harness stops a background bash at its `timeout`**: 30 minutes by default, 2 hours at most (`timeout: 7200000`). MEASURED: a `automation resync --atlas datadog` backgrounded with `timeout: 7200000` ran 76m30s to success (its `recipe-resync-state` record); with none, the same walk died at 30 minutes.
 - **The merge guard is base-relative** — pass `--base origin/main` or a wrong-tree verdict succeeds quietly.
 - **A session announcing "closing now" with an unmerged PR orphans the landing.** Interrupt-deliver, or spawn a landing session.
 - **A long grep over a big repo times out.** Bound it, or narrow the path first.

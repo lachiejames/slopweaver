@@ -43,8 +43,7 @@ import {
   type SurfaceOutcome,
   seatNeed,
 } from "../../../live/resync/propagationBatch.js";
-import { readActiveBatch, writeActiveBatch, writePropagationRecord } from "../../../live/resync/propagationStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import type { PropagationPort } from "../../../live/resync/propagationStore.js";
 import { realWaitClock } from "../../../wait/loop.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import { productionGithubLandingDeps } from "../github/landingDeps.js";
@@ -88,19 +87,27 @@ export interface CorpusPropagationDeps {
   /** Whether this process may open a workspace without being asked to — see the module header. */
   readonly seatAdmitted: (args: { readonly home: string }) => boolean;
   readonly seatEdges: PassSeatEdges;
+  /** The propagation registers: one record per sync, and the batches. */
+  readonly propagation: PropagationPort;
   readonly writeOut: (line: string) => void;
 }
 
 /**
  * The production edges.
  *
+ * @param propagation the propagation registers the composition root built
  * @returns the real landing read, lock, admission and seat
  * @internal
  */
-export function productionCorpusPropagationDeps(): CorpusPropagationDeps {
+export function productionCorpusPropagationDeps({
+  propagation,
+}: {
+  propagation: PropagationPort;
+}): CorpusPropagationDeps {
   return {
     mintId: () => randomUUID(),
     now: () => new Date().toISOString(),
+    propagation,
     repositories: ({ home }) => readDeclaredRepositories({ home }),
     seatAdmitted: ({ home }) => home === slopweaverHome() && currentSessionId({ env: process.env }) !== undefined,
     seatEdges: productionPassSeatEdges(),
@@ -236,15 +243,14 @@ export async function propagateCorpusSync({
   for (const outcome of surfaces) {
     deps.writeOut(`  propagation · ${surfaceLine({ outcome })}`);
   }
-  const dir = stateHomePaths({ home: sync.home }).live.recipe.propagationDir;
-  const written = writePropagationRecord({ dir, record });
+  const written = await deps.propagation.writeRecord({ home: sync.home, record });
   if (written.isErr()) {
     deps.writeOut(`  propagation · ${written.error.message}`);
     return record;
   }
   const joined = await deps.withBatchLock({
     home: sync.home,
-    run: () => joinAndMaybeSeat({ deps, dir, home: sync.home, record }),
+    run: () => joinAndMaybeSeat({ deps, home: sync.home, record }),
   });
   const lines = joined.isOk() ? joined.value : [`the pass was not joined — ${joined.error}`];
   lines.forEach((line) => {
@@ -323,32 +329,39 @@ export function surfaceLine({ outcome }: { readonly outcome: SurfaceOutcome }): 
  * Under the lock: join the sync to the open batch, and open a session if the batch has none.
  *
  * @param record the sync's record
- * @param dir the propagation directory
  * @param home the state home
  * @param deps the injected edges
  * @returns the lines reporting what happened to the pass
  */
 async function joinAndMaybeSeat({
   record,
-  dir,
   home,
   deps,
 }: {
   readonly record: PropagationRecord;
-  readonly dir: string;
   readonly home: string;
   readonly deps: CorpusPropagationDeps;
 }): Promise<readonly string[]> {
-  const active = readActiveBatch({ dir });
+  const active = await deps.propagation.readActiveBatch({ home });
   if (active.isErr()) {
     return [`the open pass could not be read, so this sync joined none: ${active.error.message}`];
   }
   const nowIso = deps.now();
-  const joined = joinBatch({ active: active.value, batchId: deps.mintId(), nowIso, record });
-  const saved = writeActiveBatch({ batch: joined.batch, dir });
+  const open = active.value;
+  const joined = joinBatch({ active: open === undefined ? null : open.batch, batchId: deps.mintId(), nowIso, record });
+  // An open is an insert and a join one compare-and-set; a repeat join changes nothing, so it writes nothing.
+  const saved =
+    joined.repeat && open !== undefined
+      ? ok(open.revision)
+      : await deps.propagation.writeActiveBatch({
+          batch: joined.batch,
+          expectedRevision: open === undefined ? null : open.revision,
+          home,
+        });
   if (saved.isErr()) {
     return [saved.error.message];
   }
+  const revision = saved.value;
   const verb = joined.opened ? "opened" : "joined";
   const lines = [
     `pass ${joined.batch.seat.slug} · ${verb} at revision ${String(joined.batch.revision)}, ${String(pendingSyncs({ batch: joined.batch }).length)} sync(s) pending`,
@@ -365,6 +378,14 @@ async function joinAndMaybeSeat({
   }
   // A resync names no harness: a pass reseats where it was seated, and a new one opens on the default.
   const harness = passHarnessOf({ batch: joined.batch, named: undefined });
-  const seated = await seatIfNeeded({ batch: joined.batch, deps, dir, harness, home, nowIso });
+  const seated = await seatIfNeeded({
+    batch: joined.batch,
+    deps,
+    harness,
+    home,
+    nowIso,
+    propagation: deps.propagation,
+    revision,
+  });
   return [...lines, ...seated.lines];
 }

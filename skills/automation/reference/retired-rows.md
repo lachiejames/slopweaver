@@ -9,7 +9,7 @@ slopweaver automation retire <id> --anchor <owner-words anchor> --words "<exact 
 slopweaver automation retire <id> --undo     # then `automation register-standing` writes the row back
 ```
 
-It records the entry in `$SLOPWEAVER_HOME/live/recipe/retirements.json` (`src/live/automation/retirementStore.ts`),
+It records the entry in the store's `recipe-retirements` register (`src/live/automation/retirementStore.ts`),
 and `declaredStandingRows` SUBTRACTS it: a retired row is neither MISSING nor written back.
 
 - **Only a row a registrar writes may be retired**: a declared standing row, or a managed resync row the roster
@@ -20,14 +20,15 @@ and `declaredStandingRows` SUBTRACTS it: a retired row is neither MISSING nor wr
   hold lock before each write, so a retirement landing mid-pass is never written back and a delisting an `--undo`
   overtook is refused. An unreadable registry refuses the whole pass with nothing written. So an atlas wanted only
   on demand is never created and fired once before it could be held.
-- **`retire` removes a resync row's file only when `register-resyncs` recorded writing it**, and releases that id
-  from `resync-owned.json` (`src/live/resync/retiredRowFile.ts`). A hand-written, unparseable or misnamed file at a
-  managed id is reported and left, and so is any file while `resync-owned.json` will not read, its line naming the
-  unreadable record. The retirement is still recorded, so it never fires.
-- **`register-resyncs` re-reads `resync-owned.json` under the hold lock**, so an update or a delisting of an id a
-  `retire` released since the plan was read is refused, and the ownership it writes starts from that locked read.
-  An unowned row is adopted only while its file still reads as the plan read it, and a `resync-owned.json` that will
-  not read refuses the whole pass, leaving it as it stands.
+- **`retire` removes a resync row only when `register-resyncs` recorded writing it**, and releases that id from
+  the ownership record, the store's `recipe-resync-owned` row (`src/live/resync/retiredRowFile.ts`,
+  `src/live/resync/resyncOwnedPort.ts`). A hand-written or unparseable row at a managed id is reported and left,
+  and so is any row while the ownership record will not read, its line naming the unreadable record. The
+  retirement is still recorded, so it never fires.
+- **`register-resyncs` re-reads the ownership record under the hold lock**, so an update or a delisting of an id a
+  `retire` released since the plan was read is refused, and the ownership it writes is one compare-and-set from
+  that locked read, never retried. An unowned row is adopted only while it still reads as the plan read it, and an
+  ownership record that will not read refuses the whole pass — a dry run included — leaving it as it stands.
 - **`--words` must stand in the owner's record at `--anchor` byte for byte** (`src/live/automation/retirement.ts`):
   origin, as a journalled grant carries it. A general ruling may retire a row the owner did not name; `--why` says why that row.
 - **The registry is written FIRST, the canonical `<id>.json` removed SECOND**, both under the definition hold lock,

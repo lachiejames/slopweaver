@@ -1,105 +1,113 @@
 /**
- * Durable I/O for the merge hold's journal — an append-only `hold-ledger.jsonl` beside the hold document.
+ * The merge hold's journal over the store — the `github-hold-ledger` ledger (`ledger_line`, one row per journalled
+ * transition, in `seq` order), appended to and read back by its newest rows.
  *
- * Every decision about a row is a pure function in `./holdLedger.ts`; this module appends and reads bytes.
+ * Every decision about a row is a pure function in `./holdLedger.ts`; this module appends lines and reads them back.
+ * It is an APPEND rather than a replace — the opposite of `./mergeHoldStore.ts`, deliberately: the hold document says
+ * what is held now, this says what has ever been held.
  *
- * The append is `fsync`'d for the reason `live/listen/supervise/store.ts` gives about the arm journal: this
- * is the record that outlives the session that wrote it, so a kill that takes the whole process tree must
- * not take the last row with it. It is an APPEND rather than a replace — the opposite of `./mergeHoldStore`,
- * deliberately: the document says what is held now, this says what has ever been held.
+ * ## Imported once, then the store is the journal
  *
- * The read goes through {@link readJsonlLines} because the file is a `.jsonl`, which the `whole-file-json`
- * gate refuses to see read whole, and rightly: an append-only journal's size is set by how much this install
- * has held, never by the code. Only the last {@link HOLD_LEDGER_DEFAULT_LIMIT} rows are kept in memory — a
- * reader wants the recent shift, and the whole file would defeat the streaming read that produced it.
+ * The retired `$SLOPWEAVER_HOME/live/github/hold-ledger.jsonl` is copied line for line by the ledger's first
+ * operation (`./mergeHoldHomeImport.ts`), and read by nothing after that. A line that will not decode imports as the
+ * line it was and is skipped by the reader exactly as it always was.
  *
- * A missing file is the ordinary starting state and reads as an empty journal, never an error — a home that
- * has never placed a hold is the common case, and `--history` there should say so rather than fail.
+ * ## The newest rows, never the whole journal
+ *
+ * `recent` reads the ledger's newest `limit` lines (`readTail`), so `--history` costs the window it prints and never
+ * the size of an append-only journal that only grows. A line in that window that will not decode is skipped, so a
+ * window holding one may print fewer rows than asked for.
+ *
+ * ## A store outage is a refusal, never the file
+ *
+ * Every failure is a {@link MergeHoldStoreError}. A failed append is narrated and swallowed by its callers
+ * (`journal` in `src/cli/commands/github/holdDeps.ts`) — write tolerance, not a read fallback.
  */
+import { err, ok, type Result } from "#lib/result.js";
 
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-
-import { slopweaverHome } from "../../config.js";
-import { readJsonlLines } from "../../corpus/corpusStore.js";
-import { appendLines } from "../../lib/appendSeparator.js";
-import { err, ok, type Result } from "../../lib/result.js";
-import { stateHomePaths } from "../../stateHome.js";
+import {
+  type LedgerErrorFactories,
+  type LedgerOperations,
+  ledgerLineText,
+  ledgerRegister,
+  productionLedgerSeams,
+} from "../../store/ledgerRegister.js";
 import { type HoldLedgerRow, holdLedgerLine, parseHoldLedgerRow } from "./holdLedger.js";
-import { HOLD_LEDGER_DEFAULT_LIMIT } from "./holdLedgerLimits.js";
+import { type MergeHoldStoreError, MergeHoldStoreErrors } from "./mergeHoldErrors.js";
+import { holdLedgerImportFiles } from "./mergeHoldHomeImport.js";
 
-/** Owner-only, matching the hold document it sits beside: it names the sessions running on this machine. */
-const DIR_MODE = 0o700;
+/** The journal is one ledger stream. */
+const STREAM = "";
+
+/** The one door every writer and reader of the hold journal goes through. */
+export interface HoldLedgerPort {
+  /** Append one journalled transition. */
+  readonly append: (request: {
+    readonly home: string;
+    readonly row: HoldLedgerRow;
+  }) => Promise<Result<void, MergeHoldStoreError>>;
+  /** The newest `limit` decodable rows among the newest `limit` lines, oldest first. */
+  readonly recent: (request: {
+    readonly home: string;
+    readonly limit: number;
+  }) => Promise<Result<readonly HoldLedgerRow[], MergeHoldStoreError>>;
+}
+
+/** The ledger's failure factories, in this domain's union. */
+export const HOLD_LEDGER_ERRORS: LedgerErrorFactories<MergeHoldStoreError> = {
+  alreadyAppended: ({ uniqueKey }) =>
+    MergeHoldStoreErrors.holdLedgerLineRefused({ detail: `key ${uniqueKey} is taken` }),
+  importUnreadable: MergeHoldStoreErrors.holdLedgerImportUnreadable,
+  lineInvalid: MergeHoldStoreErrors.holdLedgerLineRefused,
+  storeUnavailable: MergeHoldStoreErrors.holdLedgerStoreUnavailable,
+};
 
 /**
- * Where the hold journal lives.
+ * The port over whichever ledger it is handed — production's or a unit test's in-memory one.
  *
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns the absolute path to the journal
+ * @param ledger the `github-hold-ledger` ledger
+ * @returns the port
  */
-export function holdLedgerPath({ home = slopweaverHome() }: { home?: string } = {}): string {
-  return stateHomePaths({ home }).live.github.holdLedgerJsonl;
+export function holdLedgerPortOver({ ledger }: { ledger: LedgerOperations<MergeHoldStoreError> }): HoldLedgerPort {
+  return {
+    append: async ({ home, row }) => {
+      const appended = await ledger.append({ home, line: holdLedgerLine({ row }), stream: STREAM, uniqueKey: undefined });
+      return appended.isErr() ? err(appended.error) : ok(undefined);
+    },
+    recent: async ({ home, limit }) => {
+      if (limit <= 0) {
+        return ok([]);
+      }
+      const lines = await ledger.readTail({ home, limit, stream: STREAM });
+      if (lines.isErr()) {
+        return err(lines.error);
+      }
+      const rows: HoldLedgerRow[] = [];
+      for (const stored of lines.value) {
+        const text = ledgerLineText({ line: stored.line });
+        const row = text === undefined ? undefined : parseHoldLedgerRow({ line: text });
+        if (row !== undefined) {
+          rows.push(row);
+        }
+      }
+      return ok(rows);
+    },
+  };
 }
 
 /**
- * Append one transition to the journal.
+ * The production port: the store the home selects.
  *
- * @param row the transition to record
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns ok, or the one-line reason the append failed
+ * @returns the port `github hold`, `github release` and every stale observation journal through
  */
-export function appendHoldLedgerRow({
-  row,
-  home = slopweaverHome(),
-}: {
-  row: HoldLedgerRow;
-  home?: string;
-}): Result<void> {
-  const path = holdLedgerPath({ home });
-  try {
-    mkdirSync(dirname(path), { mode: DIR_MODE, recursive: true });
-    appendLines({ durable: true, path, text: `${holdLedgerLine({ row })}\n` });
-  } catch (error: unknown) {
-    return err([`could not append to the hold ledger at ${path}: ${String(error)}`]);
-  }
-  return ok(undefined);
-}
-
-/**
- * The most recent journalled transitions, oldest first.
- *
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @param limit how many rows to keep, counting back from the end of the file
- * @returns the decodable rows in file order, or none at all when the journal is absent or unreadable
- */
-export function readHoldLedgerRows({
-  home = slopweaverHome(),
-  limit = HOLD_LEDGER_DEFAULT_LIMIT,
-}: {
-  home?: string;
-  limit?: number;
-} = {}): readonly HoldLedgerRow[] {
-  const path = holdLedgerPath({ home });
-  if (limit <= 0 || !existsSync(path)) {
-    return [];
-  }
-  const kept: HoldLedgerRow[] = [];
-  try {
-    readJsonlLines({
-      onLine: ({ line }) => {
-        const row = parseHoldLedgerRow({ line });
-        if (row === undefined) {
-          return;
-        }
-        kept.push(row);
-        if (kept.length > limit) {
-          kept.shift();
-        }
-      },
-      path,
-    });
-  } catch {
-    return kept;
-  }
-  return kept;
+export function holdLedgerPort(): HoldLedgerPort {
+  return holdLedgerPortOver({
+    ledger: ledgerRegister({
+      seams: productionLedgerSeams({
+        errors: HOLD_LEDGER_ERRORS,
+        importFiles: holdLedgerImportFiles,
+        ledger: "github-hold-ledger",
+      }),
+    }),
+  });
 }

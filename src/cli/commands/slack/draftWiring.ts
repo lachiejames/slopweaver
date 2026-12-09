@@ -40,6 +40,7 @@ import { readStdin } from "../../../lib/readStdin.js";
 import { err, ok } from "../../../lib/result.js";
 import { slackTsFromEpochMs } from "../../../lib/slackTs.js";
 import { approvedScheduledChannelsOf } from "../../../live/automation/approvedChannels.js";
+import { recipeDefinitionPort } from "../../../live/automation/definitionPort.js";
 import { readPullRequestState } from "../../../live/github/pullRequestState.js";
 import { fetchCompleteSlackThread } from "../../../live/slack/pagination.js";
 import { SlackDraftErrors } from "../../../outbound/slack/draftErrors.js";
@@ -154,7 +155,7 @@ export function liveSlackDraftDeps(): SlackDraftDeps {
     ...liveConversationDeps(),
     appendEvent: ({ event, home }) => appendSlackDraftEvent({ event, home }),
     lockRegister: ({ home }) => holdSlackDraftLock({ home }),
-    approvedScheduledChannels: ({ home }) => approvedScheduledChannelsOf({ home }),
+    approvedScheduledChannels: ({ home }) => approvedScheduledChannelsOf({ definitions: recipeDefinitionPort(), home }),
     bareRefContext: ({ home }) => bareRefContextFor({ home }),
     botToken: ({ home }) => slackBotToken({ home }),
     chrome: ({ home }) => chromeFromProfile({ home }),

@@ -1,14 +1,14 @@
 /**
- * The `witness` verbs end to end over a throwaway home: the real runners, the real journal on disk and the
- * real per-home lock. Every case stays on a path that refuses or finishes BEFORE cmux — a dispatch is only
- * driven where the journal refuses it — so nothing here boots a workspace.
+ * The `witness` verbs' store-independent edge: manifest binding, the usage refusals that end BEFORE any store, home,
+ * token or Slack read, the exit-code mapping, and the list rows. Every case that reads or writes the witness journal
+ * goes through the store, so it is proven against a throwaway database in the subprocess lane, and the journal's own
+ * orchestration is proven over the in-memory ledger in `unit/live/witness/journalStore.test.ts`.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { productionWitnessJournalDeps } from "../../../../../cli/commands/witness/deps.js";
 import { runWitnessDispatch, witnessDispatchCommand } from "../../../../../cli/commands/witness/dispatch.js";
 import { runWitnessHelp, witnessHelpCommand, witnessHelpExitCode } from "../../../../../cli/commands/witness/help.js";
 import {
@@ -24,12 +24,9 @@ import {
   witnessStandDownCommand,
   witnessStandDownExitCode,
 } from "../../../../../cli/commands/witness/standDown.js";
-import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
-import { unwrap } from "../../../../../lib/result.js";
+import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { WitnessHelpErrors } from "../../../../../live/witness/helpErrors.js";
 import { foldWitnessJournal } from "../../../../../live/witness/journal.js";
-import { appendWitnessEvent, readWitnessJournal } from "../../../../../live/witness/journalStore.js";
-import { threadStandDown } from "../../../../../live/witness/standDown.js";
 import { WitnessStandDownErrors } from "../../../../../live/witness/standDownErrors.js";
 import { type WitnessDispatchedEvent, type WitnessKey, witnessIdOf } from "../../../../../live/witness/types.js";
 
@@ -86,35 +83,9 @@ describe("the witness verbs", () => {
   });
 
   it("refuses a stand-down with no why as a usage error before any home, token or Slack read", async () => {
-    const home = freshHome();
-    const argv = argvOf({ rest: [...KEY_FLAGS, "--home", home], verb: "stand-down" });
+    const argv = argvOf({ rest: [...KEY_FLAGS, "--home", freshHome()], verb: "stand-down" });
 
     expect(await runWitnessStandDown(argv)).toBe(EXIT_USAGE);
-    expect(unwrap(readWitnessJournal({ home }))).toEqual([]);
-  });
-
-  it("stands a whole thread down over a home with NO Slack token, where every message already ended", async () => {
-    const home = freshHome();
-    const settledRow = {
-      ...KEY,
-      kind: "settled",
-      outcome: "nothing-checkable",
-      schemaVersion: 1,
-      tsIso: "2026-10-05T01:00:00.000Z",
-      why: "owner signing off; no claim",
-      witnessId: WITNESS_ID,
-    } as const;
-    unwrap(appendWitnessEvent({ event: settledRow, home }));
-    const rest = ["--channel", KEY.channel, "--thread-ts", KEY.threadTs, "--why", "owner: stop witnessing it"];
-
-    expect(await runWitnessStandDown(argvOf({ rest: [...rest, "--home", home], verb: "stand-down" }))).toBe(EXIT_OK);
-    expect(await runWitnessStandDown(argvOf({ rest: [...rest, "--home", home], verb: "stand-down" }))).toBe(EXIT_OK);
-    const events = unwrap(readWitnessJournal({ home }));
-    const standing = threadStandDown({ channel: KEY.channel, events, threadTs: KEY.threadTs })!;
-
-    expect(standing.kind).toBe("thread-stood-down");
-    expect(events.filter((event) => event.kind === "thread-stood-down")).toHaveLength(1);
-    expect(foldWitnessJournal({ events }).size).toBe(1);
   });
 
   it.each([
@@ -135,21 +106,10 @@ describe("the witness verbs", () => {
     ).toBe(EXIT_EXPECTED_EMPTY);
   });
 
-  it("settles a line by coordinates once, and refuses a second terminal without writing it", async () => {
-    const home = freshHome();
-    const settle = argvOf({ rest: [...KEY_FLAGS, "--as", "nothing-checkable", "--home", home], verb: "settle" });
-    expect(await runWitnessSettle(settle)).toBe(EXIT_OK);
-    expect(await runWitnessSettle(settle)).toBe(EXIT_ERROR);
-    const events = unwrap(readWitnessJournal({ home }));
-    expect(events).toMatchObject([{ kind: "settled", witnessId: WITNESS_ID }]);
-  });
-
   it("refuses a help with no author as a usage error before any home, token or Slack read", async () => {
-    const home = freshHome();
-    const argv = argvOf({ rest: [...KEY_FLAGS, "--text", "anything?", "--home", home], verb: "help" });
+    const argv = argvOf({ rest: [...KEY_FLAGS, "--text", "anything?", "--home", freshHome()], verb: "help" });
 
     expect(await runWitnessHelp(argv)).toBe(EXIT_USAGE);
-    expect(unwrap(readWitnessJournal({ home }))).toEqual([]);
   });
 
   it.each([
@@ -163,51 +123,19 @@ describe("the witness verbs", () => {
     expect(witnessHelpExitCode({ error })).toBe(code);
   });
 
-  it("refuses a settle with no outcome as a usage error, journalling nothing", async () => {
-    const home = freshHome();
-    expect(await runWitnessSettle(argvOf({ rest: [...KEY_FLAGS, "--home", home], verb: "settle" }))).toBe(EXIT_USAGE);
-    expect(unwrap(readWitnessJournal({ home }))).toEqual([]);
-  });
-
-  it("refuses to dispatch a settled witness from the journal alone, before any host or workspace", async () => {
-    const home = freshHome();
-    unwrap(
-      appendWitnessEvent({
-        event: {
-          ...KEY,
-          kind: "settled",
-          outcome: "nothing-checkable",
-          schemaVersion: 1,
-          tsIso: "2026-10-05T01:00:00.000Z",
-          witnessId: WITNESS_ID,
-        },
-        home,
-      }),
+  it("refuses a settle with no outcome as a usage error", async () => {
+    expect(await runWitnessSettle(argvOf({ rest: [...KEY_FLAGS, "--home", freshHome()], verb: "settle" }))).toBe(
+      EXIT_USAGE,
     );
-    const rest = [...KEY_FLAGS, "--text", "fixed", "--model", "sonnet", "--home", home];
-    expect(await runWitnessDispatch(argvOf({ rest, verb: "dispatch" }))).toBe(EXIT_ERROR);
-    expect(unwrap(readWitnessJournal({ home })).length).toBe(1);
   });
 
   it("refuses a dispatch with no model pin as a usage error", async () => {
-    const home = freshHome();
-    const rest = [...KEY_FLAGS, "--text", "fixed", "--home", home];
+    const rest = [...KEY_FLAGS, "--text", "fixed", "--home", freshHome()];
     expect(await runWitnessDispatch(argvOf({ rest, verb: "dispatch" }))).toBe(EXIT_USAGE);
   });
 
-  it("resumes a live worker, finishes cleanly on a settled one, and refuses an id the journal lacks", () => {
-    const home = freshHome();
-    unwrap(appendWitnessEvent({ event: dispatchedRow(), home }));
-    expect(runWitnessResume(argvOf({ rest: [WITNESS_ID, "--home", home], verb: "resume" }))).toBe(EXIT_OK);
-    expect(runWitnessResume(argvOf({ rest: ["w-0000000000000000", "--home", home], verb: "resume" }))).toBe(EXIT_ERROR);
-  });
-
-  it("lists an empty home and a populated one, and refuses an unknown flag", () => {
-    const home = freshHome();
-    expect(runWitnessList(argvOf({ rest: ["--home", home], verb: "list" }))).toBe(EXIT_OK);
-    unwrap(appendWitnessEvent({ event: dispatchedRow(), home }));
-    expect(runWitnessList(argvOf({ rest: ["--home", home, "--json"], verb: "list" }))).toBe(EXIT_OK);
-    expect(runWitnessList(argvOf({ rest: ["--home", home, "--bogus"], verb: "list" }))).toBe(EXIT_USAGE);
+  it("refuses an unknown list flag as a usage error", async () => {
+    expect(await runWitnessList(argvOf({ rest: ["--home", freshHome(), "--bogus"], verb: "list" }))).toBe(EXIT_USAGE);
   });
 
   it("prints a live row with its state, coordinates, instant and workspace", () => {
@@ -231,24 +159,5 @@ describe("the witness verbs", () => {
     expect(threadStandDownListRow({ row })).toBe(
       "t-0123456789abcdef  thread-stood-down C0SYN000000001/1789000000.000100  2026-10-05T01:00:00.000Z  owner: stop",
     );
-  });
-});
-
-describe("productionWitnessJournalDeps", () => {
-  it("holds one lock per home: a second take is refused until the first is released", () => {
-    const deps = productionWitnessJournalDeps({ home: freshHome() });
-    const first = deps.lock();
-    expect(first.isOk()).toBe(true);
-    expect(deps.lock().isErr()).toBe(true);
-    unwrap(first).release();
-    const again = deps.lock();
-    expect(again.isOk()).toBe(true);
-    unwrap(again).release();
-  });
-
-  it("reads back exactly the row it appended", () => {
-    const deps = productionWitnessJournalDeps({ home: freshHome() });
-    unwrap(deps.append({ event: dispatchedRow() }));
-    expect(unwrap(deps.readJournal())).toEqual([dispatchedRow()]);
   });
 });

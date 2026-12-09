@@ -7,7 +7,7 @@ how often it posts, that feedback is wanted, and that it gets turned off if it i
 ## Who writes the intro, per kind
 
 - **`alert-summary` and `datadog-alert-digest` rows do it themselves.** Until a run of the row has SUCCEEDED
-  — `firstSucceededIso` in `definition-runs.json`, not merely a run record, because a door-refused or
+  — `firstSucceededIso` in the `recipe-definition-runs` register, not merely a run record, because a door-refused or
   dead firing is stamped too — `automation run-due` passes the read leg `--intro`. The lines are the
   row's own `params.intro` (one to four), or, with none, lines derived from its cadence alone
   (`src/live/automation/firstFiring.ts`). Neither card kind can mention anyone.

@@ -116,14 +116,14 @@ export function consoleTranscriptWrites({ callId }: { callId: string }): {
 }
 
 /**
- * The paths under {@link consoleHome} the console serves files from, each written by the CLI, plus the one ledger the
+ * The paths under {@link consoleHome} the console serves files from, each written by the CLI, plus the one file the
  * console writes itself.
  *
  * @param home the state home, given only by a test that writes into a throwaway one
  * @returns the pages directory (`src/pages/publish.ts`), the draft-media store (`src/admit/slackDraftMediaStore.ts`),
- *   and the console sync failure ledger the monitor sweep reads
- *   (`src/live/consoleSyncFailureStore.ts`) with its fallback at the home root for a row that ledger refused, both
- *   written by `./consoleSyncFailureAppend.ts` because the failure they record can be the CLI itself not starting;
+ *   the fallback at the home root for a failed sync the store refused, which the monitor sweep reads
+ *   (`src/live/consoleSyncFailureStore.ts`) and `./consoleSyncFailureAppend.ts` writes because the failure it records
+ *   can be the CLI itself not starting;
  *   and the owner's private-terms file with its waiting proposals (`src/hygiene/privateTermsStore.ts`), read only by
  *   `./privateTermProposalRead.ts` for the open card that asks the owner to confirm them, and by
  *   `./privateTermsListRead.ts` for the open card carrying `private-terms:list`
@@ -131,14 +131,12 @@ export function consoleTranscriptWrites({ callId }: { callId: string }): {
 export function consoleHomePaths({ home = consoleHome() }: { home?: string } = {}): {
   readonly pages: string;
   readonly draftMedia: string;
-  readonly consoleSyncFailures: string;
   readonly consoleSyncFailureAppendFailures: string;
   readonly privateTerms: string;
   readonly privateTermProposals: string;
 } {
   return {
     consoleSyncFailureAppendFailures: join(home, "console-sync-failure-append-failures.jsonl"),
-    consoleSyncFailures: join(home, "live", "console-sync-failures.jsonl"),
     draftMedia: join(home, "queue", "slack-draft-media"),
     pages: join(home, "pages"),
     privateTermProposals: join(home, "hygiene", "private-term-proposals"),

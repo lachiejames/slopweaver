@@ -21,8 +21,8 @@ import { type ListenError, ListenErrors } from "./errors.js";
  * the same reason `listen recover` exports `LISTEN_RECOVER_FLAG_SPEC`.
  */
 export const LISTEN_FLAG_SPEC: FlagSpec = {
-  boolean: ["check", "dm-only", "emit", "follow", "json", "once"],
-  string: ["channels", "deadline-ms", "heartbeat", "home", "queue", "thread-replies"],
+  boolean: ["check", "dm-only", "emit", "follow", "json", "once", "queue"],
+  string: ["channels", "deadline-ms", "heartbeat", "home", "thread-replies"],
 };
 
 /** `--`-prefixed flag names, for the help-truth ratchet. */
@@ -60,8 +60,8 @@ export interface ListenOptions {
   readonly json: boolean;
   /** The state home to resolve secrets and record door decisions under. */
   readonly home: string | undefined;
-  /** Where to ALSO append every captured tag as a durable JSONL line, or `undefined` for nowhere. */
-  readonly queuePath: string | undefined;
+  /** Whether to ALSO record every captured tag in the store's capture ledger (`--queue`, a boolean). */
+  readonly queue: boolean;
   /**
    * The arm id to stamp every supervision heartbeat with, or `undefined` to write none. Set by
    * `listen arm`; see `live/listen/supervise/heartbeat.ts` for what the beat carries and why.
@@ -168,7 +168,6 @@ export function validateDeadlineMode({ parsed }: { parsed: ParsedFlags }): Resul
  */
 export function listenOptions({ parsed }: { parsed: ParsedFlags }): ListenOptions {
   const home = parsed.values["home"];
-  const queue = parsed.values["queue"];
   const heartbeat = parsed.values["heartbeat"];
   const emit = parsed.values["emit"] === true;
   const follow = parsed.values["follow"] === true;
@@ -183,7 +182,7 @@ export function listenOptions({ parsed }: { parsed: ParsedFlags }): ListenOption
     // regardless. See the field's comment: emitting a second mention would print into a stream whose
     // reader has already left to do the turn, EXCEPT that is exactly what `--follow` asks for.
     once: follow ? false : emit || parsed.values["once"] === true,
-    queuePath: typeof queue === "string" && queue.length > 0 ? queue : undefined,
+    queue: parsed.values["queue"] === true,
   };
 }
 

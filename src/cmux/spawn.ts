@@ -341,7 +341,9 @@ type PickupCommandResolution = Result<string, string>;
  * Resolve the pickup command once the workspace has booted, handed the workspace it will be sent into — so a caller
  * can record that address durably before the line that sends a fast session looking for the record.
  */
-export type PickupCommandResolver = (options: { readonly workspace: SpawnWorkspace }) => PickupCommandResolution;
+export type PickupCommandResolver = (options: {
+  readonly workspace: SpawnWorkspace;
+}) => PickupCommandResolution | Promise<PickupCommandResolution>;
 
 /**
  * One workspace's addressing, threaded through every step below.

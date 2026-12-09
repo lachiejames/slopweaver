@@ -27,6 +27,7 @@ import { throughDoor } from "../../../admit/effects.js";
 import type { DoorGate } from "../../../admit/types.js";
 import type { SlackWriteTransport } from "../../../corpus/slack/writeTransport.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import type { RecoveryVerdict } from "../../../live/listen/recover.js";
 import { redispatchNotice, type StrandedAsk } from "../../../live/listen/stranded.js";
@@ -155,6 +156,7 @@ function logUnpickedAsks({ log, scan }: { log: StrandedPickupLog; scan: Stranded
  * @returns the verdicts to hand to the ordinary survivor capture, oldest strand first
  */
 export async function pickUpStrandedAsks({
+  asks,
   doorLedger,
   home,
   log,
@@ -163,6 +165,7 @@ export async function pickUpStrandedAsks({
   scan,
   sendGates,
 }: {
+  asks: AskLifecyclePort;
   doorLedger: DoorLedgerPort;
   home: string;
   log: StrandedPickupLog;
@@ -176,7 +179,8 @@ export async function pickUpStrandedAsks({
   for (const survivor of scan.survivors) {
     const stranded = survivor.stranded;
     await postRedispatchNotice({ doorLedger, home, log, postReply, sendGates, stranded });
-    appendAskLifecycleEvent({
+    const recorded = await appendAskLifecycleEvent({
+      asks,
       event: {
         ...askIdentityOf({ source: stranded.ask }),
         kind: "redispatched",
@@ -186,6 +190,16 @@ export async function pickUpStrandedAsks({
       },
       home,
     });
+    if (recorded.isErr()) {
+      // The spend is the ledger row: an ask whose `redispatched` event did not land has spent nothing, so it is not
+      // handed to capture — a later pass picks it up again, rather than two workers racing on an unrecorded spend.
+      log({
+        line:
+          `stranded, not picked up: ${stranded.ask.channel}/${stranded.ask.messageTs} — ` +
+          `the ask ledger refused the re-dispatch row (${recorded.error.message})`,
+      });
+      continue;
+    }
     log({
       line:
         `re-dispatching a stranded ask: ${stranded.ask.channel}/${stranded.ask.messageTs} — ` +

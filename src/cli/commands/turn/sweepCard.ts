@@ -27,6 +27,8 @@
  * is what closed that, and its header carries the measurement.
  */
 
+import { err, ok, type Result } from "#lib/result.js";
+
 import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { slackBotToken } from "../../../config.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
@@ -38,6 +40,7 @@ import { readBrief } from "../../../live/turn/briefStore.js";
 import { checkpointCardLine } from "../../../live/turn/checkpointStore.js";
 import type { FreshDispatchRecord } from "../../../live/turn/dispatch.js";
 import { liveStatusFromScreen, stalledDetail } from "../../../live/turn/liveStatus.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import { liveChecklistAdvancer } from "../../../live/turn/poster.js";
 import {
   activityWindowStart,
@@ -59,6 +62,7 @@ import {
 } from "../../../live/turn/progressLog.js";
 import type { TurnPoster, TurnProvenance } from "../../../live/turn/run.js";
 import { turnTaskLabel } from "../../../live/turn/taskLabel.js";
+import type { TurnStoreError } from "../../../live/turn/turnRecordErrors.js";
 import { latestWorkerActivity } from "../../../live/turn/workerLog.js";
 import { currentGenerationWorkerSession } from "../../../live/turn/workerSessionStore.js";
 import { dispatchedWorkerLabel } from "../../../supervisor/session.js";
@@ -225,39 +229,45 @@ function worstStallPart({ open, worst }: { open: ProgressGap; worst: ProgressGap
 }
 
 /**
- * {@link cardStaleSweepLine} for one ask, reading its progress log off disk.
+ * {@link cardStaleSweepLine} for one ask, reading its progress log from the store.
  *
  * @param briefPath this dispatch's own brief, which names which ticker would be its own
  * @param entry the ask being swept
  * @param home the resolved state home
  * @param nowIso the current instant
  * @param snapshot one reading of the process table, for the ticker clause
- * @returns the line to write, or `undefined` while the card is keeping up
+ * @param stores the turn stores the progress log is read from
+ * @returns the line to write, `undefined` while the card is keeping up, or the store's refusal
  */
-export function staleCardLine({
+export async function staleCardLine({
   briefPath,
   entry,
   home,
   nowIso,
   snapshot,
+  stores,
 }: {
   briefPath: string;
   entry: AskLifecycle;
   home: string;
   nowIso: string;
   snapshot: ProcessSnapshot;
-}): string | undefined {
-  return cardStaleSweepLine({
-    entry,
-    log: readProgressLog({ askIdentity: entry, home }),
-    nowIso,
-    startedIso: entry.capturedIso,
-    tickerClause: tickerMissingClause({
-      briefPath,
-      launcher: bundledLauncherPath({ importMetaUrl: import.meta.url }),
-      running: tickerRunning({ briefPath, snapshot }),
+  stores: TurnStores;
+}): Promise<Result<string | undefined, TurnStoreError>> {
+  const log = await readProgressLog({ askIdentity: entry, home, turnRecords: stores.turnRecords });
+  return log.map((value) =>
+    cardStaleSweepLine({
+      entry,
+      log: value,
+      nowIso,
+      startedIso: entry.capturedIso,
+      tickerClause: tickerMissingClause({
+        briefPath,
+        launcher: bundledLauncherPath({ importMetaUrl: import.meta.url }),
+        running: tickerRunning({ briefPath, snapshot }),
+      }),
     }),
-  });
+  );
 }
 
 /**
@@ -272,7 +282,7 @@ export function staleCardLine({
  * ago) · 46 tool calls so far`. Reproduce both halves:
  *
  * ```bash
- * cut -c1-80 "$SLOPWEAVER_HOME/live/slack/progress/C0SYN000009-1789344513.735589.jsonl"
+ * psql "$SLOPWEAVER_STORE_URL" -Atc "select convert_from(line, 'UTF8') from ledger_line where ledger = 'slack-progress' and stream = 'C0SYN000009-1789344513.735589' order by seq" | cut -c1-80
  * ```
  *
  * **It does not retire the ticker.** The sweep runs at the loop's own pace, which on that turn was a push
@@ -283,23 +293,27 @@ export function staleCardLine({
  * @param home the resolved state home
  * @param nowIso the current instant
  * @param stages the turn's declared stages — the first one dates this turn's own slice of the transcript
- * @returns the rendered line, or `undefined` when no current-generation worker session is recorded
+ * @param stores the turn stores the worker session is read from
+ * @returns the rendered line, `undefined` when no current-generation worker session is recorded, or the refusal
  */
-function sweptWorkerDetail({
+async function sweptWorkerDetail({
   askIdentity,
   home,
   nowIso,
   stages,
+  stores,
 }: {
   askIdentity: AskIdentity;
   home: string;
   nowIso: string;
   stages: readonly ProgressStageEvent[];
-}): string | undefined {
-  const worker = currentGenerationWorkerSession({ askIdentity, home });
-  if (worker === undefined) {
-    return undefined;
+  stores: TurnStores;
+}): Promise<Result<string | undefined, TurnStoreError>> {
+  const recorded = await currentGenerationWorkerSession({ askIdentity, home, stores });
+  if (recorded.isErr() || recorded.value === undefined) {
+    return recorded.map(() => undefined);
   }
+  const worker = recorded.value;
   // The same window `./watch.ts` reads — the first stage, else the ask's own instant — so the two writers
   // of one card never count a different slice of the same transcript.
   const sinceIso = activityWindowStart({ askTs: askIdentity.messageTs, firstStageIso: stages[0]?.tsIso, nowIso });
@@ -311,7 +325,55 @@ function sweptWorkerDetail({
     nowIso,
     quietAfterMs: ORPHAN_SILENCE_MS,
   });
-  return nowLine({ callsSoFar: activity.callsSoFar, latest: activity.latest, nowIso, turnClock });
+  return ok(nowLine({ callsSoFar: activity.callsSoFar, latest: activity.latest, nowIso, turnClock }));
+}
+
+/** Everything a swept card is rendered from that lives in the store. */
+interface SweptCardInputs {
+  readonly log: ProgressLog;
+  readonly resuming: string | undefined;
+  readonly warned: boolean;
+  readonly workerDetail: string | undefined;
+}
+
+/**
+ * Read every store fact one swept card renders from: the progress log, the resuming line, the warn and the
+ * worker's own transcript line.
+ *
+ * @param entry the ask being swept
+ * @param home the resolved state home
+ * @param nowIso the current instant
+ * @param stores the turn stores
+ * @returns the inputs, or the first store's refusal
+ */
+async function sweptCardInputs({
+  entry,
+  home,
+  nowIso,
+  stores,
+}: {
+  entry: AskLifecycle;
+  home: string;
+  nowIso: string;
+  stores: TurnStores;
+}): Promise<Result<SweptCardInputs, TurnStoreError>> {
+  const log = await readProgressLog({ askIdentity: entry, home, turnRecords: stores.turnRecords });
+  if (log.isErr()) {
+    return err(log.error);
+  }
+  const resuming = await checkpointCardLine({ askIdentity: entry, home, stores });
+  if (resuming.isErr()) {
+    return err(resuming.error);
+  }
+  const warned = await budgetWarned({ askIdentity: entry, home, nowIso, stores });
+  if (warned.isErr()) {
+    return err(warned.error);
+  }
+  const workerDetail = await sweptWorkerDetail({ askIdentity: entry, home, nowIso, stages: log.value.stages, stores });
+  if (workerDetail.isErr()) {
+    return err(workerDetail.error);
+  }
+  return ok({ log: log.value, resuming: resuming.value, warned: warned.value, workerDetail: workerDetail.value });
 }
 
 /**
@@ -320,11 +382,13 @@ function sweptWorkerDetail({
  * duration. Best-effort in every direction: no live detail on the screen, no recorded checklist ref, no bot
  * token, or an unreadable brief all mean "skip this tick, try again next sweep" rather than a refusal —
  * this is a courtesy update layered onto a sweep whose real job (readiness, lease expiry) already happened.
+ * A store that cannot be read is a FAILED push, named, never a card rendered from records it could not see.
  *
  * @param entry the ask this dispatch is for — its `started` ref names the checklist message to advance
  * @param home the resolved state home
  * @param nowIso the current instant, for the staleness fallback
  * @param read this generation's live screen read (screen text + the dispatch record it came from)
+ * @param stores the turn stores
  * @returns what the attempt did, or `undefined` when there was nothing worth pushing at all
  */
 export async function pushLiveChecklistDetail({
@@ -332,11 +396,13 @@ export async function pushLiveChecklistDetail({
   home,
   nowIso,
   read,
+  stores,
 }: {
   entry: AskLifecycle;
   home: string;
   nowIso: string;
   read: LiveScreenRead & { readonly record: FreshDispatchRecord };
+  stores: TurnStores;
 }): Promise<ChecklistAdvanceOutcome | undefined> {
   const started = entry.started;
   if (started === undefined) {
@@ -346,18 +412,21 @@ export async function pushLiveChecklistDetail({
   if (brief.isErr()) {
     return undefined;
   }
-  const { stages, timeline } = readProgressLog({ askIdentity: entry, home });
+  const inputs = await sweptCardInputs({ entry, home, nowIso, stores });
+  if (inputs.isErr()) {
+    return { kind: "failed", reason: inputs.error.message };
+  }
   const plan = liveChecklistUpdatePlan({
     entry,
     nowIso,
     question: brief.value.question,
     // The sweep and `./watch.ts` edit ONE message, so a sweep that did not know this turn had inherited a
     // dead session's work would overwrite the ticker's resuming line with a mechanical one every pass.
-    resuming: checkpointCardLine({ askIdentity: entry, home }),
+    resuming: inputs.value.resuming,
     screen: read.screen,
-    timeline,
-    warned: budgetWarned({ askIdentity: entry, home, nowIso }),
-    workerDetail: sweptWorkerDetail({ askIdentity: entry, home, nowIso, stages }),
+    timeline: inputs.value.log.timeline,
+    warned: inputs.value.warned,
+    workerDetail: inputs.value.workerDetail,
   });
   if (plan === undefined) {
     return undefined;
@@ -366,8 +435,8 @@ export async function pushLiveChecklistDetail({
   if (botToken === undefined) {
     return undefined;
   }
-  const turnId = started.turnId;
-  return advanceAndRecord({ botToken, entry, home, nowIso, plan, read, stageCount: stages.length, turnId });
+  const stageCount = inputs.value.log.stages.length;
+  return advanceAndRecord({ botToken, entry, home, nowIso, plan, read, stageCount, stores, turnId: started.turnId });
 }
 
 /**
@@ -381,6 +450,7 @@ export async function pushLiveChecklistDetail({
  * @param plan the exact advance already decided
  * @param read this generation's live screen read
  * @param stageCount how many stages the turn has written, recorded beside the write
+ * @param stores the turn stores the write is recorded in
  * @param turnId the id correlating this edit with its turn
  * @returns what the attempt did
  */
@@ -392,6 +462,7 @@ async function advanceAndRecord({
   plan,
   read,
   stageCount,
+  stores,
   turnId,
 }: {
   botToken: string;
@@ -401,6 +472,7 @@ async function advanceAndRecord({
   plan: LiveChecklistUpdatePlan;
   read: LiveScreenRead & { readonly record: FreshDispatchRecord };
   stageCount: number;
+  stores: TurnStores;
   turnId: string;
 }): Promise<ChecklistAdvanceOutcome> {
   const chrome = chromeFromProfile({ home });
@@ -417,6 +489,7 @@ async function advanceAndRecord({
   };
   const advancer = liveChecklistAdvancer({
     askIdentity: entry,
+    asks: stores.askLedgers.asks,
     doorLedger: doorLedgerPort(),
     home,
     provenance,
@@ -428,13 +501,17 @@ async function advanceAndRecord({
   if (outcome.kind === "advanced") {
     // Recorded after the edit landed, like `./status.ts`'s own write — the staleness probe reads these, and
     // a write logged for a failed `chat.update` would score a frozen card as fresh.
-    appendProgressLogEvent({
+    const recorded = await appendProgressLogEvent({
       askIdentity: entry,
       // The live line, not the last step: the loop's phases now sit after the outline, below the fold. A swept
       // plan is never finished nor blocked, so an outline step is always running — an honest `!`.
       event: { detail: liveLineOf({ steps: plan.steps })!, kind: "card-write", stageCount, tsIso: nowIso },
       home,
+      turnRecords: stores.turnRecords,
     });
+    if (recorded.isErr()) {
+      return { kind: "failed", reason: `the card advanced but its write was not recorded: ${recorded.error.message}` };
+    }
   }
   return outcome;
 }

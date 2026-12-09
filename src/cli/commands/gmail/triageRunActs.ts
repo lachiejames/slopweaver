@@ -25,7 +25,7 @@ type TriageActDeps = Pick<TriagePinDeps, "readCard" | "writeDiagnostic"> & {
  * @param slug the card whose pin is read
  * @returns the exit code: 0 with ids left, 3 with none, 1 when the pin did not read or the reading was capped short
  */
-export function printCard({
+export async function printCard({
   args,
   deps,
   document,
@@ -37,8 +37,8 @@ export function printCard({
   document: GmailTriageDocument;
   home: string;
   slug: string;
-}): number {
-  const card = deps.readCard({ home, slug });
+}): Promise<number> {
+  const card = await deps.readCard({ home, slug });
   if (card.isErr()) {
     deps.writeDiagnostic(card.error.message);
     return EXIT_ERROR;

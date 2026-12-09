@@ -19,8 +19,8 @@ import {
   planInvestigate,
   unaskableInvestigateRows,
 } from "../../../../live/automation/investigate.js";
+import { definitionRowLabel } from "../../../../live/automation/failureHoldStore.js";
 import { InvestigateErrors } from "../../../../live/automation/investigateErrors.js";
-import { stateHomePaths } from "../../../../stateHome.js";
 
 /**
  * The install's configured private prompt conversation, which every passing case must ask in.
@@ -148,7 +148,7 @@ describe("planInvestigate", () => {
     );
     expect(error.code).toBe("FORM_REFUSED");
     expect(error.message).toContain("automation prompt: prompt: Too big: expected string to have <=500 characters —");
-    expect(error.message).toContain("shorten `params.question` in live/recipe/definitions/overnight-staging.json");
+    expect(error.message).toContain("shorten `params.question` in the store's recipe-definitions/overnight-staging row");
   });
 
   it("admits a question exactly at the door's 500-char prompt cap", () => {
@@ -222,33 +222,31 @@ describe("planInvestigate and the above-the-fold packing rules", () => {
     expect(error.message).toContain("a colon introducing a list");
   });
 
-  it("names the file to edit, the field in it and the override, so a cold reader can act", () => {
+  it("names the row to edit, the field in it and the override, so a cold reader can act", () => {
     const error = unwrapErr(planFor({ question: COLON_LIST }));
     expect(error.message).toContain("recipe 'overnight-staging' asks a question the above-the-fold gate refuses");
     expect(error.message).toContain(
-      "rewrite `params.question` in live/recipe/definitions/overnight-staging.json under your state home",
+      "rewrite `params.question` in the store's recipe-definitions/overnight-staging row",
     );
     expect(error.message).toContain(
       'slopweaver hatch open voice-rules --reason "<why this one is a legitimate exception>", then re-run',
     );
   });
 
-  it("names the refused row's OWN file, not the one whose question happens to be under test", () => {
+  it("names the refused row's OWN row, not the one whose question happens to be under test", () => {
     const error = unwrapErr(planFor({ question: COLON_LIST, recipeId: "synthetic-reminder" }));
-    expect(error.message).toContain("live/recipe/definitions/synthetic-reminder.json");
+    expect(error.message).toContain("recipe-definitions/synthetic-reminder");
   });
 
   /**
-   * The path in the refusal is a STRING built in a pure module, so nothing in the compiler stops it drifting
-   * from the store it claims to name. This is the witness: it reads the real `stateHomePaths` and asserts the
-   * refusal quotes a real suffix of the real directory. A refusal carrying a path that has drifted is worse
-   * than one carrying none, because a reader would edit a file nothing reads.
+   * The row in the refusal is a STRING built in a pure module, so nothing in the compiler stops it drifting
+   * from the register it claims to name. This is the witness: the refusal quotes exactly the label every other
+   * definition write names its row by (`definitionRowLabel`). A refusal naming a row that has drifted is worse than
+   * one naming none, because a reader would edit something nothing reads.
    */
-  it("quotes a path the real state home actually resolves, so the refusal cannot drift from the store", () => {
-    const definitionsDir = stateHomePaths({ home: "/state-home" }).live.recipe.definitionsDir;
-    expect(definitionsDir).toBe("/state-home/live/recipe/definitions");
+  it("quotes the row label the definition writers use, so the refusal cannot drift from the store", () => {
     const error = unwrapErr(planFor({ question: COLON_LIST, recipeId: "synthetic-reminder" }));
-    expect(error.message).toContain(`${definitionsDir.slice("/state-home/".length)}/synthetic-reminder.json`);
+    expect(error.message).toContain(definitionRowLabel({ recipeId: "synthetic-reminder" }));
   });
 
   it("checks the trailing run too, because the door checks every cell of a no-fold message", () => {

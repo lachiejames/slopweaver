@@ -3,9 +3,11 @@
  * actually stops a merge — deciding whether one invocation may proceed past a standing hold.
  */
 import { describe, expect, it } from "vitest";
+import { err, ok } from "../../../../lib/result.js";
 import { type Measured, measured, unmeasurable } from "../../../../measurement/status.js";
 import {
   baseMovedRemedy,
+  decodeMergeHoldDocument,
   DEFAULT_HOLD_STALE_MINUTES,
   type HoldReport,
   holdAgeMinutes,
@@ -16,6 +18,7 @@ import {
   holdReport,
   holdStatusJson,
   holdStatusLines,
+  markStaleHolds,
   type MergeHold,
   mergeHoldDocument,
   mergeHoldGate,
@@ -39,6 +42,49 @@ function hold(over: Partial<MergeHold> = {}): MergeHold {
     ...over,
   };
 }
+
+describe("decodeMergeHoldDocument", () => {
+  it("decodes a whole document exactly as mergeHoldDocument wrote it", () => {
+    const written = mergeHoldDocument({ holds: [hold(), hold({ pr: 7, repo: "owner/other" })] });
+
+    expect(decodeMergeHoldDocument({ value: JSON.parse(JSON.stringify(written)) })).toEqual(ok(written));
+  });
+
+  it("refuses a value that is not a hold document, rather than reading nothing held", () => {
+    expect(decodeMergeHoldDocument({ value: { holds: "none", version: 1 } })).toEqual(
+      err("it is not a hold document: no `holds` array"),
+    );
+  });
+
+  it("refuses a document carrying any entry no hold verb can decode, rather than reading fewer holds", () => {
+    expect(decodeMergeHoldDocument({ value: { holds: [hold(), { ...hold(), atIso: "whenever" }], version: 1 } })).toEqual(
+      err("it carries an entry no hold verb can decode (1 of 2)"),
+    );
+  });
+});
+
+describe("markStaleHolds", () => {
+  it("marks a hold past its threshold and owes exactly one warning about it as it stood", () => {
+    const nowIso = "2026-08-28T02:00:00.000Z";
+
+    const marked = markStaleHolds({ holds: [hold(), hold({ atIso: "2026-08-28T01:50:00.000Z", repo: "o/fresh" })], nowIso });
+
+    expect(marked.holds).toEqual([
+      hold({ staleWarnedAtIso: nowIso }),
+      hold({ atIso: "2026-08-28T01:50:00.000Z", repo: "o/fresh" }),
+    ]);
+    expect(marked.owed.map((owed) => [owed.hold, owed.event.kind])).toEqual([[hold(), "stale"]]);
+  });
+
+  it("owes nothing for a hold that already warned", () => {
+    const warned = hold({ staleWarnedAtIso: "2026-08-28T01:40:00.000Z" });
+
+    expect(markStaleHolds({ holds: [warned], nowIso: "2026-08-28T03:00:00.000Z" })).toEqual({
+      holds: [warned],
+      owed: [],
+    });
+  });
+});
 
 describe("parseMergeHolds", () => {
   it("reads back exactly what mergeHoldDocument wrote", () => {

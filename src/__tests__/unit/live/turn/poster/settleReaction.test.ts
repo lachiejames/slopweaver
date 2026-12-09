@@ -4,6 +4,7 @@ import { err, ok } from "#lib/result.js";
 
 import type { SlackWriteTransport } from "../../../../../corpus/slack/writeTransport.js";
 import { liveTurnPoster, NO_MENTIONS } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import {
   CARD_CHROME,
@@ -43,6 +44,7 @@ describe("liveTurnPoster — settleReaction", () => {
       },
     };
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,
@@ -93,6 +95,7 @@ describe("liveTurnPoster — settleReaction", () => {
       },
     };
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,
@@ -145,6 +148,7 @@ describe("liveTurnPoster — settleReaction", () => {
       },
     };
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,
@@ -179,6 +183,7 @@ describe("liveTurnPoster — settleReaction", () => {
       },
     };
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

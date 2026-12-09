@@ -12,15 +12,19 @@ import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import type { SlackUpload } from "../../../corpus/slack/writeTransport.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
+import { askIdentityOf } from "../../../live/ask/identity.js";
 import { capturedAskFor } from "../../../live/ask/store.js";
 import { responderHatchOpenNow } from "../../../live/listen/responderHatch.js";
 import { admitResponder } from "../../../live/listen/whitelist.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import { resolveAnswerMentionsFromSnapshot } from "../../../live/turn/answerMentions.js";
 import type { AnswerableBrief } from "../../../live/turn/briefAnswerable.js";
+import { earlierCardsForAsk } from "../../../live/turn/earlierCards.js";
 import { followThroughAdmissible } from "../../../live/turn/firstAnswer.js";
 import { answerMention } from "../../../live/turn/poster.js";
-import type { TurnQuery } from "../../../live/turn/run.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
+import type { PostedRef, TurnQuery } from "../../../live/turn/run.js";
+import { supersessionLogPort } from "../../../live/turn/supersession/port.js";
 import type { RespondDecision } from "../../../live/turn/tier.js";
 import { turnErrorLines } from "../../../live/turn/turnErrors.js";
 import type { AnswerFormAnswer } from "../../../outbound/assistant/answerForm.js";
@@ -173,6 +177,7 @@ async function gatedAnswerInputs({
   brief,
   home,
   identityRoster,
+  stores,
   values,
   worker,
 }: {
@@ -180,6 +185,7 @@ async function gatedAnswerInputs({
   brief: AnswerableBrief;
   home: string;
   identityRoster: IdentityRosterPort;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
   worker: DispatchedWorker | undefined;
 }): Promise<
@@ -191,18 +197,30 @@ async function gatedAnswerInputs({
       readonly token: string;
       readonly uploads: readonly SlackUpload[];
       readonly documents: readonly SlackUpload[];
+      readonly earlierCards: readonly PostedRef[];
     }
   | { readonly code: number }
 > {
   if (responderRefused({ brief, home })) {
     return { code: EXIT_EXPECTED_EMPTY };
   }
-  if (ignoredEntranceRefused({ askIdentity: brief, home })) {
+  if (await ignoredEntranceRefused({ askIdentity: brief, askLedgers: stores.askLedgers, home })) {
     return { code: EXIT_EXPECTED_EMPTY };
+  }
+  const asks = stores.askLedgers.asks;
+  const captured = await capturedAskFor({ asks, channel: brief.channel, home, messageTs: brief.messageTs });
+  if (captured.isErr()) {
+    return { code: refuse({ code: EXIT_ERROR, errors: [captured.error.message], usage: false }) };
+  }
+  // Read BEFORE any effect: a ledger that cannot name this ask's earlier cards refuses the send rather than leaving
+  // every one of them standing above the answer.
+  const earlierCards = await earlierCardsForAsk({ askIdentity: askIdentityOf({ source: brief }), asks, home });
+  if (earlierCards.isErr()) {
+    return { code: refuse({ code: EXIT_ERROR, errors: [earlierCards.error.message], usage: false }) };
   }
   const admissible = followThroughAdmissible({
     declaresFollowThrough: answer.followThrough !== undefined,
-    standing: capturedAskFor({ channel: brief.channel, home, messageTs: brief.messageTs })?.firstAnswer,
+    standing: captured.value?.firstAnswer,
   });
   if (admissible.isErr()) {
     return { code: refuse({ code: EXIT_ERROR, errors: turnErrorLines({ error: admissible.error }), usage: false }) };
@@ -223,7 +241,13 @@ async function gatedAnswerInputs({
   if (documents.isErr()) {
     return { code: refuse({ code: EXIT_ERROR, errors: documents.error, usage: false }) };
   }
-  return { ...connection.value, ...addressed, documents: documents.value, uploads: uploads.value };
+  return {
+    ...connection.value,
+    ...addressed,
+    documents: documents.value,
+    earlierCards: earlierCards.value,
+    uploads: uploads.value,
+  };
 }
 
 /**
@@ -264,6 +288,7 @@ async function addressedFromRoster({
  * @param brief the answerable brief this answer replies to
  * @param decision the respond decision this answer was dispatched (or hand-authored) under
  * @param home the resolved state home
+ * @param stores the turn records and the ask ledgers, built once by the verb's composition root
  * @param values the parsed turn flags
  * @param worker the dispatched worker that composed this answer, or `undefined` for a direct answer
  * @returns the process exit code
@@ -274,6 +299,7 @@ export async function postAnswer({
   brief,
   decision,
   home,
+  stores,
   values,
   worker,
 }: {
@@ -281,16 +307,17 @@ export async function postAnswer({
   brief: AnswerableBrief;
   decision: RespondDecision;
   home: string;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
   worker?: DispatchedWorker | undefined;
 }): Promise<number> {
   // The composition root for the roster port, as it is for the door ledger below.
   const identityRoster = identityRosterPort();
-  const prepared = await gatedAnswerInputs({ answer, brief, home, identityRoster, values, worker });
+  const prepared = await gatedAnswerInputs({ answer, brief, home, identityRoster, stores, values, worker });
   if ("code" in prepared) {
     return prepared.code;
   }
-  const { modelId, mentions, roster, supervisor, token, uploads, documents } = prepared;
+  const { modelId, mentions, roster, supervisor, token, uploads, documents, earlierCards } = prepared;
   const cardChrome = chromeFromProfile({ home });
   const mention = mentionFromBrief({ brief });
   const preflight = await answerPreflight({ home, mention, nowIso: new Date().toISOString(), values });
@@ -303,8 +330,10 @@ export async function postAnswer({
   const outcome = await answerMention({
     ...(verdict !== undefined ? { verdict } : {}),
     ...(freshnessNote === undefined ? {} : { freshnessNote }),
+    asks: stores.askLedgers.asks,
     chrome: cardChrome,
     doorLedger: doorLedgerPort(),
+    earlierCards,
     home,
     identityRoster: roster,
     judge: whitelistJudgement({
@@ -316,6 +345,7 @@ export async function postAnswer({
     provenance: { modelId, supervisor },
     query: sessionTurnQuery({ answer }),
     readiness: liveReadiness({ token }),
+    supersessionLog: supersessionLogPort(),
     tier: decision.tier,
     transport,
     turnChrome: turnChromeFrom({ chrome: cardChrome }),
@@ -340,6 +370,13 @@ export async function postAnswer({
   // Persist the ask-lifecycle terminal event before closing the workspace. `answerMention` has already
   // confirmed Slack accepted the answer and persisted its completion envelope; if this final local append
   // fails, leaving the workspace open is the recoverable failure mode.
-  const code = reportAnswerOutcome({ completion, home, mention });
-  return closeWorkspaceAfterAnswer({ askIdentity: mention, code, home, outcome: completion, worker });
+  const code = await reportAnswerOutcome({ asks: stores.askLedgers.asks, completion, home, mention });
+  return closeWorkspaceAfterAnswer({
+    askIdentity: mention,
+    code,
+    home,
+    outcome: completion,
+    turnRecords: stores.turnRecords,
+    worker,
+  });
 }

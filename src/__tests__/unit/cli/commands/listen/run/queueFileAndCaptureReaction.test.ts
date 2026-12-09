@@ -1,15 +1,17 @@
 /**
- * The two capture-time wrappers: `withQueueFile` appends the canonical mention JSON before the handler runs, and
+ * The two capture-time wrappers: `withCaptureLedger` records the canonical mention JSON before the handler runs, and
  * `withCaptureReaction` reacts to the tag before the handler runs without ever stopping it.
  */
 import { describe, expect, it } from "vitest";
 
-import { withQueueFile } from "../../../../../../cli/commands/listen/capturingHandler.js";
+import { withCaptureLedger } from "../../../../../../cli/commands/listen/capturingHandler.js";
 import { emitOnly } from "../../../../../../cli/commands/listen/emit.js";
 import { type CaptureReactionDeps, withCaptureReaction } from "../../../../../../cli/commands/listen/run.js";
 import type { Mention, MentionHandler } from "../../../../../../live/listen/mention.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../../../ledgerFake.js";
+import { memoryListenerPorts } from "../../../../../listenerPortsFixture.js";
 
-describe("withQueueFile and withCaptureReaction", () => {
+describe("withCaptureLedger and withCaptureReaction", () => {
   const MENTION: Mention = {
     channel: "C_BOT",
     messageTs: "1785114398.557099",
@@ -19,22 +21,24 @@ describe("withQueueFile and withCaptureReaction", () => {
     userId: "U_ASKER",
   };
 
-  it("appends the canonical mention JSON to the queue path before calling the wrapped handler", async () => {
-    const appended: { path: string; line: string }[] = [];
+  const now = (): Date => new Date("2026-12-09T01:00:00.000Z");
+  const noLog = (): void => undefined;
+
+  /** The lines the capture ledger holds, as text. */
+  const recorded = ({ stores }: { stores: ReturnType<typeof memoryListenerPorts> }): string[] =>
+    stores.captures.store.lines.map((stored) => stored.line.toString("utf8"));
+
+  it("records the canonical mention JSON in the capture ledger before calling the wrapped handler", async () => {
+    const stores = memoryListenerPorts({ now });
     const handledOrder: string[] = [];
     const handler: MentionHandler = async (mention) => {
-      handledOrder.push(mention.messageTs);
+      handledOrder.push(`${mention.messageTs}@${String(recorded({ stores }).length)}`);
     };
 
-    await withQueueFile({
-      appendLine: (args) => appended.push(args),
-      handler,
-      queuePath: "/tmp/listen-queue.jsonl",
-    })(MENTION);
+    await withCaptureLedger({ captures: stores.ports.captures, handler, home: "/tmp/h", log: noLog })(MENTION);
 
-    expect(appended.length).toBe(1);
-    expect(appended[0]!.path).toBe("/tmp/listen-queue.jsonl");
-    expect(JSON.parse(appended[0]!.line)).toEqual({
+    expect(recorded({ stores }).length).toBe(1);
+    expect(JSON.parse(recorded({ stores })[0]!)).toEqual({
       channel: "C_BOT",
       messageTs: "1785114398.557099",
       replyTarget: { channel: "C_BOT", threadTs: "1785114000.000100" },
@@ -43,34 +47,59 @@ describe("withQueueFile and withCaptureReaction", () => {
       threadTs: "1785114000.000100",
       userId: "U_ASKER",
     });
-    expect(handledOrder).toEqual(["1785114398.557099"]);
+    expect(handledOrder).toEqual(["1785114398.557099@1"]);
   });
 
-  it("appends the canonical JSON even when the wrapped handler is the READABLE-lines emitter", async () => {
-    const appended: { path: string; line: string }[] = [];
+  it("records the canonical JSON even when the wrapped handler is the READABLE-lines emitter", async () => {
+    const stores = memoryListenerPorts({ now });
     const readableLines: string[] = [];
     const handler = emitOnly({ json: false, sink: ({ line }) => readableLines.push(line) });
 
-    await withQueueFile({ appendLine: (args) => appended.push(args), handler, queuePath: "/tmp/q.jsonl" })(MENTION);
+    await withCaptureLedger({ captures: stores.ports.captures, handler, home: "/tmp/h", log: noLog })(MENTION);
 
     expect(readableLines).toEqual([
       "from: U_ASKER (channel)",
       "reply in: C_BOT thread 1785114000.000100",
       "asked: what are my open PRs?",
     ]);
-    expect(JSON.parse(appended[0]!.line).userId).toBe("U_ASKER");
+    expect(JSON.parse(recorded({ stores })[0]!).userId).toBe("U_ASKER");
   });
 
-  it("calls appendLine before the wrapped handler, so the queue is durable even if the handler throws", async () => {
-    const appended: { path: string; line: string }[] = [];
+  it("records before the wrapped handler, so the capture is durable even if the handler throws", async () => {
+    const stores = memoryListenerPorts({ now });
     const handler: MentionHandler = async () => {
       throw new Error("handler blew up");
     };
 
     await expect(
-      withQueueFile({ appendLine: (args) => appended.push(args), handler, queuePath: "/tmp/q.jsonl" })(MENTION),
+      withCaptureLedger({ captures: stores.ports.captures, handler, home: "/tmp/h", log: noLog })(MENTION),
     ).rejects.toThrow("handler blew up");
-    expect(appended.length).toBe(1);
+    expect(recorded({ stores }).length).toBe(1);
+  });
+
+  it("narrates a store that will not take the line and still runs the wrapped handler", async () => {
+    const stores = memoryListenerPorts({ now });
+    stores.captures.failNext({ code: "storeUnavailable" });
+    const narrated: string[] = [];
+    const handled: string[] = [];
+    const handler: MentionHandler = async (mention) => {
+      handled.push(mention.messageTs);
+    };
+
+    await withCaptureLedger({
+      captures: stores.ports.captures,
+      handler,
+      home: "/tmp/h",
+      log: ({ line }) => {
+        narrated.push(line);
+      },
+    })(MENTION);
+
+    expect(handled).toEqual(["1785114398.557099"]);
+    expect(narrated).toEqual([
+      `could not record the captured tag — continuing: the listener's captured-tag ledger could not take the line: the store could not be opened: ${LEDGER_FAKE_OUTAGE_REASON}`,
+    ]);
+    expect(recorded({ stores })).toEqual([]);
   });
 
   /** A recording fixture: every call to `addReaction` and to the wrapped handler, in order. */

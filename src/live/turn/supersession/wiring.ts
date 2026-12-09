@@ -39,7 +39,7 @@ import { journalReadFailure } from "./atMostOnce.js";
 import type { SupersessionWarrant } from "./eligibility.js";
 import { supersessionAttempts } from "./journal.js";
 import { type SupersessionDeps, settleSupersession } from "./run.js";
-import { appendSupersessionEvent, readSupersessionLog } from "./store.js";
+import type { SupersessionLogPort } from "./port.js";
 
 /** The only metadata kinds a correction will remove — this bot's own assistant answer, either wire version. */
 export const SUPERSEDABLE_EVENT_TYPES: readonly string[] = [
@@ -59,11 +59,13 @@ export const SUPERSEDABLE_EVENT_TYPES: readonly string[] = [
 function liveSupersessionDeps({
   doorLedger,
   home,
+  log,
   transport,
   nowIso = () => new Date().toISOString(),
 }: {
   doorLedger: DoorLedgerPort;
   home: string;
+  log: SupersessionLogPort;
   transport: OwnedDeleteTransport;
   nowIso?: () => string;
 }): SupersessionDeps {
@@ -82,15 +84,24 @@ function liveSupersessionDeps({
         transport,
         unchangedSince,
       }),
-    journal: ({ event }) => {
-      appendSupersessionEvent({ event, home });
+    journal: async ({ event }) => {
+      const appended =
+        event.kind === "supersession-intended"
+          ? await log.appendIntent({ home, intent: event })
+          : await log.appendResult({ home, result: event });
+      if (appended.isErr()) {
+        throw new Error(appended.error.message);
+      }
     },
     nowIso,
-    readAttempts: () => {
-      const log = readSupersessionLog({ home });
+    readAttempts: async () => {
+      const read = await log.read({ home });
+      if (read.isErr()) {
+        return { attempts: [], readFailure: read.error.message };
+      }
       return {
-        attempts: supersessionAttempts({ events: log.events }),
-        readFailure: journalReadFailure({ readFailure: log.readFailure, unreadable: log.unreadable }),
+        attempts: supersessionAttempts({ events: read.value.events }),
+        readFailure: journalReadFailure({ readFailure: undefined, unreadable: read.value.unreadable }),
       };
     },
     readCompletions: () => readTurnCompletionText({ home }),
@@ -139,17 +150,19 @@ function warrantOf({ verdict }: { verdict: ReviewVerdict | undefined }): Superse
 export function liveSupersession({
   doorLedger,
   home,
+  log,
   transport,
   verdict,
   nowIso,
 }: {
   doorLedger: DoorLedgerPort;
   home: string;
+  log: SupersessionLogPort;
   transport: OwnedDeleteTransport;
   verdict: ReviewVerdict | undefined;
   nowIso?: () => string;
 }): TurnSupersession {
-  const deps = liveSupersessionDeps({ doorLedger, home, transport, ...(nowIso === undefined ? {} : { nowIso }) });
+  const deps = liveSupersessionDeps({ doorLedger, home, log, transport, ...(nowIso === undefined ? {} : { nowIso }) });
   return ({ askIdentity, declaredTs, postedAnswer, postedAnswerTs, turnId }) =>
     settleSupersession({
       askIdentity,

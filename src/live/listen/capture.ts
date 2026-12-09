@@ -16,6 +16,7 @@ import type { TodoStep } from "../../outbound/assistant/todoBlock.js";
 import { currentlyIgnoredConversations } from "../ask/ignoredConversationStore.js";
 import { ignoredEntranceVerdict } from "../ask/ignoredEntrance.js";
 import { currentlyIgnoredAsks } from "../ask/ignoreStore.js";
+import type { SlackAskLedgers } from "../ask/ports.js";
 import { appendAskLifecycleEvent, ensureCapturedAskLifecycle } from "../ask/store.js";
 import { clampVisible, PENDING_ROUTE_STEPS, turnChecklist } from "../turn/answer.js";
 import { reactionsToRetire } from "../turn/lifecycleReactions.js";
@@ -86,8 +87,9 @@ async function convergeLifecycleReaction({
   }
 }
 
-/** The ignore-registry check's own seam — reading fresh off disk, never cached across mentions. */
+/** The ignore-registry check's own seam — reading fresh from the ledgers, never cached across mentions. */
 export interface IgnoreCheckDeps {
+  readonly askLedgers: SlackAskLedgers;
   readonly home: string;
   readonly log: ListenLog;
 }
@@ -108,10 +110,29 @@ export interface IgnoreCheckDeps {
  */
 export function withIgnoreCheck({ handler, deps }: { handler: MentionHandler; deps: IgnoreCheckDeps }): MentionHandler {
   return async (mention) => {
+    const ignoredAsks = await currentlyIgnoredAsks({ home: deps.home, ignoredAsks: deps.askLedgers.ignoredAsks });
+    const ignoredConversations = await currentlyIgnoredConversations({
+      home: deps.home,
+      ignoredConversations: deps.askLedgers.ignoredConversations,
+    });
+    // A registry that cannot be read cannot say the ask is NOT ignored, so the tag is dropped and the outage said
+    // loudly — never read as an empty registry that would answer an ask the owner ignored.
+    if (ignoredAsks.isErr()) {
+      deps.log({
+        line: `dropping ${mention.channel}/${mention.messageTs} — the ignore registry could not be read (${ignoredAsks.error.message}), so whether this ask is ignored is unknown`,
+      });
+      return;
+    }
+    if (ignoredConversations.isErr()) {
+      deps.log({
+        line: `dropping ${mention.channel}/${mention.messageTs} — the ignore registry could not be read (${ignoredConversations.error.message}), so whether this ask is ignored is unknown`,
+      });
+      return;
+    }
     const verdict = ignoredEntranceVerdict({
       askIdentity: mention,
-      ignoredAsks: currentlyIgnoredAsks({ home: deps.home }),
-      ignoredConversations: currentlyIgnoredConversations({ home: deps.home }),
+      ignoredAsks: ignoredAsks.value,
+      ignoredConversations: ignoredConversations.value,
     });
     if (verdict !== undefined) {
       deps.log({
@@ -143,6 +164,7 @@ export function withIgnoreCheck({ handler, deps }: { handler: MentionHandler; de
 
 /** The captured-lifecycle append's own seam. */
 export interface CapturedLifecycleDeps {
+  readonly askLedgers: SlackAskLedgers;
   readonly home: string;
   readonly log: ListenLog;
 }
@@ -176,17 +198,17 @@ export function withCapturedLifecycle({
   deps: CapturedLifecycleDeps;
 }): MentionHandler {
   return async (mention) => {
-    try {
-      ensureCapturedAskLifecycle({
-        askIdentity: mention,
-        home: deps.home,
-        surface: mention.surface,
-        text: mention.text,
-        userId: mention.userId,
-      });
-    } catch (error) {
+    const ensured = await ensureCapturedAskLifecycle({
+      askIdentity: mention,
+      asks: deps.askLedgers.asks,
+      home: deps.home,
+      surface: mention.surface,
+      text: mention.text,
+      userId: mention.userId,
+    });
+    if (ensured.isErr()) {
       deps.log({
-        line: `could not append the captured ask-lifecycle event — continuing without it: ${error instanceof Error ? error.message : String(error)}`,
+        line: `could not append the captured ask-lifecycle event — continuing without it: ${ensured.error.message}`,
       });
     }
     await handler(mention);
@@ -407,6 +429,7 @@ export function withCapturedChecklist({
 
 /** The seam {@link withChecklistPostedLifecycle} needs: where to append, and where a failed append is reported. */
 export interface ChecklistPostedLifecycleDeps {
+  readonly askLedgers: SlackAskLedgers;
   readonly home: string;
   readonly log: ListenLog;
 }
@@ -441,22 +464,22 @@ export function withChecklistPostedLifecycle({
 }): MentionHandler {
   return async (mention) => {
     if (mention.started !== undefined) {
-      try {
-        appendAskLifecycleEvent({
-          event: {
-            channel: mention.channel,
-            kind: "checklist-posted",
-            messageTs: mention.messageTs,
-            threadTs: mention.threadTs,
-            tsIso: new Date().toISOString(),
-            turnId: mention.started.turnId,
-            workingTs: mention.started.workingTs,
-          },
-          home: deps.home,
-        });
-      } catch (error) {
+      const appended = await appendAskLifecycleEvent({
+        asks: deps.askLedgers.asks,
+        event: {
+          channel: mention.channel,
+          kind: "checklist-posted",
+          messageTs: mention.messageTs,
+          threadTs: mention.threadTs,
+          tsIso: new Date().toISOString(),
+          turnId: mention.started.turnId,
+          workingTs: mention.started.workingTs,
+        },
+        home: deps.home,
+      });
+      if (appended.isErr()) {
         deps.log({
-          line: `could not append the checklist-posted ask-lifecycle event — continuing without it: ${error instanceof Error ? error.message : String(error)}`,
+          line: `could not append the checklist-posted ask-lifecycle event — continuing without it: ${appended.error.message}`,
         });
       }
     }

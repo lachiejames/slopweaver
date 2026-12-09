@@ -31,7 +31,7 @@
  * size — a state home carried to a new Mac — is kept and reported but not applied, so a limit chosen for one disk
  * never silently governs another.
  *
- * Pure: numbers in, limits out. The file is `./diskLimitsStore.ts`; the `df` read is `./read.ts`.
+ * Pure: numbers in, limits out. The stored setting is `./diskLimitsStore.ts`; the `df` read is `./read.ts`.
  */
 import { isRecord } from "#lib/parsers.js";
 import { err, ok, type Result } from "#lib/result.js";
@@ -61,7 +61,7 @@ const DISK_RECLAIM_SHARE = 0.15;
  */
 const SAME_VOLUME_TOLERANCE = 0.01;
 
-/** The owner's setting, as `disk-limits.json` holds it. */
+/** The owner's setting, as the `machine-disk-limits` register holds it. */
 export interface DiskLimitSetting {
   readonly version: 1;
   /** The `df -k` total of the volume the setting was made on. */
@@ -99,7 +99,7 @@ export interface ResolvedDiskLimits {
   readonly setting: DiskLimitSettingStanding;
 }
 
-/** What a reading of the setting file found. */
+/** What a read of the owner's setting found. */
 export type DiskLimitSettingRead =
   | { readonly kind: "absent" }
   | { readonly kind: "present"; readonly setting: DiskLimitSetting }
@@ -208,7 +208,7 @@ export function sameVolume({ setOnKib, totalKib }: { setOnKib: number; totalKib:
 }
 
 /**
- * The limits for a volume, given what the setting file held: the owner's setting when it was made on this
+ * The limits for a volume, given what the owner's setting read as: the owner's setting when it was made on this
  * volume, else both limits calculated.
  *
  * @param totalKib the volume's `df -k` total
@@ -253,7 +253,7 @@ export function diskLimitsFor({
  * The limits one disk reading carries.
  *
  * @param volume the `df` reading, or `undefined` when it could not be read
- * @param setting what the setting file held
+ * @param setting what the owner's setting read as
  * @returns the resolved limits, or why there are none
  */
 export function resolveDiskLimits({

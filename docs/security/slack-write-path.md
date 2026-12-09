@@ -52,7 +52,7 @@ Slopweaver is not read-only. It can post to Slack, and a reviewer should assume 
 - **Nothing answers without an explicit invocation.** There is no scheduler and no unattended executor.
   Every answer is one command you ran: `slopweaver listen` only captures the addressed message, a visible
   Claude Code or Codex session composes the reply, and `turn answer` is the command that posts it. The one
-  sessionless mode, `listen --follow --queue <path>`, may acknowledge and durably queue addresses; it never
+  sessionless mode, `listen --follow --queue`, may acknowledge and durably queue addresses; it never
   composes or posts an answer.
   See [below](slack-inbound.md).
 - **One bot reply nobody asked for: a witness.** In a thread where a person tagged a peer bot the profile

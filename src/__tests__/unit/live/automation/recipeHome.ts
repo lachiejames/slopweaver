@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../live/automation/definition.js";
 import { RECIPE_DEFINITION_RUNS_SCHEMA_VERSION } from "../../../../live/automation/definitionRunStore.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import type { MemorySingletonStore } from "../../../singletonRegisterFixture.js";
 
 /**
  * A daily verb-run row, overridable field by field.
@@ -48,12 +49,14 @@ export function writeRecipeDefinitions({ home, rows }: { home: string; rows: rea
 }
 
 /**
- * Replace the run-stamps file with one successful run per named row, each at its own instant — which is
- * also the slot it covered.
+ * Write the RETIRED run-stamps file with one successful run per named row, each at its own instant — which is
+ * also the slot it covered. The runs register (`live/automation/definitionRunPort.ts`) imports it once, on its
+ * first read through an in-memory store with no row yet, exactly as an install upgrading from the file does; a
+ * write after that first read is ignored, so seed before the reader runs.
  *
  * @param home the explicit temp home
  * @param stamps recipe id → the instant it last ran; a row left out has never run
- * @returns the run-stamps file
+ * @returns the retired run-stamps file
  */
 export function stampRecipeRuns({ home, stamps }: { home: string; stamps: Readonly<Record<string, string>> }): string {
   const path = stateHomePaths({ home }).live.recipe.definitionRunsJson;
@@ -66,4 +69,34 @@ export function stampRecipeRuns({ home, stamps }: { home: string; stamps: Readon
   );
   writeFileSync(path, JSON.stringify({ runs, schemaVersion: RECIPE_DEFINITION_RUNS_SCHEMA_VERSION }), "utf8");
   return path;
+}
+
+/**
+ * Put the runs register's stored row for `home` straight into an in-memory store, REPLACING whatever it held — one
+ * successful run per named row, each at its own instant. Unlike {@link stampRecipeRuns} it can be called again
+ * mid-test, and unlike a recorded run it can move a stamp backwards: a case that needs a row to go stale again sets
+ * the register to exactly that, as the store would hold it.
+ *
+ * @param store the in-memory store the test's runs port runs over (`memoryDefinitionRunPort({ store })`)
+ * @param home the home whose row is replaced
+ * @param stamps recipe id → the instant it last ran; a row left out has never run
+ */
+export function stampRecipeRunsInStore({
+  store,
+  home,
+  stamps,
+}: {
+  store: MemorySingletonStore;
+  home: string;
+  stamps: Readonly<Record<string, string>>;
+}): void {
+  const runs = Object.fromEntries(
+    Object.entries(stamps).map(([recipeId, atIso]) => [
+      recipeId,
+      { exitCode: 0, lastRunAtIso: atIso, watermarkIso: atIso },
+    ]),
+  );
+  const current = store.rows.get(home);
+  const revision = current === undefined ? 1 : current.revision + 1;
+  store.rows.set(home, { document: { runs, schemaVersion: RECIPE_DEFINITION_RUNS_SCHEMA_VERSION }, revision });
 }

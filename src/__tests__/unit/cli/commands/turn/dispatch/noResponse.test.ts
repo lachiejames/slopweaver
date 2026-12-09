@@ -8,12 +8,33 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 
-import { runTurnDispatch } from "../../../../../../cli/commands/turn/dispatch.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
+import { unwrap } from "../../../../../../lib/result.js";
+import type { AppendableAskLifecycleEvent } from "../../../../../../live/ask/lifecycle.js";
 import { currentlyIgnoredAsks } from "../../../../../../live/ask/ignoreStore.js";
 import { appendAskLifecycleEvent } from "../../../../../../live/ask/store.js";
 import { CAPTURE_CARD } from "./fixtures.js";
-import { fixture, lastLifecycleEvent, removeFixtureDirs } from "./harness.js";
+import { fixture, lastLifecycleEvent, removeFixtureDirs, runTurnDispatch, storesFor } from "./harness.js";
+
+/**
+ * Append one lifecycle event to the home's store, as the listener would have.
+ *
+ * @param home the throwaway home
+ * @param event the event
+ */
+async function append({ home, event }: { home: string; event: AppendableAskLifecycleEvent }): Promise<void> {
+  unwrap(await appendAskLifecycleEvent({ asks: storesFor({ home }).askLedgers.asks, event, home }));
+}
+
+/**
+ * The home's ignored-asks registry, as the store holds it.
+ *
+ * @param home the throwaway home
+ * @returns the registry
+ */
+async function ignoredIn({ home }: { home: string }) {
+  return unwrap(await currentlyIgnoredAsks({ home, ignoredAsks: storesFor({ home }).askLedgers.ignoredAsks }));
+}
 
 afterEach(removeFixtureDirs);
 
@@ -41,7 +62,7 @@ describe("turn dispatch — no-response", () => {
       home,
     ]);
     expect(code).toBe(EXIT_OK);
-    expect(lastLifecycleEvent<{ kind: string }>({ home })!.kind).toBe("triaged-no-response");
+    expect((await lastLifecycleEvent<{ kind: string }>({ home }))!.kind).toBe("triaged-no-response");
   });
 
   /**
@@ -71,7 +92,7 @@ describe("turn dispatch — no-response", () => {
       home,
     ]);
     expect(code).toBe(EXIT_OK);
-    expect(lastLifecycleEvent<{ kind: string; reason: string }>({ home })).toEqual(
+    expect((await lastLifecycleEvent<{ kind: string; reason: string }>({ home }))).toEqual(
       expect.objectContaining({ kind: "left-for-a-human", reason: "a lockout is IT's to answer" }),
     );
   });
@@ -101,7 +122,7 @@ describe("turn dispatch — no-response", () => {
       home,
     ]);
     expect(code).toBe(EXIT_ERROR);
-    expect(lastLifecycleEvent<{ kind: string }>({ home })!.kind).toBe("handover-cleanup-intended");
+    expect((await lastLifecycleEvent<{ kind: string }>({ home }))!.kind).toBe("handover-cleanup-intended");
   });
 
   /**
@@ -133,7 +154,7 @@ describe("turn dispatch — no-response", () => {
     ]);
 
     expect(code).toBe(EXIT_OK);
-    const ignored = currentlyIgnoredAsks({ home }).get(JSON.stringify(["C1", "1.1"]))!;
+    const ignored = (await ignoredIn({ home })).get(JSON.stringify(["C1", "1.1"]))!;
     expect(ignored.reason).toBe("their own follow-up correcting a typo in the ask above — nothing to answer");
   });
 
@@ -160,7 +181,7 @@ describe("turn dispatch — no-response", () => {
       home,
     ]);
 
-    expect(currentlyIgnoredAsks({ home }).size).toBe(0);
+    expect((await ignoredIn({ home })).size).toBe(0);
   });
 
   it("records the exact identity, rationale, and (absent) delete target when no capture checklist exists", async () => {
@@ -186,13 +207,13 @@ describe("turn dispatch — no-response", () => {
       home,
     ]);
 
-    const last = lastLifecycleEvent<{
+    const last = (await lastLifecycleEvent<{
       kind: string;
       channel: string;
       messageTs: string;
       reason: string;
       checklistDelete?: unknown;
-    }>({ home })!;
+    }>({ home }))!;
     expect(last.kind).toBe("triaged-no-response");
     expect(last.channel).toBe("C1");
     expect(last.messageTs).toBe("1.1");
@@ -220,7 +241,7 @@ describe("turn dispatch — no-response", () => {
         schemaVersion: 1,
       },
     });
-    appendAskLifecycleEvent({
+    await append({
       event: {
         channel: "C1",
         kind: "captured",
@@ -247,7 +268,7 @@ describe("turn dispatch — no-response", () => {
     ]);
 
     expect(code).toBe(EXIT_OK);
-    expect(lastLifecycleEvent<{ kind: string }>({ home })!.kind).toBe("triaged-no-response");
+    expect((await lastLifecycleEvent<{ kind: string }>({ home }))!.kind).toBe("triaged-no-response");
   });
 
   /**
@@ -287,10 +308,10 @@ describe("turn dispatch — no-response", () => {
     ]);
 
     expect(code).toBe(EXIT_ERROR);
-    const last = lastLifecycleEvent<{
+    const last = (await lastLifecycleEvent<{
       kind: string;
       checklistDelete?: { turnId: string; workingTs: string };
-    }>({ home })!;
+    }>({ home }))!;
     expect(last.kind).toBe("triage-cleanup-intended");
     expect(last.checklistDelete).toEqual({ turnId: "turn-capture-1", workingTs: "1.2" });
   });
@@ -313,7 +334,7 @@ describe("turn dispatch — no-response", () => {
       },
       started: { turnId: "turn-wrong", workingTs: "9.9" },
     });
-    appendAskLifecycleEvent({
+    await append({
       event: {
         channel: "C1",
         kind: "captured",
@@ -325,7 +346,7 @@ describe("turn dispatch — no-response", () => {
       },
       home,
     });
-    appendAskLifecycleEvent({
+    await append({
       event: {
         channel: "C1",
         kind: "checklist-posted",
@@ -354,10 +375,10 @@ describe("turn dispatch — no-response", () => {
     // No bot token configured, so the delete is never attempted — the property under test is which target
     // WOULD have been used, which `triage-cleanup-intended`'s recorded `checklistDelete` already reveals.
     expect(code).toBe(EXIT_ERROR);
-    const last = lastLifecycleEvent<{
+    const last = (await lastLifecycleEvent<{
       kind: string;
       checklistDelete?: { turnId: string; workingTs: string };
-    }>({ home })!;
+    }>({ home }))!;
     expect(last.kind).toBe("triage-cleanup-intended");
     expect(last.checklistDelete).toEqual({ turnId: "turn-real", workingTs: "1.2" });
   });

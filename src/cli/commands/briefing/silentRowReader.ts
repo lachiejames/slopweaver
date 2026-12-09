@@ -12,6 +12,7 @@
  * `rowsChecked` count is what keeps those two apart, and that distinction is this whole finding in miniature.
  * The monitor, which CAN settle a card, reads the same failure as `unmeasurable` instead.
  */
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import { readSilentRecipeRows } from "../../../live/automation/silentRowReader.js";
 import type { SilentRow } from "../../../live/automation/silentRows.js";
 
@@ -20,10 +21,25 @@ import type { SilentRow } from "../../../live/automation/silentRows.js";
  *
  * @param home the state home whose recipe store, run stamps and slot ledger are read
  * @param nowIso the instant every row's due-ness and period are judged at
+ * @param recipe the recipe registers the definitions, run stamps and slot ledger are read through
  * @returns the silent rows, worst first — empty when every row is posting OR when nothing could be read
  */
-export function silentRecipeRows({ home, nowIso }: { home: string; nowIso: string }): readonly SilentRow[] {
-  const reading = readSilentRecipeRows({ home, nowIso });
+export async function silentRecipeRows({
+  home,
+  nowIso,
+  recipe,
+}: {
+  home: string;
+  nowIso: string;
+  recipe: Pick<RecipeStorePorts, "definitionRuns" | "definitions" | "slotAttempts">;
+}): Promise<readonly SilentRow[]> {
+  const reading = await readSilentRecipeRows({
+    definitionRuns: recipe.definitionRuns,
+    definitions: recipe.definitions,
+    home,
+    nowIso,
+    slotAttempts: recipe.slotAttempts,
+  });
   if (reading.isErr()) {
     return [];
   }

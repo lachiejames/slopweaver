@@ -15,7 +15,12 @@
 import { slopweaverHome } from "../../../config.js";
 import { type Logger, logger } from "../../../lib/logger.js";
 import { type DispatchRow, dispatchLine } from "../../../live/machine/dispatchRow.js";
-import { appendDispatchRow, dispatchRegisterPath, readDispatchRows } from "../../../live/machine/dispatchStore.js";
+import {
+  DISPATCH_REGISTER_ADDRESS,
+  type MachineDispatchPort,
+  machineDispatchPort,
+  readDispatchRows,
+} from "../../../live/machine/dispatchStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type FlagSpec, parseFlags } from "../../parseFlags.js";
@@ -49,9 +54,11 @@ export function parseMachineDispatchesArgs({ rest }: { rest: readonly string[] }
   return parseFlags({ args: rest, spec: FLAGS });
 }
 
-/** Everything this verb touches outside itself, injected so a test drives it without a clock. */
+/** Everything this verb touches outside itself, injected so a test drives it without a clock or a store. */
 export interface MachineDispatchesDeps {
   readonly now: () => string;
+  /** The dispatch register — required, built by the verb's composition root. */
+  readonly dispatches: MachineDispatchPort;
 }
 
 /** Print one row and, under the text rendering, its culprit tree beneath it. */
@@ -66,7 +73,7 @@ function printRow({ row, log, json }: { row: DispatchRow; log: Pick<Logger, "out
 }
 
 /** The `settle` subcommand: append the same row carrying a settlement. */
-function settleRow({
+async function settleRow({
   id,
   witness,
   home,
@@ -78,12 +85,10 @@ function settleRow({
   home: string;
   deps: MachineDispatchesDeps;
   log: Pick<Logger, "error" | "out">;
-}): number {
-  const rows = readDispatchRows({ home });
+}): Promise<number> {
+  const rows = await readDispatchRows({ dispatches: deps.dispatches, home });
   if (rows.isErr()) {
-    for (const line of rows.error) {
-      log.error({ msg: `machine dispatches: ${line}` });
-    }
+    log.error({ msg: `machine dispatches: ${rows.error.message}` });
     return EXIT_ERROR;
   }
   const row = rows.value.find((candidate) => candidate.id === id);
@@ -97,11 +102,9 @@ function settleRow({
     });
     return EXIT_USAGE;
   }
-  const written = appendDispatchRow({ home, row: { ...row, settled: { atIso: deps.now(), witness } } });
+  const written = await deps.dispatches.append({ home, row: { ...row, settled: { atIso: deps.now(), witness } } });
   if (written.isErr()) {
-    for (const line of written.error) {
-      log.error({ msg: `machine dispatches: ${line}` });
-    }
+    log.error({ msg: `machine dispatches: ${written.error.message}` });
     return EXIT_ERROR;
   }
   log.out({ line: `machine dispatches: settled ${id} — ${witness}` });
@@ -118,7 +121,7 @@ function settleRow({
  * @param witness what the settler observed, as the flag parser left it
  * @returns the exit code
  */
-function settleFromArgs({
+async function settleFromArgs({
   deps,
   home,
   id,
@@ -130,7 +133,7 @@ function settleFromArgs({
   id: string | undefined;
   log: Pick<Logger, "error" | "out">;
   witness: string | boolean | undefined;
-}): number {
+}): Promise<number> {
   if (id === undefined || typeof witness !== "string" || witness.trim().length === 0) {
     log.error({ msg: "machine dispatches: `settle` needs an id and a --witness naming what you observed" });
     log.error({ msg: MACHINE_DISPATCHES_USAGE });
@@ -146,22 +149,22 @@ function settleFromArgs({
  * @param json whether one machine-readable document is printed instead of the human listing
  * @returns the exit code — `EXIT_EXPECTED_EMPTY` for an empty selection, which is a status not a fault
  */
-function listRows({
+async function listRows({
   all,
+  dispatches,
   home,
   json,
   log,
 }: {
   all: boolean;
+  dispatches: MachineDispatchPort;
   home: string;
   json: boolean;
   log: Pick<Logger, "error" | "out">;
-}): number {
-  const rows = readDispatchRows({ home });
+}): Promise<number> {
+  const rows = await readDispatchRows({ dispatches, home });
   if (rows.isErr()) {
-    for (const line of rows.error) {
-      log.error({ msg: `machine dispatches: ${line}` });
-    }
+    log.error({ msg: `machine dispatches: ${rows.error.message}` });
     return EXIT_ERROR;
   }
   let shown = rows.value;
@@ -169,7 +172,7 @@ function listRows({
     shown = rows.value.filter((row) => row.settled === undefined);
   }
   if (json) {
-    log.out({ line: JSON.stringify({ register: dispatchRegisterPath({ home }), rows: shown }) });
+    log.out({ line: JSON.stringify({ register: DISPATCH_REGISTER_ADDRESS, rows: shown }) });
     return shown.length === 0 ? EXIT_EXPECTED_EMPTY : EXIT_OK;
   }
   if (shown.length === 0) {
@@ -177,7 +180,7 @@ function listRows({
     if (all) {
       scope = "";
     }
-    log.out({ line: `machine dispatches: no${scope} rows in ${dispatchRegisterPath({ home })}` });
+    log.out({ line: `machine dispatches: no${scope} rows in ${DISPATCH_REGISTER_ADDRESS}` });
     return EXIT_EXPECTED_EMPTY;
   }
   for (const row of shown) {
@@ -191,11 +194,11 @@ function listRows({
  *
  * @param argv the full process argv (verb tail starts at index 4 — `machine dispatches <tail>`)
  * @param log the diagnostic + data sinks
- * @param deps the clock a settlement is stamped from
+ * @param deps the clock a settlement is stamped from, and the register's port
  * @returns `EXIT_OK`, `EXIT_EXPECTED_EMPTY` (3) when there is nothing to show — a legitimate status, not a
- *   fault — `EXIT_USAGE` on a bad flag or an unknown id, and `EXIT_ERROR` when the register cannot be read
+ *   fault — `EXIT_USAGE` on a bad flag or an unknown id, and `EXIT_ERROR` when the store will not read or append
  */
-export function runMachineDispatchesWithDeps({
+export async function runMachineDispatchesWithDeps({
   argv,
   log,
   deps,
@@ -203,7 +206,7 @@ export function runMachineDispatchesWithDeps({
   argv: readonly string[];
   log: Pick<Logger, "error" | "out">;
   deps: MachineDispatchesDeps;
-}): number {
+}): Promise<number> {
   const rest = argv.slice(4);
   if (rest.includes("--help") || rest.includes("-h")) {
     log.out({ line: MACHINE_DISPATCHES_USAGE });
@@ -223,7 +226,13 @@ export function runMachineDispatchesWithDeps({
   if (settling) {
     return settleFromArgs({ deps, home, id: rest[1], log, witness: values["witness"] });
   }
-  return listRows({ all: values["all"] === true, home, json: values["json"] === true, log });
+  return listRows({
+    all: values["all"] === true,
+    dispatches: deps.dispatches,
+    home,
+    json: values["json"] === true,
+    log,
+  });
 }
 
 /**
@@ -232,8 +241,12 @@ export function runMachineDispatchesWithDeps({
  * @param argv the full process argv (verb tail starts at index 4 — `machine dispatches <tail>`)
  * @returns the process exit code — see {@link runMachineDispatchesWithDeps}
  */
-export function runMachineDispatches(argv: readonly string[]): number {
-  return runMachineDispatchesWithDeps({ argv, deps: { now: () => new Date().toISOString() }, log: logger });
+export async function runMachineDispatches(argv: readonly string[]): Promise<number> {
+  return runMachineDispatchesWithDeps({
+    argv,
+    deps: { dispatches: machineDispatchPort(), now: () => new Date().toISOString() },
+    log: logger,
+  });
 }
 
 export const machineDispatchesCommand = defineCommand({ run: runMachineDispatches });

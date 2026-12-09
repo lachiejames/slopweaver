@@ -16,7 +16,7 @@ host, because an ambient `PATH` may point at another checkout.
 
 ```bash
 <plugin-root>/bin/slopweaver listen --follow --emit --json \
-  --queue "${SLOPWEAVER_HOME:-$HOME/.slopweaver}/live/slack/queue.jsonl"
+  --queue
 ```
 
 Run it in the foreground; it must inherit `CODEX_THREAD_ID`. It stays connected and prints one JSON object

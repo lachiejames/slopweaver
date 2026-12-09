@@ -11,13 +11,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { runTurnDispatch } from "../../../../../../cli/commands/turn/dispatch.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../../cli/exitCodes.js";
+import { unwrap } from "../../../../../../lib/result.js";
 import { appendIgnoredAsk } from "../../../../../../live/ask/ignoreStore.js";
 import { buildTurnRoutingBrief } from "../../../../../../live/turn/brief.js";
 import type { RoutingJudgementInput } from "../../../../../../live/turn/judgement.js";
 import { CAPTURE_CARD, RESPOND_INLINE, ROUTING_INPUT } from "./fixtures.js";
-import { fixture, fixtureDirs, removeFixtureDirs } from "./harness.js";
+import { fixture, fixtureDirs, removeFixtureDirs, runTurnDispatch, storesFor } from "./harness.js";
 
 afterEach(removeFixtureDirs);
 
@@ -62,16 +62,19 @@ describe("turn dispatch — responder and ignore gates", () => {
 
   it("refuses an ask the permanent ignore registry names, before ever reading the decision", async () => {
     const { briefPath, decisionPath, home } = fixture({ decision: RESPOND_INLINE, started: CAPTURE_CARD });
-    appendIgnoredAsk({
-      entry: {
-        channel: "C1",
-        ignoredAtIso: "2026-08-12T00:00:00.000Z",
-        messageTs: "1.1",
-        reason: "n/a",
-        schemaVersion: 1,
-      },
-      home,
-    });
+    unwrap(
+      await appendIgnoredAsk({
+        entry: {
+          channel: "C1",
+          ignoredAtIso: "2026-08-12T00:00:00.000Z",
+          messageTs: "1.1",
+          reason: "n/a",
+          schemaVersion: 1,
+        },
+        home,
+        ignoredAsks: storesFor({ home }).askLedgers.ignoredAsks,
+      }),
+    );
 
     const code = await runTurnDispatch([
       "node",

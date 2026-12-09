@@ -31,10 +31,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
 const SLUG = "displeasure-dispatched-as-an-ask-1sep";
+const lane = replayStoreLane({ prefix: "replay_displeasure" });
 
 /** The owner's reply, with the bot's own sentence quoted back — blanked by the freeze, so the test carries it. */
 const DISPLEASURE =
@@ -48,12 +50,13 @@ let workspace: string;
 let home: string;
 let ask: { channel: string; messageTs: string; threadTs: string; askedBy: string };
 
-beforeEach(() => {
+beforeEach(async () => {
   workspace = mkdtempSync(join(tmpdir(), "slop-replay-displeasure-"));
   home = join(workspace, "home");
   const manifest = materialiseFixture({ into: home, slug: SLUG });
   ask = manifest.ask;
   writeFileSync(join(home, "responders.json"), JSON.stringify([ask.askedBy]), "utf8");
+  await lane.select({ home });
 });
 
 afterEach(() => {
@@ -108,7 +111,7 @@ function briefOn({ text }: { text: string }): { status: number; stdout: string; 
   }
 }
 
-describe("the displeasure turn, replayed through the shipped judging surface", () => {
+describe.skipIf(replayStoreAbsent())("the displeasure turn, replayed through the shipped judging surface", () => {
   it("now STOPS the judging session before any tier reasoning, where it dispatched an Opus worker", () => {
     const { status, stdout } = briefOn({ text: DISPLEASURE });
 

@@ -1,183 +1,226 @@
 /**
- * Durable I/O for the owner's disk limits setting (`./diskLimits.ts` decides, this only moves bytes): one JSON
- * document at `$SLOPWEAVER_HOME/live/machine/disk-limits.json`.
+ * The owner's disk limits setting in the store (`./diskLimits.ts` decides, this only reads and writes): the
+ * `machine-disk-limits` row of `singleton_register` (`../../store/singletonRegister.ts`), a document
+ * `{ version: 1, setting }` whose `setting` is `null` when there is none.
  *
- * Three read outcomes, not two: missing (no setting — both limits calculated), unreadable and malformed. The last
- * two are never "no setting": a broken file read as absent would put calculated limits in force over a number the
- * owner chose, which is exactly what the file exists to prevent. No lock: the document is one atomic write and the
- * last `set` or `clear` to finish is the one in force.
+ * ## Absent, present, untrusted
+ *
+ * Three read outcomes, not two. No row (and no retired file to import) and a row whose `setting` is `null` are both
+ * "no setting" — both limits calculated. A row that will not decode, a retired file that will not import, and a store
+ * that cannot be reached are never "no setting": read as absent, they would put calculated limits in force over a
+ * number the owner chose, which is exactly what the setting exists to prevent.
+ *
+ * ## Imported once
+ *
+ * With no row, the retired `live/machine/disk-limits.json` is imported ONCE (`./diskLimitsHomeImport.ts`); from then
+ * on a hand edit of that file is ignored, the documented upgrade boundary.
+ *
+ * ## Set and clear: one read, one compare-and-set, never retried
+ *
+ * `set` writes the owner's numbers and `clear` writes `setting: null` (a clear is a write, never a delete). Each pins
+ * to the revision it read; a conflict means another `set` or `clear` landed first, and it stands —
+ * `SETTING_REVISION_CONFLICT`, never a retry over it.
  */
-import { readFileSync, rmSync } from "node:fs";
-
 import { isRecord } from "#lib/parsers.js";
 import { err, ok, type Result } from "#lib/result.js";
-import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
-import { writeFileAtomic } from "#lib/writeAtomic.js";
 
-import { stateHomePaths } from "../../stateHome.js";
+import {
+  productionSingletonRegisterSeams,
+  type SingletonRegisterOperations,
+  type SingletonRegisterSeams,
+  singletonRegister,
+} from "../../store/singletonRegister.js";
 import { type DiskLimitSetting, type DiskLimitSettingRead, parseDiskLimitSetting } from "./diskLimits.js";
+import {
+  DISK_LIMITS_STORE_SOURCE,
+  type DiskLimitSettingStoreError,
+  DiskLimitSettingStoreErrors,
+} from "./diskLimitsErrors.js";
+import { readRetiredDiskLimitSetting } from "./diskLimitsHomeImport.js";
 
-/** Owner-only, matching the dispatch register beside it. */
-const DIR_MODE = 0o700;
-
-/** The setting file exists but could not be read. */
-interface DiskLimitSettingUnreadableError {
-  readonly code: "SETTING_UNREADABLE";
-  readonly message: string;
-  readonly path: string;
+/** The register's document: the setting, or `null` when the owner has none. */
+export interface DiskLimitDocument {
+  readonly version: 1;
+  readonly setting: DiskLimitSetting | null;
 }
 
-/** The setting file read, but is not a setting. */
-interface DiskLimitSettingInvalidError {
-  readonly code: "SETTING_INVALID";
-  readonly message: string;
-  readonly path: string;
+/** The setting as it stands, and the revision a writer pins to (`undefined` when no row backs it). */
+export interface DiskLimitSnapshot {
+  readonly setting: DiskLimitSetting | null;
+  readonly revision: number | undefined;
 }
 
-/** The setting file could not be written. */
-interface DiskLimitSettingUnwritableError {
-  readonly code: "SETTING_UNWRITABLE";
-  readonly message: string;
-  readonly path: string;
+/** The one door every reader and writer of the owner's disk limits setting goes through. */
+export interface DiskLimitPort {
+  readonly read: (request: { readonly home: string }) => Promise<Result<DiskLimitSnapshot, DiskLimitSettingStoreError>>;
+  /** Record the owner's setting: one read, one compare-and-set, never retried. */
+  readonly set: (request: {
+    readonly home: string;
+    readonly setting: DiskLimitSetting;
+  }) => Promise<Result<void, DiskLimitSettingStoreError>>;
+  /**
+   * Remove the owner's setting, so both limits are calculated again: `absent` when there was none (nothing is
+   * written), `cleared` after one compare-and-set to `setting: null`.
+   */
+  readonly clear: (request: {
+    readonly home: string;
+  }) => Promise<Result<"absent" | "cleared", DiskLimitSettingStoreError>>;
 }
 
-/** The setting file could not be removed. */
-interface DiskLimitSettingUnclearableError {
-  readonly code: "SETTING_UNCLEARABLE";
-  readonly message: string;
-  readonly path: string;
+/** The register seams the port runs over. */
+export type DiskLimitSeams = SingletonRegisterSeams<DiskLimitDocument, DiskLimitSettingStoreError>;
+
+/**
+ * Decode a stored document.
+ *
+ * @param value the stored `jsonb`
+ * @returns the document, or `SETTING_INVALID` naming the row
+ */
+export function decodeDiskLimitDocument({
+  value,
+}: {
+  value: unknown;
+}): Result<DiskLimitDocument, DiskLimitSettingStoreError> {
+  if (!isRecord(value) || value["version"] !== 1 || !("setting" in value)) {
+    return err(
+      DiskLimitSettingStoreErrors.invalid({
+        problems: ["the row is not a { version: 1, setting } document"],
+        source: DISK_LIMITS_STORE_SOURCE,
+      }),
+    );
+  }
+  if (value["setting"] === null) {
+    return ok({ setting: null, version: 1 });
+  }
+  const parsed = parseDiskLimitSetting({ value: value["setting"] });
+  if (parsed.isErr()) {
+    return err(DiskLimitSettingStoreErrors.invalid({ problems: parsed.error, source: DISK_LIMITS_STORE_SOURCE }));
+  }
+  return ok({ setting: parsed.value, version: 1 });
 }
 
-/** Why the setting could not be read, written or cleared. */
-export type DiskLimitSettingStoreError =
-  | DiskLimitSettingInvalidError
-  | DiskLimitSettingUnclearableError
-  | DiskLimitSettingUnreadableError
-  | DiskLimitSettingUnwritableError;
+/**
+ * The register seams every port shares bar the connection: the retired file's import, the decoder and the errors.
+ *
+ * @returns the import read, decoder and error factories
+ */
+export function diskLimitDomainSeams(): Omit<DiskLimitSeams, "connect"> {
+  return {
+    decodeStored: decodeDiskLimitDocument,
+    errors: {
+      revisionConflict: DiskLimitSettingStoreErrors.revisionConflict,
+      storeUnavailable: DiskLimitSettingStoreErrors.storeUnavailable,
+    },
+    readImport: readRetiredDiskLimitSetting,
+  };
+}
 
-/** The {@link DiskLimitSettingStoreError} factory. */
-const DiskLimitSettingStoreErrors = {
-  invalid: ({ path, problems }: { path: string; problems: readonly string[] }): DiskLimitSettingInvalidError => ({
-    code: "SETTING_INVALID",
-    message: `the disk limits setting at ${path} is malformed: ${problems.join("; ")}`,
-    path,
-  }),
-  unclearable: ({ path, cause }: { path: string; cause: unknown }): DiskLimitSettingUnclearableError => ({
-    code: "SETTING_UNCLEARABLE",
-    message: `the disk limits setting at ${path} could not be removed: ${String(cause)}`,
-    path,
-  }),
-  unreadable: ({ path, cause }: { path: string; cause: unknown }): DiskLimitSettingUnreadableError => ({
-    code: "SETTING_UNREADABLE",
-    message: `the disk limits setting at ${path} could not be read: ${String(cause)}`,
-    path,
-  }),
-  unwritable: ({ path, cause }: { path: string; cause: unknown }): DiskLimitSettingUnwritableError => ({
-    code: "SETTING_UNWRITABLE",
-    message: `the disk limits setting at ${path} could not be written: ${String(cause)}`,
-    path,
-  }),
-} as const;
+/**
+ * The port over whichever register operations it is handed — production's or a unit test's in-memory ones.
+ *
+ * @param register the register's read and compare-and-set
+ * @returns the port
+ */
+export function diskLimitPortOver({
+  register,
+}: {
+  register: SingletonRegisterOperations<DiskLimitDocument, DiskLimitSettingStoreError>;
+}): DiskLimitPort {
+  const read: DiskLimitPort["read"] = async ({ home }) =>
+    (await register.read({ home })).map((snapshot) => {
+      if (snapshot.document === undefined || snapshot.revision === null) {
+        return { revision: undefined, setting: null };
+      }
+      return { revision: snapshot.revision, setting: snapshot.document.setting };
+    });
+  const write = async ({
+    home,
+    revision,
+    setting,
+  }: {
+    home: string;
+    revision: number | undefined;
+    setting: DiskLimitSetting | null;
+  }): Promise<Result<void, DiskLimitSettingStoreError>> =>
+    (
+      await register.compareAndSet({
+        document: { setting, version: 1 },
+        expectedRevision: revision === undefined ? null : revision,
+        home,
+      })
+    ).map(() => undefined);
+  return {
+    clear: async ({ home }) => {
+      const current = await read({ home });
+      if (current.isErr()) {
+        return err(current.error);
+      }
+      if (current.value.setting === null) {
+        return ok("absent");
+      }
+      return (await write({ home, revision: current.value.revision, setting: null })).map(() => "cleared" as const);
+    },
+    read,
+    set: async ({ home, setting }) => {
+      const current = await read({ home });
+      if (current.isErr()) {
+        return err(current.error);
+      }
+      return write({ home, revision: current.value.revision, setting });
+    },
+  };
+}
 
-/** Whether a thrown filesystem error is "no such file". */
-function isMissing({ error }: { error: unknown }): boolean {
-  return isRecord(error) && error["code"] === "ENOENT";
+/**
+ * The production port: the store the home selects.
+ *
+ * @returns the port `machine disk-limits`, every disk reading and the worktree prune are handed
+ */
+export function diskLimitPort(): DiskLimitPort {
+  return diskLimitPortOver({
+    register: singletonRegister({
+      seams: productionSingletonRegisterSeams({ ...diskLimitDomainSeams(), id: "machine-disk-limits" }),
+    }),
+  });
 }
 
 /**
  * Read the owner's setting.
  *
- * @param home the state home the file lives under
- * @returns no setting, the setting, or why the file could not be trusted
+ * @param limits the setting's port
+ * @param home the state home the setting belongs to
+ * @returns no setting, the setting, or why it could not be trusted
  */
-export function readDiskLimitSetting({
+export async function readDiskLimitSetting({
+  limits,
   home,
 }: {
+  limits: DiskLimitPort;
   home: string;
-}): Result<Exclude<DiskLimitSettingRead, { kind: "unreadable" }>, DiskLimitSettingStoreError> {
-  const path = stateHomePaths({ home }).live.machine.diskLimitsJson;
-  let raw: string;
-  try {
-    raw = readFileSync(path, "utf8");
-  } catch (error: unknown) {
-    if (isMissing({ error })) {
-      return ok({ kind: "absent" });
-    }
-    return err(DiskLimitSettingStoreErrors.unreadable({ cause: error, path }));
-  }
-  let value: unknown;
-  try {
-    value = safeJsonParse({ label: "the disk limits setting", text: raw });
-  } catch (error: unknown) {
-    return err(DiskLimitSettingStoreErrors.invalid({ path, problems: [`not JSON (${String(error)})`] }));
-  }
-  const parsed = parseDiskLimitSetting({ value });
-  if (parsed.isErr()) {
-    return err(DiskLimitSettingStoreErrors.invalid({ path, problems: parsed.error }));
-  }
-  return ok({ kind: "present", setting: parsed.value });
+}): Promise<Result<Exclude<DiskLimitSettingRead, { kind: "unreadable" }>, DiskLimitSettingStoreError>> {
+  return (await limits.read({ home })).map((snapshot) =>
+    snapshot.setting === null ? { kind: "absent" } : { kind: "present", setting: snapshot.setting },
+  );
 }
 
 /**
- * What a disk reading hands `resolveDiskLimits`: the setting, or an unreadable one by its message.
+ * What a disk reading hands `resolveDiskLimits`: the setting, or an untrusted one — a store outage included — by its
+ * message.
  *
- * @param home the state home the file lives under
+ * @param limits the setting's port
+ * @param home the state home the setting belongs to
  * @returns the read, never a thrown error
  */
-export function diskLimitSettingRead({ home }: { home: string }): DiskLimitSettingRead {
-  const read = readDiskLimitSetting({ home });
+export async function diskLimitSettingRead({
+  limits,
+  home,
+}: {
+  limits: DiskLimitPort;
+  home: string;
+}): Promise<DiskLimitSettingRead> {
+  const read = await readDiskLimitSetting({ home, limits });
   if (read.isErr()) {
     return { kind: "unreadable", message: read.error.message };
   }
   return read.value;
-}
-
-/**
- * Replace the owner's setting atomically.
- *
- * @param home the state home the file lives under
- * @param setting the setting to write
- * @returns ok, or why the write failed
- */
-export function writeDiskLimitSetting({
-  home,
-  setting,
-}: {
-  home: string;
-  setting: DiskLimitSetting;
-}): Result<void, DiskLimitSettingStoreError> {
-  const path = stateHomePaths({ home }).live.machine.diskLimitsJson;
-  try {
-    writeFileAtomic({
-      contents: `${safeJsonStringify({ label: "the disk limits setting", space: 2, value: setting })}\n`,
-      dirMode: DIR_MODE,
-      path,
-    });
-  } catch (error: unknown) {
-    return err(DiskLimitSettingStoreErrors.unwritable({ cause: error, path }));
-  }
-  return ok(undefined);
-}
-
-/**
- * Remove the owner's setting, so both limits are calculated again.
- *
- * @param home the state home the file lives under
- * @returns `cleared`, `absent` when there was none, or why the removal failed
- */
-export function clearDiskLimitSetting({
-  home,
-}: {
-  home: string;
-}): Result<"absent" | "cleared", DiskLimitSettingStoreError> {
-  const path = stateHomePaths({ home }).live.machine.diskLimitsJson;
-  try {
-    rmSync(path);
-  } catch (error: unknown) {
-    if (isMissing({ error })) {
-      return ok("absent");
-    }
-    return err(DiskLimitSettingStoreErrors.unclearable({ cause: error, path }));
-  }
-  return ok("cleared");
 }

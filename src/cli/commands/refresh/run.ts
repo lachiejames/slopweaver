@@ -33,6 +33,7 @@ import { toRichProgressEvent } from "../../../corpus/progress.js";
 import { selfIngestJob } from "../../../corpus/self/ingest.js";
 import type { CorpusSource } from "../../../corpus/types.js";
 import { readWatermark } from "../../../corpus/watermark.js";
+import { supervisorEventPort } from "../../../events/store.js";
 import { yyyyMmDdTodayPlus } from "../../../lib/date.js";
 import { logger } from "../../../lib/logger.js";
 import { survivesNumbersOnly, WITHHELD } from "../../../lib/numbersOnly.js";
@@ -43,6 +44,7 @@ import {
 } from "../../../lib/progressRichEmitter.js";
 import { safeFsAsync } from "../../../lib/safeBoundary.js";
 import { currentSyncRunObserver } from "../../../syncRun/observerScope.js";
+import { syncRunPort } from "../../../syncRun/store.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_USAGE } from "../../exitCodes.js";
 import { type RefreshOptions, refreshExitCode, SELF_ROOTS_ENV, summariseRefreshResults } from "./core.js";
@@ -193,7 +195,7 @@ async function ingestAndReport({
   const results = await ingestUnderSyncRun({ deps, home, jobs, options });
   const summary = summariseRefreshResults({ bronzePath: bronzeDir({ home }), results });
   emitRefreshSummary({ home, lines: summary.lines, numbersOnly: options.numbersOnly, sink: deps.logger });
-  publishRefreshEvents({ deps, home, nowIso: deps.nowDate().toISOString(), results });
+  await publishRefreshEvents({ deps, home, nowIso: deps.nowDate().toISOString(), results });
   const { numbersOnly, store } = options;
   const stored = await runRefreshStoreStep({ deps, home, jobs, numbersOnly, results, store });
   const voice = await runRefreshVoiceStep({ deps, home, numbersOnly, results });
@@ -277,6 +279,8 @@ function productionRefreshDeps({
   emitter: RichProgressEmitter;
   numbersOnly: boolean;
 }): RefreshDeps {
+  // The composition root: each store port is built once here and handed down, never defaulted below.
+  const syncRuns = syncRunPort();
   return {
     buildGithubJob: githubJob,
     buildGithubOrgJob: githubOrgJob,
@@ -291,11 +295,12 @@ function productionRefreshDeps({
     home: slopweaverHome,
     hydrateMember: productionHydrateMember,
     derive: liveRefreshDerive,
+    events: supervisorEventPort(),
     hydrateStructure: productionHydrateStructure,
     ingestSources,
     logger,
     nowDate: () => new Date(),
-    openSyncRun: productionOpenSyncRun,
+    openSyncRun: ({ home, jobs }) => productionOpenSyncRun({ home, jobs, syncRuns }),
     onProgress: (p) => {
       if (p.phase === "members" || p.phase === "structures") {
         emitter.emit(hydrationHeartbeat(p));
@@ -311,7 +316,7 @@ function productionRefreshDeps({
     // withhold: sanitising per connector would mean nine chances to forget, and the one that forgot would be
     // the one whose output got pasted into a public PR.
     sourceProgress: (event) => {
-      // The ledger copy goes first and regardless of `--numbers-only`: it is a local file under the home, never
+      // The ledger copy goes first and regardless of `--numbers-only`: it is a row in the local store, never
       // pasted anywhere, and a scheduled refresh runs with that flag — the run the Automations page most needs.
       currentSyncRunObserver()?.progress({ event });
       if (!numbersOnly) {

@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { runHandPush } from "../../../../../../cli/commands/hand/push.js";
+import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 import { runHandShow } from "../../../../../../cli/commands/hand/show.js";
 import { EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import { CLOSED_BEAT } from "../../../../../../hand/note/liveness.js";
@@ -154,11 +155,13 @@ describe("notes stack, across every step", () => {
   it("push draws an arrival in front of a note already up, and the banner says it is on screen", async () => {
     await runHandPost({ deps: deps(), rest: postAs({ id: "iso-reply", tail: ["--context", "work"] }) });
     drawn({ command: commands[0]!, id: "iso-reply" });
-    await runHandPush({ deps: deps(), rest: ["--home", home] });
+    await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] });
     await runHandPost({ deps: deps(), rest: postAs({ id: "try-the-page", tail: ["--quiet", "--check-in"] }) });
     out = [];
     commands = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(commands.filter((command) => command.file === "open").length).toBe(1);
     expect(commands.find((command) => command.file === "osascript")!.args.at(-1)).toBe(
       "The note is on screen, top right · 2 waiting in all",

@@ -9,6 +9,8 @@ import { resolvedHome } from "../../../../../cli/commands/turn/dispatchArgs.js";
 import { runInitial } from "../../../../../cli/commands/turn/dispatchInitial.js";
 import { runPoll } from "../../../../../cli/commands/turn/dispatchRead.js";
 import { EXIT_ERROR } from "../../../../../cli/exitCodes.js";
+import type { TurnStores } from "../../../../../live/turn/ports.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 /**
  * The five modules `turn dispatch` was split into, as a declared family.
@@ -112,11 +114,17 @@ describe("each layer refuses an input it cannot act on, from its own module", ()
     return home;
   }
 
-  it("the entrance gates refuse a brief path that is not there", () => {
-    const outcome = loadedAndAdmitted({
+  /** Fresh in-memory stores — every case here refuses before it would read a row. */
+  function freshStores(): TurnStores {
+    return inMemoryTurnStores({ now: () => new Date("2026-09-01T00:00:00.000Z") }).stores;
+  }
+
+  it("the entrance gates refuse a brief path that is not there", async () => {
+    const outcome = await loadedAndAdmitted({
       briefPath: join(freshHome(), "no-such-brief.json"),
       decisionPath: join(freshHome(), "no-such-decision.json"),
       home: freshHome(),
+      stores: freshStores(),
     });
     expect(outcome).toEqual({ code: EXIT_ERROR });
   });
@@ -128,11 +136,12 @@ describe("each layer refuses an input it cannot act on, from its own module", ()
       decisionPath: join(home, "no-such-decision.json"),
       harness: "cmux",
       home,
+      stores: freshStores(),
     });
     expect(code).toBe(EXIT_ERROR);
   });
 
   it("the reporting modes refuse a dispatch token this build did not mint", async () => {
-    expect(await runPoll({ dispatchId: "not-a-token", home: freshHome() })).toBe(EXIT_ERROR);
+    expect(await runPoll({ dispatchId: "not-a-token", home: freshHome(), stores: freshStores() })).toBe(EXIT_ERROR);
   });
 });

@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import {
   appendProgressLogEvent,
   changingWrites,
@@ -12,10 +13,12 @@ import {
   openProgressGap,
   type ProgressLog,
   progressGapsExceeding,
-  progressLogPath,
   readProgressLog,
   worstProgressGap,
 } from "../../../../live/turn/progressLog.js";
+import { TurnRecordErrors } from "../../../../live/turn/turnRecordErrors.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../ledgerFake.js";
+import { inMemoryTurnStores } from "../../../turnStoresFake.js";
 
 const ASK = { channel: "C1", messageTs: "1787997255.201059", threadTs: "1786869839.349169" };
 
@@ -113,30 +116,93 @@ describe("foldProgressLog", () => {
   });
 });
 
+/** A fresh throwaway home and fresh in-memory turn stores over it. */
+const freshWorld = (): { home: string } & ReturnType<typeof inMemoryTurnStores> => {
+  const home = mkdtempSync(join(tmpdir(), "progress-log-"));
+  fixtureDirs.push(home);
+  return { home, ...inMemoryTurnStores({ now: () => new Date("2026-08-29T10:00:00.000Z") }) };
+};
+
+/** Write a retired `live/slack/progress/<askKey>.jsonl` holding `lines`. */
+const seedLegacyLog = ({ home, lines }: { home: string; lines: readonly string[] }): string => {
+  const dir = join(home, "live", "slack", "progress");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "C1-1787997255.201059.jsonl");
+  writeFileSync(path, lines.map((line) => `${line}\n`).join(""));
+  return path;
+};
+
 describe("readProgressLog", () => {
-  it("round-trips appended events through a real file", () => {
-    const home = mkdtempSync(join(tmpdir(), "progress-log-"));
-    fixtureDirs.push(home);
-    appendProgressLogEvent({
-      askIdentity: ASK,
-      event: stage({ text: "reading the thread", tsIso: "2026-08-29T09:55:56.595Z" }),
-      home,
-    });
-    appendProgressLogEvent({ askIdentity: ASK, event: write({ tsIso: "2026-08-29T09:56:00.000Z" }), home });
-    const log = readProgressLog({ askIdentity: ASK, home });
+  it("round-trips appended events through the store", async () => {
+    const { home, stores } = freshWorld();
+    const turnRecords = stores.turnRecords;
+    const reading = stage({ text: "reading the thread", tsIso: "2026-08-29T09:55:56.595Z" });
+    unwrap(await appendProgressLogEvent({ askIdentity: ASK, event: reading, home, turnRecords }));
+    unwrap(
+      await appendProgressLogEvent({ askIdentity: ASK, event: write({ tsIso: "2026-08-29T09:56:00.000Z" }), home, turnRecords }),
+    );
+    const log = unwrap(await readProgressLog({ askIdentity: ASK, home, turnRecords }));
     expect(log.stages.map((s) => s.text)).toEqual(["reading the thread"]);
     expect(log.writes.map((w) => w.detail)).toEqual(["now: Bash · at 2026-08-29T09:56:00.000Z"]);
   });
 
-  it("reads a turn with no log at all as empty rather than failing", () => {
-    const home = mkdtempSync(join(tmpdir(), "progress-log-"));
-    fixtureDirs.push(home);
-    expect(readProgressLog({ askIdentity: ASK, home })).toEqual({ stages: [], timeline: [], warns: [], writes: [] });
+  it("reads a turn with no log at all as empty rather than failing", async () => {
+    const { home, stores } = freshWorld();
+    expect(unwrap(await readProgressLog({ askIdentity: ASK, home, turnRecords: stores.turnRecords }))).toEqual({
+      stages: [],
+      timeline: [],
+      warns: [],
+      writes: [],
+    });
   });
 
-  it("keys the file by channel and messageTs, never the thread root", () => {
-    const path = progressLogPath({ askIdentity: ASK, home: "/tmp/state" });
-    expect(path).toBe("/tmp/state/live/slack/progress/C1-1787997255.201059.jsonl");
+  it("imports the retired log once, in file order, and a later append to that file is never read", async () => {
+    const { home, stores } = freshWorld();
+    const path = seedLegacyLog({
+      home,
+      lines: [JSON.stringify(stage({ text: "first", tsIso: "2026-08-29T09:00:00.000Z" })), "{torn"],
+    });
+
+    const imported = unwrap(await readProgressLog({ askIdentity: ASK, home, turnRecords: stores.turnRecords }));
+    expect(imported.stages.map((s) => s.text)).toEqual(["first"]);
+    writeFileSync(path, `${JSON.stringify(stage({ text: "after import", tsIso: "2026-08-29T09:01:00.000Z" }))}\n`, {
+      flag: "a",
+    });
+
+    const again = unwrap(await readProgressLog({ askIdentity: ASK, home, turnRecords: stores.turnRecords }));
+    expect(again.stages.map((s) => s.text)).toEqual(["first"]);
+  });
+
+  it("refuses a store outage as TURN_STORE_UNAVAILABLE rather than an empty log, and never reads the file", async () => {
+    const { home, stores, fakes } = freshWorld();
+    seedLegacyLog({ home, lines: [JSON.stringify(stage({ text: "only on disk", tsIso: "2026-08-29T09:00:00.000Z" }))] });
+    fakes.progress.failNext({ code: "storeUnavailable" });
+
+    const read = await readProgressLog({ askIdentity: ASK, home, turnRecords: stores.turnRecords });
+
+    expect(unwrapErr(read)).toEqual(
+      TurnRecordErrors.storeUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON, register: "slack-progress" }),
+    );
+    expect(fakes.progress.store.marker).toBe(undefined);
+  });
+
+  it("keeps two asks' streams apart, keyed by channel and messageTs, never the thread root", async () => {
+    const { home, stores } = freshWorld();
+    const turnRecords = stores.turnRecords;
+    const sibling = { ...ASK, messageTs: "1787997299.000001" };
+    unwrap(
+      await appendProgressLogEvent({
+        askIdentity: sibling,
+        event: stage({ text: "sibling", tsIso: "2026-08-29T09:00:00.000Z" }),
+        home,
+        turnRecords,
+      }),
+    );
+
+    expect(unwrap(await readProgressLog({ askIdentity: ASK, home, turnRecords })).stages).toEqual([]);
+    expect(unwrap(await readProgressLog({ askIdentity: sibling, home, turnRecords })).stages.map((s) => s.text)).toEqual(
+      ["sibling"],
+    );
   });
 });
 

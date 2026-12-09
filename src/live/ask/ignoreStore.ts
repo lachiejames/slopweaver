@@ -1,16 +1,15 @@
 /**
- * The permanent ignore registry's effectful edge: append one entry, read the log back.
+ * The permanent ignore registry's effectful edge: append one entry, read the registry back — through the
+ * `slack-ignored-asks` ledger (`./ports.ts`), never a file.
  *
- * Thin on purpose — every decision lives in `./ignore.ts`, which is pure and testable by calling it
- * directly. Fsync'd per line the same way `./store.ts`'s ask-lifecycle log is: an ignore recorded and then
- * lost to a crash would mean the SAME dropped tag gets re-surfaced and re-judged, which defeats the whole
- * point of a permanent registry.
+ * Thin on purpose — every decision lives in `./ignore.ts`, which is pure and testable by calling it directly. Durable
+ * per append: an ignore recorded and then lost to a crash would mean the SAME dropped tag gets re-surfaced and
+ * re-judged, which defeats the whole point of a permanent registry. A store that cannot be reached is the caller's
+ * refusal, never an empty registry that would un-ignore every ask.
  */
-import { mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { err, ok, type Result } from "#lib/result.js";
 
-import { appendLines } from "../../lib/appendSeparator.js";
-import { stateHomePaths } from "../../stateHome.js";
+import type { AskLedgerError } from "./errors.js";
 import {
   foldIgnoredAsks,
   type IgnoredAsk,
@@ -18,55 +17,65 @@ import {
   ignoredAskLine,
   parseIgnoredAsksLog,
 } from "./ignore.js";
+import type { IgnoreLedgerPort } from "./ports.js";
 
 /**
- * The ignore registry's absolute path.
+ * Append one entry to the ignore registry.
  *
- * @param home the state home (defaults to the resolved home)
- * @returns the path to `live/slack/ignored-asks.jsonl`
- */
-export function ignoredAsksPath({ home }: { home?: string } = {}): string {
-  return stateHomePaths(home === undefined ? {} : { home }).live.slack.ignoredAsksJsonl;
-}
-
-/**
- * Append one entry to the ignore registry, creating the directory if needed, fsync'd so the write survives
- * a crash immediately rather than whatever the OS still had buffered.
- *
+ * @param ignoredAsks the ignored-asks port
  * @param entry the ignore or unignore line to append
- * @param home the state home (defaults to the resolved home)
+ * @param home the state home
+ * @returns nothing once stored, or the ledger's refusal
  */
-export function appendIgnoredAsk({ entry, home }: { entry: IgnoredAskEntry; home?: string }): void {
-  const path = ignoredAsksPath(home === undefined ? {} : { home });
-  mkdirSync(dirname(path), { recursive: true });
-  appendLines({ durable: true, path, text: `${ignoredAskLine({ entry })}\n` });
+export function appendIgnoredAsk({
+  ignoredAsks,
+  entry,
+  home,
+}: {
+  ignoredAsks: IgnoreLedgerPort;
+  entry: IgnoredAskEntry;
+  home: string;
+}): Promise<Result<void, AskLedgerError>> {
+  return ignoredAsks.append({ home, line: ignoredAskLine({ entry }) });
 }
 
 /**
- * Read the ignore registry's raw text. An absent log — a home that has never ignored an ask — is the
- * empty string, not an error.
+ * Read the ignore registry as the text the retired log held.
  *
- * @param home the state home (defaults to the resolved home)
- * @returns the log contents, or `""` when there is no log yet
+ * @param ignoredAsks the ignored-asks port
+ * @param home the state home
+ * @returns the text, `""` for a home that has never ignored an ask, or the ledger's refusal
  */
-export function readIgnoredAsksText({ home }: { home?: string } = {}): string {
-  try {
-    return readFileSync(ignoredAsksPath(home === undefined ? {} : { home }), "utf8");
-  } catch {
-    return "";
+export function readIgnoredAsksText({
+  ignoredAsks,
+  home,
+}: {
+  ignoredAsks: IgnoreLedgerPort;
+  home: string;
+}): Promise<Result<string, AskLedgerError>> {
+  return ignoredAsks.readAllText({ home });
+}
+
+/**
+ * The registry, read fresh and folded — the ONE call every entrance (the listener's own capture,
+ * `turn brief`/`dispatch`/`resume`/`answer`, `turn dispatch --sweep`, `listen recover`) makes to check "is this exact
+ * ask permanently ignored", so all of them agree on the same read+parse+fold rather than each having a slightly
+ * different one.
+ *
+ * @param ignoredAsks the ignored-asks port
+ * @param home the state home
+ * @returns the current registry, keyed by `ignoredAskKey`, or the ledger's refusal
+ */
+export async function currentlyIgnoredAsks({
+  ignoredAsks,
+  home,
+}: {
+  ignoredAsks: IgnoreLedgerPort;
+  home: string;
+}): Promise<Result<ReadonlyMap<string, IgnoredAsk>, AskLedgerError>> {
+  const text = await ignoredAsks.readAllText({ home });
+  if (text.isErr()) {
+    return err(text.error);
   }
-}
-
-/**
- * The registry, read fresh off disk and folded — the ONE call every entrance (the listener's own capture,
- * `turn brief`/`dispatch`/`resume`/`answer`, `turn dispatch --sweep`, `listen recover`) makes to check "is
- * this exact ask permanently ignored", so all of them agree on the same read+parse+fold rather than each
- * having a slightly different one.
- *
- * @param home the state home (defaults to the resolved home)
- * @returns the current registry, keyed by `ignoredAskKey`
- */
-export function currentlyIgnoredAsks({ home }: { home?: string } = {}): ReadonlyMap<string, IgnoredAsk> {
-  const { entries } = parseIgnoredAsksLog({ text: readIgnoredAsksText(home === undefined ? {} : { home }) });
-  return foldIgnoredAsks({ entries });
+  return ok(foldIgnoredAsks({ entries: parseIgnoredAsksLog({ text: text.value }).entries }));
 }

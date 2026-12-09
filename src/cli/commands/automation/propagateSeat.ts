@@ -21,7 +21,7 @@ import {
   reseatBatch,
   seatNeed,
 } from "../../../live/resync/propagationBatch.js";
-import { writeActiveBatch } from "../../../live/resync/propagationStore.js";
+import type { PropagationPort } from "../../../live/resync/propagationStore.js";
 import { listLiveCmuxWorkspaces } from "../../../sessionHarness/cmuxHost.js";
 import { type HarnessName, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 import { DEFAULT_HARNESS } from "../../../sessionHarness/harnessName.js";
@@ -186,8 +186,12 @@ export async function passSessionOf({
 /**
  * Open the batch's session if it has none, or a fresh one if its seat's workspace is gone. Call holding the batch lock.
  *
+ * Every save is one compare-and-set pinned to the revision the previous save (or the caller's read) left, never
+ * retried: a conflict under the batch lock means another vintage wrote, and the attempt stops on it.
+ *
  * @param batch the open batch, as last written
- * @param dir the propagation directory
+ * @param revision the revision that write left the batch at
+ * @param propagation the propagation registers
  * @param harness where a seat this call opens is opened — {@link passHarnessOf} over the batch as read
  * @param home the state home
  * @param nowIso the instant of the check
@@ -196,19 +200,30 @@ export async function passSessionOf({
  */
 export async function seatIfNeeded({
   batch,
-  dir,
+  revision,
+  propagation,
   harness,
   home,
   nowIso,
   deps,
 }: {
   readonly batch: PropagationBatch;
-  readonly dir: string;
+  readonly revision: number;
+  readonly propagation: PropagationPort;
   readonly harness: HarnessName;
   readonly home: string;
   readonly nowIso: string;
   readonly deps: { readonly mintId: () => string; readonly seatEdges: PassSeatEdges };
 }): Promise<SeatReport> {
+  let at = revision;
+  const writeActiveBatch = async ({ batch: next }: { readonly batch: PropagationBatch }): Promise<string | undefined> => {
+    const saved = await propagation.writeActiveBatch({ batch: next, expectedRevision: at, home });
+    if (saved.isErr()) {
+      return saved.error.message;
+    }
+    at = saved.value;
+    return undefined;
+  };
   const session = await passSessionOf({ batch, edges: deps.seatEdges });
   const need = seatNeed({ batch, batchId: deps.mintId(), nowIso, session });
   if (need.kind === "seated") {
@@ -225,25 +240,25 @@ export async function seatIfNeeded({
     // The fresh slug is written BEFORE its spawn: a spawn that succeeds and a save that then fails would otherwise
     // leave the batch naming the old slug, and a retry would mint a third while the second stands.
     // Written first, a retry finds the fresh slug's registered row, asks cmux about it, and adopts what is open.
-    const reserved = writeActiveBatch({ batch: current, dir });
-    if (reserved.isErr()) {
-      return { deferred: false, lines: [...lines, reserved.error.message] };
+    const reserved = await writeActiveBatch({ batch: current });
+    if (reserved !== undefined) {
+      return { deferred: false, lines: [...lines, reserved] };
     }
   }
-  const persist = ({ batch: stamped }: { readonly batch: PropagationBatch }): string | undefined => {
-    const saved = writeActiveBatch({ batch: stamped, dir });
-    if (saved.isErr()) {
-      return saved.error.message;
-    }
-    return undefined;
-  };
-  const opened = await openPass({ batch: current, edges: deps.seatEdges, harness, home, nowIso, persist });
+  const opened = await openPass({
+    batch: current,
+    edges: deps.seatEdges,
+    harness,
+    home,
+    nowIso,
+    persist: writeActiveBatch,
+  });
   // Read off the attempt itself, never the batch as re-read: a deferral whose save then fails is still NOT YET,
   // and the unchanged batch leaves the pass unseated for the next attempt either way.
   const deferred = opened.batch.seat.lastProblem === SPAWN_DEFERRED_PROBLEM;
-  const saved = writeActiveBatch({ batch: opened.batch, dir });
-  if (saved.isErr()) {
-    return { deferred, lines: [...lines, ...opened.lines, saved.error.message] };
+  const saved = await writeActiveBatch({ batch: opened.batch });
+  if (saved !== undefined) {
+    return { deferred, lines: [...lines, ...opened.lines, saved] };
   }
   return { deferred, lines: [...lines, ...opened.lines] };
 }

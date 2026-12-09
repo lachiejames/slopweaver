@@ -7,13 +7,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { runTurnAnswer } from "../../../../../../cli/commands/turn/run.js";
 import { EXIT_ERROR } from "../../../../../../cli/exitCodes.js";
+import { unwrap } from "../../../../../../lib/result.js";
 import { askIdentityOf } from "../../../../../../live/ask/identity.js";
-import { appendAskLifecycleEvent, ensureCapturedAskLifecycle } from "../../../../../../live/ask/store.js";
 import { dispatchIdOf } from "../../../../../../live/turn/dispatch.js";
-import { writeDispatchRecord } from "../../../../../../live/turn/dispatchStore.js";
-import { DECISION, FULL_BRIEF, fixtureDirs, removeFixtureDirs } from "./harness.js";
+import {
+  appendIn,
+  captureIn,
+  DECISION,
+  FULL_BRIEF,
+  fixtureDirs,
+  removeFixtureDirs,
+  runTurnAnswer,
+  storesFor,
+} from "./harness.js";
 
 afterEach(removeFixtureDirs);
 
@@ -40,9 +47,9 @@ describe("turn answer — --dispatch mode generation binding", () => {
 
     const askIdentity = askIdentityOf({ source: brief });
     const dispatchId = dispatchIdOf({ askIdentity });
-    ensureCapturedAskLifecycle({ askIdentity, home: dir, surface: "channel", userId: "U0OWNER" });
+    await captureIn({ askIdentity, home: dir, surface: "channel" });
     // The CURRENT generation's lease — what a live re-dispatch would have just appended.
-    appendAskLifecycleEvent({
+    await appendIn({
       event: {
         ...askIdentity,
         decision: DECISION,
@@ -54,7 +61,7 @@ describe("turn answer — --dispatch mode generation binding", () => {
       home: dir,
     });
     // A STALE record left over from a PRIOR generation — a different lease, an unreachable fake locator.
-    writeDispatchRecord({
+    const written = await storesFor({ home: dir }).turnRecords.dispatches.write({
       home: dir,
       record: {
         ...askIdentity,
@@ -75,6 +82,7 @@ describe("turn answer — --dispatch mode generation binding", () => {
         },
       },
     });
+    unwrap(written);
 
     const code = await runTurnAnswer(["node", "slopweaver", "turn", "answer", "--dispatch", dispatchId, "--home", dir]);
 

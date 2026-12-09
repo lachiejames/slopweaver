@@ -13,6 +13,7 @@ import { err, ok, type Result } from "../../lib/result.js";
 import type { TodoStep } from "../../outbound/assistant/todoBlock.js";
 import type { TurnChrome } from "../../outbound/slack/types.js";
 import { type AskIdentity, askIdentityOf } from "../ask/identity.js";
+import type { AskLifecyclePort } from "../ask/ports.js";
 import { type TurnProgress, turnChecklist } from "./answer.js";
 import { cardNameLookup } from "./cardNames.js";
 import type { TurnProvenance } from "./envelope.js";
@@ -55,6 +56,7 @@ import { type TurnError, TurnErrors } from "./turnErrors.js";
  * built this state fresh.
  *
  * @param askIdentity the exact ask this checklist belongs to
+ * @param asks the ask lifecycle port, read for a sub-ask that owns the card
  * @param doorLedger where the door's decision is recorded before each advance
  * @param home the resolved state home, for the door ledger
  * @param transport the Slack write transport
@@ -66,6 +68,7 @@ import { type TurnError, TurnErrors } from "./turnErrors.js";
  */
 export function liveChecklistAdvancer({
   askIdentity,
+  asks,
   doorLedger,
   home,
   transport,
@@ -75,6 +78,7 @@ export function liveChecklistAdvancer({
   now = () => Date.now(),
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   doorLedger: DoorLedgerPort;
   home: string;
   transport: SlackWriteTransport;
@@ -91,6 +95,7 @@ export function liveChecklistAdvancer({
     advanceWorking: ({ posted, steps, task }) =>
       advanceWorkingImpl({
         askIdentity: scopedAskIdentity,
+        asks,
         doorLedger,
         frame,
         home,
@@ -134,6 +139,7 @@ function sweptProgress({ checklist, stepCount }: { checklist: TerminalChecklist;
  * demand five arguments that would all have to be invented.
  *
  * @param askIdentity the exact ask whose indicators these are
+ * @param asks the ask lifecycle port, read for another ask still holding the card
  * @param doorLedger where the checklist settle's door decision is recorded
  * @param home the resolved state home, for the door ledger and the configured emoji
  * @param posted the working checklist to settle, absent when the ask never got one
@@ -146,9 +152,10 @@ function sweptProgress({ checklist, stepCount }: { checklist: TerminalChecklist;
  * @param now the frame clock, injected for exact tests
  * @returns the three seams `finaliseIndicators` takes
  */
-// max-lines-exempt: one cohesive object builder over 10 named-object-params fields, one line per field
+// max-lines-exempt: one cohesive object builder over 11 named-object-params fields, one line per field
 export function liveIndicatorSeams({
   askIdentity,
+  asks,
   doorLedger,
   home,
   posted,
@@ -161,6 +168,7 @@ export function liveIndicatorSeams({
   now = () => Date.now(),
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   doorLedger: DoorLedgerPort;
   home: string;
   posted?: PostedRef | undefined;
@@ -192,6 +200,7 @@ export function liveIndicatorSeams({
         ? true
         : finalizeWorkingImpl({
             askIdentity: scopedAskIdentity,
+            asks,
             doorLedger,
             frame,
             home,

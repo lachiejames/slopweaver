@@ -16,7 +16,7 @@ import { slotDeliveryKey } from "../../../../../../live/automation/slotLedger.js
 import { keyedDuplicateKey } from "../../../../../../outbound/slack/fingerprint.js";
 import { confirmSend } from "../../../../../../outbound/slack/sendReservation.js";
 import { PROMPT_CHANNEL } from "./fixtures.js";
-import { deps, freshHome, removeHomes } from "./harness.js";
+import { deps, freshHome, recipeStore, removeHomes } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -157,7 +157,7 @@ describe("runAlertSummaryRow / runAlertDigestRow — the card runners, called di
       slotIso,
     });
 
-    expect(unwrap(readFiringPosting({ home, recipeId: "knock-alerts", slotIso }))).toEqual({
+    expect(unwrap(await readFiringPosting({ home, postings: recipeStore().postings, recipeId: "knock-alerts", slotIso }))).toEqual({
       channel: PROMPT_CHANNEL,
       postedAtIso: "2026-09-08T12:05:00.000Z",
       recipeId: "knock-alerts",
@@ -207,7 +207,7 @@ describe("runAlertSummaryRow / runAlertDigestRow — the card runners, called di
       slotIso,
     });
 
-    expect(unwrap(readFiringPosting({ home, recipeId: "knock", slotIso }))!.ts).toBe("1790.0002");
+    expect(unwrap(await readFiringPosting({ home, postings: recipeStore().postings, recipeId: "knock", slotIso }))!.ts).toBe("1790.0002");
   });
 
   it("says a card whose post left no ts on the send ledger, rather than recording a guess", async () => {
@@ -226,7 +226,7 @@ describe("runAlertSummaryRow / runAlertDigestRow — the card runners, called di
       slotIso,
     });
 
-    expect(unwrap(readFiringPosting({ home, recipeId: "knock-alerts", slotIso }))).toBeUndefined();
+    expect(unwrap(await readFiringPosting({ home, postings: recipeStore().postings, recipeId: "knock-alerts", slotIso }))).toBeUndefined();
     expect(edges.diag).toEqual([
       "recipe knock-alerts · the card posted but its send ledger carries no message ts — " +
         "the Automations page will not show where this firing posted",
@@ -249,7 +249,7 @@ describe("runAlertSummaryRow / runAlertDigestRow — the card runners, called di
       slotIso,
     });
 
-    expect(unwrap(readFiringPosting({ home, recipeId: "knock-alerts", slotIso }))).toBeUndefined();
+    expect(unwrap(await readFiringPosting({ home, postings: recipeStore().postings, recipeId: "knock-alerts", slotIso }))).toBeUndefined();
     expect(edges.diag).toEqual([]);
   });
 });

@@ -9,17 +9,21 @@ import { runRecipeSeat } from "../../../../../../cli/commands/automation/seat.js
 import { dropSpentClaim, seatClaim } from "../../../../../../cli/commands/automation/seatClaims.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import { unwrap } from "../../../../../../lib/result.js";
-import {
-  readRecipeDefinitionRuns,
-  recordRecipeDefinitionRun,
-} from "../../../../../../live/automation/definitionRunStore.js";
+import { recordRecipeDefinitionRun } from "../../../../../../live/automation/definitionRunStore.js";
 import { loadRecipeDefinitions } from "../../../../../../live/automation/definitionStore.js";
-import { readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
 import { startSeatedRun } from "../../../../../../live/automation/slotSeatedRun.js";
-import { stateHomePaths } from "../../../../../../stateHome.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { bumpFixRow, NOW_ISO, resyncRow } from "./fixtures.js";
-import { holdOnDisk, homeWith, removeHomes, runDueDeps, seatDeps } from "./harness.js";
+import {
+  holdOnDisk,
+  homeWith,
+  recipeStore,
+  removeHomes,
+  runDueDeps,
+  seatDeps,
+  slotRow,
+  storedRuns,
+} from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -47,7 +51,7 @@ describe("run-due over a spawn-shaped row", () => {
     });
     expect(code).toBe(EXIT_ERROR);
     expect(deps.dispatched).toEqual([]);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 
@@ -70,7 +74,7 @@ describe("run-due over a spawn-shaped row", () => {
       deps: seatDeps(),
     });
     const token = unwrap(
-      readSlotAttempt({ home, recipeId: "bump-fix-slopweaver", slotIso: "2026-09-15T23:00:00.000Z" }),
+      await slotRow({ home, recipeId: "bump-fix-slopweaver", slotIso: "2026-09-15T23:00:00.000Z" }),
     )!.holderToken;
     const deps = runDueDeps();
     const code = await runDueUnderFake({
@@ -91,7 +95,7 @@ describe("run-due over a spawn-shaped row", () => {
       deps: seat,
     });
     const claimed = unwrap(
-      readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),
+      await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),
     );
     const token = claimed!.holderToken;
 
@@ -102,12 +106,12 @@ describe("run-due over a spawn-shaped row", () => {
     });
     expect(code).toBe(EXIT_OK);
     expect(deps.dispatched).toEqual([["node", "slopweaver", "recipe", "resync", "--atlas", "trelica"]]);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson }));
+    const runs = await storedRuns({ home });
     // 23:00 rather than the clock's 23:05: the stamp is the SLOT the run covered, which is the row's own
     // latest firing at or before now.
     expect(runs["resync-atlas-trelica"]!.watermarkIso).toBe("2026-09-15T23:00:00.000Z");
     expect(
-      unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))!.outcome!
+      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))!.outcome!
         .kind,
     ).toBe("succeeded");
   });
@@ -119,8 +123,8 @@ describe("run-due over a spawn-shaped row", () => {
       deps: seatDeps(),
     });
     const slot = { home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" };
-    const token = unwrap(readSlotAttempt(slot))!.holderToken;
-    holdOnDisk({ home, recipeId: "resync-atlas-trelica" });
+    const token = unwrap(await slotRow(slot))!.holderToken;
+    await holdOnDisk({ home, recipeId: "resync-atlas-trelica" });
 
     const deps = runDueDeps();
     await runDueUnderFake({
@@ -130,7 +134,7 @@ describe("run-due over a spawn-shaped row", () => {
 
     expect(deps.dispatched).toEqual([]);
     expect(deps.out.join("\n")).toContain("HELD");
-    const after = unwrap(readSlotAttempt(slot))!;
+    const after = unwrap(await slotRow(slot))!;
     expect(after.runStartedAtIso).toBe(null);
     expect(after.outcome).toBe(null);
   });
@@ -139,12 +143,12 @@ describe("run-due over a spawn-shaped row", () => {
     const SLOT = "2026-09-15T23:00:00.000Z";
 
     /** Stamp the row as having covered `watermarkIso`, exactly as a settled run would. */
-    function stamp({ home, watermarkIso }: { home: string; watermarkIso: string }): void {
+    async function stamp({ home, watermarkIso }: { home: string; watermarkIso: string }): Promise<void> {
       unwrap(
-        recordRecipeDefinitionRun({
+        await recordRecipeDefinitionRun({
+          definitionRuns: recipeStore().definitionRuns,
           home,
           nowIso: NOW_ISO,
-          path: stateHomePaths({ home }).live.recipe.definitionRunsJson,
           recipeId: "resync-atlas-trelica",
           run: { exitCode: EXIT_OK, lastRunAtIso: watermarkIso, watermarkIso },
         }),
@@ -154,12 +158,12 @@ describe("run-due over a spawn-shaped row", () => {
     /** A home whose row last covered 22:00, seated at 23:05 on its 23:00 firing; answers the home and token. */
     async function seatedAfter2200(): Promise<{ home: string; token: string }> {
       const home = homeWith({ rows: [resyncRow()] });
-      stamp({ home, watermarkIso: "2026-09-15T22:00:00.000Z" });
+      await stamp({ home, watermarkIso: "2026-09-15T22:00:00.000Z" });
       await runRecipeSeat({
         argv: ["node", "slopweaver", "recipe", "seat", "--limit", "4", "--model", "sonnet", "--home", home],
         deps: seatDeps(),
       });
-      const token = unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))!.holderToken;
+      const token = unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))!.holderToken;
       return { home, token };
     }
 
@@ -193,14 +197,14 @@ describe("run-due over a spawn-shaped row", () => {
           "row is not due now, so the attempt is removed rather than left open to its lease; the row's next due " +
           "firing takes it",
       );
-      expect(unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))).toBe(null);
-      const runs = unwrap(readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson }));
+      expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))).toBe(null);
+      const runs = await storedRuns({ home });
       expect(runs["resync-atlas-trelica"]!.watermarkIso).toBe("2026-09-15T22:00:00.000Z");
     });
 
     it("gives the attempt back when another run already covered the firing", async () => {
       const { home, token } = await seatedAfter2200();
-      stamp({ home, watermarkIso: SLOT });
+      await stamp({ home, watermarkIso: SLOT });
 
       const deps = runDueDeps({ now: "2026-09-15T23:10:00.000Z" });
       const code = await runDueUnderFake({
@@ -211,18 +215,19 @@ describe("run-due over a spawn-shaped row", () => {
       expect(code).toBe(EXIT_OK);
       expect(deps.dispatched).toEqual([]);
       expect(deps.out.at(-1)).toContain("seat given back");
-      expect(unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))).toBe(null);
+      expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))).toBe(null);
     });
 
     it("leaves a run this token already started to settle, and says so", async () => {
       const { home, token } = await seatedAfter2200();
       unwrap(
-        startSeatedRun({
+        await startSeatedRun({
           holderPid: process.pid,
           holderToken: token,
           home,
           nowIso: "2026-09-15T23:06:00.000Z",
           recipeId: "resync-atlas-trelica",
+          slotAttempts: recipeStore().slotAttempts,
           slotIso: SLOT,
         }),
       );
@@ -239,7 +244,7 @@ describe("run-due over a spawn-shaped row", () => {
         `recipe resync-atlas-trelica · not due · this token's seated run of firing ${SLOT} already started at ` +
           "2026-09-15T23:06:00.000Z, so it is left to settle",
       );
-      const still = unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))!;
+      const still = unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))!;
       expect(still.runStartedAtIso).toBe("2026-09-15T23:06:00.000Z");
       expect(still.outcome).toBe(null);
     });
@@ -251,7 +256,7 @@ describe("run-due over a spawn-shaped row", () => {
       await runDueUnderFake({ argv: ["node", "slopweaver", "recipe", "run-due", "--home", home], deps });
 
       expect(deps.out.at(-1)).toBe("automation run-due · every row is inside its cadence — nothing to run");
-      expect(unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))!.holderToken).toBe(
+      expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))!.holderToken).toBe(
         token,
       );
     });
@@ -263,7 +268,7 @@ describe("run-due over a spawn-shaped row", () => {
       argv: ["node", "slopweaver", "recipe", "seat", "--limit", "4", "--model", "sonnet", "--home", home],
       deps: seatDeps(),
     });
-    return unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))!
+    return unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))!
       .holderToken;
   }
 
@@ -282,31 +287,32 @@ describe("run-due over a spawn-shaped row", () => {
     expect(code).toBe(EXIT_OK);
     expect(deps.dispatched).toEqual([["node", "slopweaver", "recipe", "resync", "--atlas", "trelica"]]);
     expect(deps.out.some((line) => line.includes("seat carried forward"))).toBe(true);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson }));
+    const runs = await storedRuns({ home });
     expect(runs["resync-atlas-trelica"]!.watermarkIso).toBe("2026-09-16T00:00:00.000Z");
     const ran = unwrap(
-      readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" }),
+      await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" }),
     )!;
     expect(ran.outcome!.kind).toBe("succeeded");
     expect(ran.holderToken).toBe(token);
     expect(ran.holder).toBe("automations-seat-token-00");
     // The firing the seat took is GIVEN BACK, not settled: nothing ran under it and no attempt was spent.
     expect(
-      unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
+      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
     ).toBe(null);
   });
 
   it("refuses to carry a seat onto a firing a later seat already holds, and leaves that seat's attempt alone", async () => {
     const home = homeWith({ rows: [resyncRow()] });
     const token = await seatAt2305({ home });
-    const paths = stateHomePaths({ home }).live.recipe;
     const later = await seatClaim({
       claimedBy: "a-later-seat",
-      definition: loadRecipeDefinitions({ board: null, directory: paths.definitionsDir }).definitions[0]!,
+      definition: unwrap(await loadRecipeDefinitions({ board: null, definitions: recipeStore().definitions, home }))
+        .definitions[0]!,
       deps: {
         ...productionRecipeClaimDeps(),
         mintClaimId: () => "the-later-token",
         now: () => "2026-09-16T00:00:30.000Z",
+        recipe: recipeStore(),
       },
       home,
     });
@@ -322,11 +328,11 @@ describe("run-due over a spawn-shaped row", () => {
     expect(deps.out.at(-1)).toContain("HELD · attempt 1 is running under a-later-seat");
     expect(deps.out.at(-1)).toContain("the seat carried from 2026-09-15T23:00:00.000Z runs nothing");
     const held = unwrap(
-      readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" }),
+      await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" }),
     )!;
     expect(held.holderToken).toBe("the-later-token");
     expect(held.runStartedAtIso).toBe(null);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: paths.definitionRunsJson }));
+    const runs = await storedRuns({ home });
     expect(runs).toEqual({});
   });
 
@@ -335,13 +341,14 @@ describe("run-due over a spawn-shaped row", () => {
     const token = await seatAt2305({ home });
     // The run of the 23:00 firing began in another pane at 23:06 and is still going — the record says so.
     const begun = unwrap(
-      startSeatedRun({
+      await startSeatedRun({
         // This test's own process, so a liveness probe reads the other pane's run as still going.
         holderPid: process.pid,
         holderToken: token,
         home,
         nowIso: "2026-09-15T23:06:00.000Z",
         recipeId: "resync-atlas-trelica",
+        slotAttempts: recipeStore().slotAttempts,
         slotIso: "2026-09-15T23:00:00.000Z",
       }),
     );
@@ -356,11 +363,11 @@ describe("run-due over a spawn-shaped row", () => {
     expect(again.dispatched).toEqual([]);
     expect(again.out.at(-1)).toContain("already started at 2026-09-15T23:06:00.000Z and has not settled");
     const still = unwrap(
-      readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),
+      await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),
     )!;
     expect(still.runStartedAtIso).toBe("2026-09-15T23:06:00.000Z");
     expect(
-      unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" })),
+      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" })),
     ).toBe(null);
   });
 
@@ -383,32 +390,38 @@ describe("run-due over a spawn-shaped row", () => {
     expect(code).toBe(EXIT_ERROR);
     expect(again.dispatched).toEqual([]);
     expect(again.out.at(-1)).toContain("no open attempt on this row carries this token");
-    const runs = unwrap(readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson }));
+    const runs = await storedRuns({ home });
     expect(runs["resync-atlas-trelica"]!.watermarkIso).toBe("2026-09-15T23:00:00.000Z");
   });
 
   it("never drops a successor's claim: a finish whose own claim has been re-taken is refused", async () => {
     const home = homeWith({ rows: [resyncRow()] });
-    const paths = stateHomePaths({ home }).live.recipe;
     const successor = await seatClaim({
       claimedBy: "a-later-seat",
-      definition: loadRecipeDefinitions({ board: null, directory: paths.definitionsDir }).definitions[0]!,
-      deps: { ...productionRecipeClaimDeps(), mintClaimId: () => "the-successor-token", now: () => NOW_ISO },
+      definition: unwrap(await loadRecipeDefinitions({ board: null, definitions: recipeStore().definitions, home }))
+        .definitions[0]!,
+      deps: {
+        ...productionRecipeClaimDeps(),
+        mintClaimId: () => "the-successor-token",
+        now: () => NOW_ISO,
+        recipe: recipeStore(),
+      },
       home,
     });
     expect(successor.isOk()).toBe(true);
     const slotIso = unwrap(successor).slotIso;
 
-    const dropped = dropSpentClaim({
+    const dropped = await dropSpentClaim({
       claimId: "a-token-that-expired",
       home,
       nowIso: NOW_ISO,
       recipeId: "resync-atlas-trelica",
+      slotAttempts: recipeStore().slotAttempts,
       slotIso,
     });
     expect(dropped.isErr()).toBe(true);
     expect(dropped._unsafeUnwrapErr()[0]).toContain("under a different token");
-    const held = unwrap(readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso }));
+    const held = unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso }));
     expect(held!.holderToken).toBe("the-successor-token");
   });
 });

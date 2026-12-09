@@ -38,6 +38,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -48,12 +49,19 @@ let home: string;
 let dispatchId: string;
 let reviewDir: string;
 
-beforeEach(() => {
+const lane = replayStoreLane({ prefix: "worker_died_mid_response" });
+
+beforeEach(async () => {
   workspace = mkdtempSync(join(tmpdir(), "slop-replay-died-mid-response-"));
   home = join(workspace, "home");
   const manifest = materialiseFixture({ into: home, slug: SLUG });
   dispatchId = JSON.stringify([manifest.ask.channel, manifest.ask.messageTs, manifest.ask.threadTs]);
+  // The RETIRED review directory: a case that removes it does so before the verb's first store operation imports
+  // it, so the store starts with no rounds — never an edit of the committed fixture.
   reviewDir = join(home, "live", "slack", "reviews", `${manifest.ask.channel}-${manifest.ask.messageTs}`);
+  if (!replayStoreAbsent()) {
+    await lane.select({ home });
+  }
 });
 
 afterEach(() => {
@@ -87,7 +95,7 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   }
 }
 
-describe("the turn that died mid-response, replayed through the shipped binary", () => {
+describe.skipIf(replayStoreAbsent())("the turn that died mid-response, replayed through the shipped binary", () => {
   it("hands a fresh session both review rounds the dead one paid for, oldest first", () => {
     const { status, stdout } = runSlopweaver({ args: ["turn", "resume", "--dispatch", dispatchId, "--home", home] });
 

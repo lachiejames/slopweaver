@@ -1,10 +1,11 @@
 /**
- * `ownerHeldFailures` over a real slot ledger in a throwaway home: a failure settled beneath the owner's standing
- * hold is read back with the finding its row derives, and nothing else is — not one settled before the hold, not one
- * on a row the owner does not hold, not a success, and nothing at all while no owner hold stands.
+ * `ownerHeldFailures` over the slot ledger in an in-memory store: a failure settled beneath the owner's standing hold
+ * is read back with the finding its row derives, and nothing else is — not one settled before the hold, not one on a
+ * row the owner does not hold, not a success, and nothing at all while no owner hold stands. A row that will not
+ * read, and a store that will not answer, are NAMED rather than skipped.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,16 +20,21 @@ import {
 import { failureFindingSlug } from "../../../../live/automation/failureHold.js";
 import { ownerHeldFailures } from "../../../../live/automation/ownerHeldFailures.js";
 import type { RecipeSlotOutcome } from "../../../../live/automation/slotAttempt.js";
+import type { RecipeSlotAttemptPort } from "../../../../live/automation/slotAttemptPort.js";
 import { beginSlotAttempt } from "../../../../live/automation/slotLedger.js";
 import { settleSlotAttempt } from "../../../../live/automation/slotSettlement.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { KEYED_FAKE_OUTAGE_REASON } from "../../../keyedRegisterFake.js";
+import { memoryRecipeSlotAttemptPort, memorySlotAttemptRegister } from "../../../recipeStore/slotAttemptFake.js";
 
 const HELD_AT = "2026-10-13T03:00:00.000Z";
 
 let home = "";
+let slotAttempts: RecipeSlotAttemptPort;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "owner-held-"));
+  slotAttempts = memoryRecipeSlotAttemptPort();
 });
 
 afterEach(() => {
@@ -55,7 +61,7 @@ function row({ recipeId, hold }: { recipeId: string; hold?: RecipeHold }): Recip
 const OWNER_HOLD: RecipeHold = { askedIso: HELD_AT, clearedBy: null, reason: "paused while the owner looks" };
 
 /** Take and settle one attempt at `slotIso`, settled at `settledAtIso` with `kind`. */
-function settled({
+async function settled({
   recipeId,
   slotIso,
   settledAtIso,
@@ -65,9 +71,9 @@ function settled({
   slotIso: string;
   settledAtIso: string;
   kind?: "dead" | "succeeded";
-}): void {
+}): Promise<void> {
   unwrap(
-    beginSlotAttempt({
+    await beginSlotAttempt({
       holder: "recipe run-due",
       holderPid: null,
       holderToken: "tok",
@@ -76,6 +82,7 @@ function settled({
       nowIso: slotIso,
       processAlive: () => true,
       recipeId,
+      slotAttempts,
       slotIso,
     }),
   );
@@ -83,14 +90,25 @@ function settled({
     kind === "dead"
       ? { detail: "exit 1", kind: "dead", reason: "ATTEMPTS_EXHAUSTED", settledAtIso }
       : { exitCode: 0, kind: "succeeded", settledAtIso };
-  unwrap(settleSlotAttempt({ holderToken: "tok", home, nowIso: settledAtIso, outcome, recipeId, slotIso }));
+  unwrap(
+    await settleSlotAttempt({ holderToken: "tok", home, nowIso: settledAtIso, outcome, recipeId, slotAttempts, slotIso }),
+  );
+}
+
+/** Write a retired slot file under the home, imported before anything else touches the ledger. */
+function writeRetired({ name, contents }: { name: string; contents: string }): void {
+  const dir = stateHomePaths({ home }).live.recipe.slotAttemptsDir;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), contents, "utf8");
 }
 
 describe("ownerHeldFailures", () => {
-  it("reads back a failure settled after the owner hold, with the finding its row derives", () => {
-    settled({ recipeId: "vanta", settledAtIso: "2026-10-13T03:05:00.000Z", slotIso: "2026-10-13T02:00:00.000Z" });
+  it("reads back a failure settled after the owner hold, with the finding its row derives", async () => {
+    await settled({ recipeId: "vanta", settledAtIso: "2026-10-13T03:05:00.000Z", slotIso: "2026-10-13T02:00:00.000Z" });
 
-    expect(ownerHeldFailures({ definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })], home })).toEqual({
+    expect(
+      await ownerHeldFailures({ definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })], home, slotAttempts }),
+    ).toEqual({
       failures: [
         {
           attempt: 1,
@@ -103,71 +121,84 @@ describe("ownerHeldFailures", () => {
     });
   });
 
-  it("ignores a failure before the owner hold, a success, and a row the owner does not hold", () => {
-    settled({ recipeId: "vanta", settledAtIso: "2026-10-13T02:30:00.000Z", slotIso: "2026-10-13T01:00:00.000Z" });
-    settled({
+  it("ignores a failure before the owner hold, a success, and a row the owner does not hold", async () => {
+    await settled({ recipeId: "vanta", settledAtIso: "2026-10-13T02:30:00.000Z", slotIso: "2026-10-13T01:00:00.000Z" });
+    await settled({
       kind: "succeeded",
       recipeId: "vanta",
       settledAtIso: "2026-10-13T03:05:00.000Z",
       slotIso: "2026-10-13T02:00:00.000Z",
     });
-    settled({ recipeId: "notion", settledAtIso: "2026-10-13T03:05:00.000Z", slotIso: "2026-10-13T02:00:00.000Z" });
+    await settled({ recipeId: "notion", settledAtIso: "2026-10-13T03:05:00.000Z", slotIso: "2026-10-13T02:00:00.000Z" });
     const failureHold: RecipeHold = { ...OWNER_HOLD, finding: "recipe-failing-notion-a1" };
 
-    const read = ownerHeldFailures({
+    const read = await ownerHeldFailures({
       definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" }), row({ hold: failureHold, recipeId: "notion" })],
       home,
+      slotAttempts,
     });
 
     expect(read).toEqual({ failures: [], unread: [] });
   });
 
-  it("orders against the EARLIEST of two rows sharing a recipeId, whichever is parsed last", () => {
-    settled({ recipeId: "vanta", settledAtIso: "2026-10-13T04:00:00.000Z", slotIso: "2026-10-13T02:00:00.000Z" });
+  it("orders against the EARLIEST of two rows sharing a recipeId, whichever is parsed last", async () => {
+    await settled({ recipeId: "vanta", settledAtIso: "2026-10-13T04:00:00.000Z", slotIso: "2026-10-13T02:00:00.000Z" });
     const later: RecipeHold = { ...OWNER_HOLD, askedIso: "2026-10-13T05:00:00.000Z" };
 
-    const read = ownerHeldFailures({
+    const read = await ownerHeldFailures({
       definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" }), row({ hold: later, recipeId: "vanta" })],
       home,
+      slotAttempts,
     });
 
     expect(read.failures.map(({ slotIso }) => slotIso)).toEqual(["2026-10-13T02:00:00.000Z"]);
   });
 
-  it("reads nothing, and names nothing unread, while no owner hold stands", () => {
-    settled({ recipeId: "vanta", settledAtIso: "2026-10-13T03:05:00.000Z", slotIso: "2026-10-13T02:00:00.000Z" });
-    writeFileSync(join(stateHomePaths({ home }).live.recipe.slotAttemptsDir, "torn.json"), "{", "utf8");
+  it("reads nothing, and names nothing unread, while no owner hold stands", async () => {
+    writeRetired({ contents: "{", name: "torn.json" });
+    await settled({ recipeId: "vanta", settledAtIso: "2026-10-13T03:05:00.000Z", slotIso: "2026-10-13T02:00:00.000Z" });
     const cleared: RecipeHold = {
       ...OWNER_HOLD,
       clearedBy: { atIso: "2026-10-13T04:00:00.000Z", runSlug: "owner-answer" },
     };
 
-    expect(ownerHeldFailures({ definitions: [row({ hold: cleared, recipeId: "vanta" })], home })).toEqual({
-      failures: [],
-      unread: [],
-    });
+    expect(await ownerHeldFailures({ definitions: [row({ hold: cleared, recipeId: "vanta" })], home, slotAttempts })).toEqual(
+      { failures: [], unread: [] },
+    );
   });
 
-  it("names a ledger file that will not read while an owner hold stands", () => {
-    mkdirSync(stateHomePaths({ home }).live.recipe.slotAttemptsDir, { recursive: true });
-    writeFileSync(join(stateHomePaths({ home }).live.recipe.slotAttemptsDir, "torn.json"), "{", "utf8");
+  it("names a ledger row that will not read while an owner hold stands", async () => {
+    writeRetired({ contents: "{", name: "torn.json" });
 
-    expect(ownerHeldFailures({ definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })], home })).toEqual({
-      failures: [],
-      unread: ["slot row torn.json"],
-    });
+    expect(
+      await ownerHeldFailures({ definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })], home, slotAttempts }),
+    ).toEqual({ failures: [], unread: ["slot row torn"] });
   });
 
-  it("names a hold or a settlement whose instant is no datetime, never ordering a failure against NaN", () => {
-    settled({ recipeId: "vanta", settledAtIso: "2026-10-13T02:30:00.000Z", slotIso: "2026-10-13T01:00:00.000Z" });
-    settled({ recipeId: "notion", settledAtIso: "not-a-date", slotIso: "2026-10-13T02:00:00.000Z" });
+  it("names the whole ledger when the store will not answer, rather than reading it as no failure", async () => {
+    const register = memorySlotAttemptRegister();
+    register.failNext({ code: "storeUnavailable" });
+    const read = await ownerHeldFailures({
+      definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })],
+      home,
+      slotAttempts: memoryRecipeSlotAttemptPort({ register }),
+    });
+    expect(read.failures).toEqual([]);
+    expect(read.unread).toHaveLength(1);
+    expect(read.unread[0]).toContain(KEYED_FAKE_OUTAGE_REASON);
+  });
 
-    const read = ownerHeldFailures({
+  it("names a hold or a settlement whose instant is no datetime, never ordering a failure against NaN", async () => {
+    await settled({ recipeId: "vanta", settledAtIso: "2026-10-13T02:30:00.000Z", slotIso: "2026-10-13T01:00:00.000Z" });
+    await settled({ recipeId: "notion", settledAtIso: "not-a-date", slotIso: "2026-10-13T02:00:00.000Z" });
+
+    const read = await ownerHeldFailures({
       definitions: [
         row({ hold: { ...OWNER_HOLD, askedIso: "not-a-date" }, recipeId: "vanta" }),
         row({ hold: OWNER_HOLD, recipeId: "notion" }),
       ],
       home,
+      slotAttempts,
     });
 
     expect(read.failures).toEqual([]);
@@ -176,43 +207,32 @@ describe("ownerHeldFailures", () => {
     expect(read.unread[1]).toContain('whose settledAtIso "not-a-date" is no datetime');
   });
 
-  it("names a hold on a calendar impossibility, never rolling an impossible February date into March", () => {
-    const read = ownerHeldFailures({
+  it("names a hold on a calendar impossibility, never rolling an impossible February date into March", async () => {
+    const read = await ownerHeldFailures({
       definitions: [row({ hold: { ...OWNER_HOLD, askedIso: "2026-02-30T00:00:00.000Z" }, recipeId: "vanta" })],
       home,
+      slotAttempts,
     });
 
     expect(read.unread).toEqual(['the owner hold on vanta, whose askedIso "2026-02-30T00:00:00.000Z" is no datetime']);
   });
 
-  it("names a ledger row carrying an invalid UTF-8 byte rather than repairing it", () => {
-    settled({
-      kind: "succeeded",
-      recipeId: "vanta",
-      settledAtIso: "2026-10-13T03:05:00.000Z",
-      slotIso: "2026-10-13T02:00:00.000Z",
-    });
+  it("names a retired row carrying an invalid UTF-8 byte rather than importing a repaired one", async () => {
     const dir = stateHomePaths({ home }).live.recipe.slotAttemptsDir;
-    const name = readdirSync(dir).find((file) => file.endsWith(".json"))!;
-    const [before, after] = readFileSync(join(dir, name), "utf8").split("recipe run-due");
-    writeFileSync(
-      join(dir, name),
-      Buffer.concat([Buffer.from(`${before!}recipe`), Buffer.from([0x80]), Buffer.from(after!)]),
-    );
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "bad-byte.json"), Buffer.concat([Buffer.from('{"recipeId":"v'), Buffer.from([0x80]), Buffer.from('"}')]));
 
-    expect(ownerHeldFailures({ definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })], home })).toEqual({
-      failures: [],
-      unread: [`slot row ${name}`],
-    });
+    expect(
+      await ownerHeldFailures({ definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })], home, slotAttempts }),
+    ).toEqual({ failures: [], unread: ["slot row bad-byte"] });
   });
 
-  it("names a ledger row that is a FIFO rather than hanging on it", () => {
+  it("names a retired row that is a FIFO rather than hanging the import on it", async () => {
     mkdirSync(stateHomePaths({ home }).live.recipe.slotAttemptsDir, { recursive: true });
     execFileSync("mkfifo", [join(stateHomePaths({ home }).live.recipe.slotAttemptsDir, "blocked.json")]);
 
-    expect(ownerHeldFailures({ definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })], home })).toEqual({
-      failures: [],
-      unread: ["slot row blocked.json"],
-    });
+    expect(
+      await ownerHeldFailures({ definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })], home, slotAttempts }),
+    ).toEqual({ failures: [], unread: ["slot row blocked"] });
   });
 });

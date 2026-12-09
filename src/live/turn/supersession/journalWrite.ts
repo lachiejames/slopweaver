@@ -6,7 +6,7 @@
  * guarantee is a property of the write, not of the supersession — everything here is about a `catch`, and
  * nothing here knows what a correction is.
  *
- * The reason the guarantee has to exist at all is an ordering. `./store.ts` writes synchronously and its
+ * The reason the guarantee has to exist at all is an ordering. `./port.ts` writes to the ledger and its
  * every call can throw — a directory that cannot be created, a read-only home, a path something else
  * replaced between two rows. Left uncontained that throw travels up through `../outcomeFields.ts` into
  * `runTurn` AFTER the delete has already happened, which is the one ordering `./run.ts` exists to make
@@ -21,19 +21,19 @@ import type { SupersessionEvent } from "./journal.js";
  * constructed at the call site puts that clock outside the `try`, and the one caller that most needs this to
  * hold is `./run.ts`'s own catch, where an escaping throw is the defect itself.
  *
- * @param journal the append seam, which reports failure by THROWING
+ * @param journal the append seam, which reports failure by THROWING or rejecting
  * @param build the row to append, constructed inside the containment
  * @returns one sentence naming what went wrong, or `undefined` when the row landed
  */
-export function record({
+export async function record({
   journal,
   build,
 }: {
-  journal: (input: { event: SupersessionEvent }) => void;
+  journal: (input: { event: SupersessionEvent }) => Promise<void> | void;
   build: () => SupersessionEvent;
-}): string | undefined {
+}): Promise<string | undefined> {
   try {
-    journal({ event: build() });
+    await journal({ event: build() });
     return undefined;
   } catch (thrown: unknown) {
     return causeOf({ thrown });

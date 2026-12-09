@@ -6,7 +6,7 @@ stops working. Nothing on disk linked a stopped recipe to the seat repairing it,
 monitors: [the monitors](the-monitors.md).
 
 - **The take.** `slopweaver automation repair <recipeId> --row <slug>` appends one line to
-  `$SLOPWEAVER_HOME/live/recipe/repairs.jsonl` (`src/live/automation/repairTake.ts`). It refuses a recipe id no
+  the store's `recipe-repairs` ledger (`src/live/automation/repairTake.ts`). It refuses a recipe id no
   definition carries, a terminal row and a row no seat has started, since a take naming a dead seat would read as
   fixed while nothing is. The seat is named by the row's slug — checkable in one command.
 - **The hold.** A seat RUNNING a stopped row's current firing owns it too: a firing the scheduler reads `held` (a

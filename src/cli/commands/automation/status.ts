@@ -15,6 +15,8 @@ import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { recipeHolderAlive } from "../../../live/automation/holderLiveness.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
+import { syncRunPort } from "../../../syncRun/store.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
@@ -53,7 +55,13 @@ export async function runRecipeStatus({ argv }: { readonly argv: readonly string
   const home = typeof homeFlag === "string" ? homeFlag : slopweaverHome();
   const report = await readAutomations({
     atlas: await loadAtlasQuestions(),
-    deps: { holdsSlot: productionHoldsSlot(), processAlive: recipeHolderAlive, register: handRegisterPort() },
+    deps: {
+      holdsSlot: productionHoldsSlot(),
+      processAlive: recipeHolderAlive,
+      recipe: recipeStorePorts(),
+      register: handRegisterPort(),
+      syncRuns: syncRunPort(),
+    },
     home,
     nowIso: new Date().toISOString(),
   });

@@ -13,7 +13,7 @@ import { errorMessage } from "#lib/errorMessage.js";
 
 import { slopweaverHome } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
-import { diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
+import { diskLimitPort, diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
 import { mainCheckoutsFromProfile } from "../../../profileStore.js";
 import { worktreePathKey } from "../../../worktree/location.js";
 import {
@@ -315,10 +315,12 @@ export async function runWorktreeMirrorPrune(argv: readonly string[]): Promise<n
     return refused.exitCode;
   }
   const home = slopweaverHome();
-  // Free disk against the prune floor, read afresh each time, exactly as `worktree prune --apply` paces.
+  // Free disk against the prune floor, `df` read afresh each time, exactly as `worktree prune --apply` paces; the
+  // owner's setting is read from the store once, before the synchronous pass, an outage carried as unreadable.
+  const setting = await diskLimitSettingRead({ home, limits: diskLimitPort() });
   const pace = machinePacer({
     diskPressureNow: pressureCheckSayingWhy({
-      read: () => diskPressureFrom({ setting: diskLimitSettingRead({ home }), volume: volumeKib({ path: home }) }),
+      read: () => diskPressureFrom({ setting, volume: volumeKib({ path: home }) }),
       warn: (line) => {
         logger.error({ msg: line });
       },

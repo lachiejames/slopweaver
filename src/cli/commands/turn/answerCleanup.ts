@@ -18,6 +18,7 @@
 import { logger } from "../../../lib/logger.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import type { TurnCompletion } from "../../../live/turn/envelope.js";
+import type { ReviewStores } from "../../../live/turn/reviewStore.js";
 import { closeDispatchedSession } from "../../../live/turn/sessionLedger.js";
 import { type FreshVisibleSessionRef, sessionWhere } from "../../../live/turn/tier.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
@@ -70,6 +71,7 @@ export async function closeAnsweredDispatchWorkspace({
  * @param home the state home the session ledger lives under
  * @param outcome the answer completion, which says whether anything was posted at all
  * @param worker the dispatched worker this turn ran in, absent for a direct answer
+ * @param turnRecords the turn records the ask's review record is read from
  * @returns the exit code
  */
 export async function closeWorkspaceAfterAnswer({
@@ -77,22 +79,24 @@ export async function closeWorkspaceAfterAnswer({
   code,
   home,
   outcome,
+  turnRecords,
   worker,
 }: {
   askIdentity: AskIdentity;
   code: number;
   home: string;
   outcome: TurnCompletion;
+  turnRecords: ReviewStores;
   worker: DispatchedWorker | undefined;
 }): Promise<number> {
   if (outcome.primary.kind === "answered") {
-    await reapAskReviewer({ askIdentity, home, terminal: "answered and posted" });
+    await reapAskReviewer({ askIdentity, home, terminal: "answered and posted", turnRecords });
   }
   // A FIRST answer spent its reviewer's verdict, so that reviewer goes — and NOTHING else does. The worker
   // is still building what the answer promised, so its workspace and its ledger row stay exactly as they
   // are; the final answer closes both through the arm below.
   if (outcome.primary.kind === "first-answered") {
-    await reapAskReviewer({ askIdentity, home, terminal: "first answer posted, follow-through still owed" });
+    await reapAskReviewer({ askIdentity, home, terminal: "first answer posted, follow-through still owed", turnRecords });
     return code;
   }
   const closeFailure = await closeAnsweredDispatchWorkspace({

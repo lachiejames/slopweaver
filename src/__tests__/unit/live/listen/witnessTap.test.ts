@@ -67,14 +67,17 @@ function channelMessage(over: Readonly<Record<string, unknown>>): Readonly<Recor
 
 /** Drive the address loop over the tapped connection, recording both handlers' output. */
 async function run({
-  save = () => ok(undefined),
+  save = () => Promise.resolve(ok({ revision: 1 })),
   scope = UNSCOPED,
   stoodDown = () => ok(false),
   texts,
   witnessHandler,
   witnessUserIds = [PEER],
 }: {
-  save?: (args: { state: WitnessState }) => Result<void, WitnessStateError>;
+  save?: (args: {
+    state: WitnessState;
+    expectedRevision: number | undefined;
+  }) => Promise<Result<{ readonly revision: number }, WitnessStateError>>;
   scope?: ListenScope;
   stoodDown?: WitnessTapPolicy["stoodDown"];
   texts: readonly string[];
@@ -94,7 +97,7 @@ async function run({
   }
   const tap = createWitnessTap({
     policy: {
-      gate: witnessGateOver({ initial: emptyWitnessState(), now: () => 1_790_000_000_000, save }),
+      gate: witnessGateOver({ initial: emptyWitnessState(), now: () => 1_790_000_000_000, revision: undefined, save }),
       handler,
       isAddress: ({ event }) => parseMentionEvent({ event, selfBotId: SELF_BOT, selfUserId: SELF_USER }).isOk(),
       log: ({ line }) => log.push(line),
@@ -284,9 +287,13 @@ describe("the witness tap over the address loop", () => {
 
   it("judges a redelivery afresh when the first delivery's state could not be saved", async () => {
     let saves = 0;
-    const failFirst = (): Result<void, WitnessStateError> => {
+    const failFirst = (): Promise<Result<{ readonly revision: number }, WitnessStateError>> => {
       saves += 1;
-      return saves === 1 ? err(WitnessStateErrors.writeFailed({ cause: "disk full", path: "/w.json" })) : ok(undefined);
+      return Promise.resolve(
+        saves === 1
+          ? err(WitnessStateErrors.writeFailed({ cause: "disk full", path: "/w.json" }))
+          : ok({ revision: 1 }),
+      );
     };
     const redelivered = frame({
       envelopeId: "e-1-retry",

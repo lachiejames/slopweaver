@@ -12,20 +12,16 @@
  * ## One press, one draft
  *
  * A draft is created in the owner's mailbox, so pressing twice would leave two identical drafts for them to find and
- * delete. A receipt per `(slug, digest)` under `$home/live/gmail/board-drafts/` makes the second press a
- * refusal naming the draft the first one made. A changed mail digests differently and drafts afresh.
+ * delete. A receipt per `(slug, digest)` in the store (`./boardDraftStore.ts`) makes the second press a refusal naming
+ * the draft the first one made. A changed mail digests differently and drafts afresh.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { MAIL_ACTION_VERSION, type MailAskAction } from "../../../handover/askAction.js";
 import { runDisposition } from "../../../handover/boardTypes.js";
 import { mailActionDigest } from "../../../handover/mailActionPreview.js";
 import { readRunJournal } from "../../../handover/runStore.js";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { safeFs } from "../../../lib/safeBoundary.js";
-import { writeFileAtomic } from "../../../lib/writeAtomic.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import type { BoardDraftPort } from "./boardDraftStore.js";
 
 /** Every way a board row's mail cannot become a draft; `code` is what a test or caller branches on. */
 export type GmailBoardDraftError =
@@ -37,8 +33,12 @@ export type GmailBoardDraftError =
   | { readonly code: "SENDER_MISMATCH"; readonly message: string }
   | { readonly code: "RECEIPT_UNWRITTEN"; readonly message: string }
   | { readonly code: "IN_FLIGHT"; readonly message: string; readonly pid: number }
-  | { readonly code: "CLAIM_UNWRITTEN"; readonly message: string }
-  | { readonly code: "CLAIM_ABANDONED"; readonly message: string; readonly path: string };
+  | { readonly code: "CLAIM_ABANDONED"; readonly message: string; readonly claim: string }
+  | { readonly code: "CLAIM_REVISION_CONFLICT"; readonly message: string; readonly key: string }
+  | { readonly code: "BOARD_DRAFT_ROW_EXISTS"; readonly message: string; readonly key: string }
+  | { readonly code: "BOARD_DRAFT_INVALID"; readonly message: string; readonly key: string }
+  | { readonly code: "BOARD_DRAFT_STORE_UNAVAILABLE"; readonly message: string; readonly reason: string }
+  | { readonly code: "BOARD_DRAFT_IMPORT_UNREADABLE"; readonly message: string; readonly source: string };
 
 /** The one place each {@link GmailBoardDraftError} is worded. */
 export const GmailBoardDraftErrors = {
@@ -55,16 +55,26 @@ export const GmailBoardDraftErrors = {
     draftId,
     message: `${slug}'s mail ${digest} was already drafted as ${draftId} — it is in your Gmail drafts, so nothing new was stored`,
   }),
-  claimAbandoned: ({ slug, pid, path }: { slug: string; pid: number; path: string }): GmailBoardDraftError => ({
+  claimAbandoned: ({
+    slug,
+    digest,
+    pid,
+  }: {
+    slug: string;
+    digest: string;
+    pid: number | null;
+  }): GmailBoardDraftError => ({
+    claim: `${slug}.${digest}`,
     code: "CLAIM_ABANDONED",
     message:
-      `an earlier press of ${slug}'s mail (process ${String(pid)}) ended without a receipt — it died, or Gmail failed in a ` +
-      `way that may still have stored the draft. Look in Gmail's drafts first; only if it is not there, remove ${path} and press again`,
-    path,
+      `an earlier press of ${slug}'s mail (${pid === null ? "a holder no longer known" : `process ${String(pid)}`}) ended without a ` +
+      "receipt — it died, or Gmail failed in a way that may still have stored the draft. Look in Gmail's drafts first; " +
+      `only if it is not there, run \`slopweaver gmail draft --board ${slug} --expect ${digest} --clear-abandoned-claim\` and press again`,
   }),
-  claimUnwritten: ({ cause }: { cause: string }): GmailBoardDraftError => ({
-    code: "CLAIM_UNWRITTEN",
-    message: `could not claim this mail for drafting, so nothing was stored: ${cause}`,
+  claimRevisionConflict: ({ key }: { key: string }): GmailBoardDraftError => ({
+    code: "CLAIM_REVISION_CONFLICT",
+    key,
+    message: `another press changed or removed the claim on ${key} while this one was acting on it, so nothing was changed; read the state again`,
   }),
   digestMoved: ({
     slug,
@@ -81,10 +91,20 @@ export const GmailBoardDraftErrors = {
       `${slug}'s mail is now ${current}, not the ${expect} that was previewed — it changed after the preview ` +
       "was drawn, so reload the preview and read it again before drafting",
   }),
+  importUnreadable: ({ source, detail }: { source: string; detail: string }): GmailBoardDraftError => ({
+    code: "BOARD_DRAFT_IMPORT_UNREADABLE",
+    message: `the retired board-draft file ${source} would not read, so it was not imported: ${detail}`,
+    source,
+  }),
   inFlight: ({ slug, digest, pid }: { slug: string; digest: string; pid: number }): GmailBoardDraftError => ({
     code: "IN_FLIGHT",
     message: `${slug}'s mail ${digest} is being drafted right now by process ${String(pid)} — one press makes one draft, so this one stored nothing`,
     pid,
+  }),
+  invalid: ({ key, detail }: { key: string; detail: string }): GmailBoardDraftError => ({
+    code: "BOARD_DRAFT_INVALID",
+    key,
+    message: `the stored board-draft record ${key} is not a record this build can read (${detail}), so nothing was drafted`,
   }),
   journalUnreadable: ({ slug, cause }: { slug: string; cause: string }): GmailBoardDraftError => ({
     code: "JOURNAL_UNREADABLE",
@@ -102,11 +122,21 @@ export const GmailBoardDraftErrors = {
     code: "RECEIPT_UNWRITTEN",
     message: `the draft exists, but its receipt was not written, so a second press would duplicate it: ${cause}`,
   }),
+  rowExists: ({ key }: { key: string }): GmailBoardDraftError => ({
+    code: "BOARD_DRAFT_ROW_EXISTS",
+    key,
+    message: `the board-draft record ${key} already exists`,
+  }),
   senderMismatch: ({ recorded, bound }: { recorded: string; bound: string }): GmailBoardDraftError => ({
     code: "SENDER_MISMATCH",
     message:
       `the previewed mail is from ${recorded}, but the bound Gmail account is ${bound} — ` +
       "a draft from a different sender is not the mail that was read, so nothing was stored",
+  }),
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): GmailBoardDraftError => ({
+    code: "BOARD_DRAFT_STORE_UNAVAILABLE",
+    message: `the store could not ${doing} (Gmail board drafts), so nothing was drafted: ${reason}`,
+    reason,
   }),
 } as const;
 
@@ -157,27 +187,33 @@ export function boardMailAction({
  * The row's mail as a draft source, refused HERE when an earlier press already drafted this exact mail, so
  * a second press never reaches the mailbox.
  *
+ * @param boardDrafts the store's board-draft receipts and claims
  * @param home the Slopweaver home
  * @param slug the board row
  * @param expect the digest the press carried
  * @returns the source to plan, or why there is none
  */
-export function boardDraftSource({
+export async function boardDraftSource({
+  boardDrafts,
   home,
   slug,
   expect,
 }: {
+  boardDrafts: BoardDraftPort;
   home: string;
   slug: string;
   expect: string;
-}): Result<BoardDraftSource, GmailBoardDraftError> {
+}): Promise<Result<BoardDraftSource, GmailBoardDraftError>> {
   const action = boardMailAction({ expect, home, slug });
   if (action.isErr()) {
     return err(action.error);
   }
-  const earlier = draftedBefore({ digest: expect, home, slug });
-  if (earlier !== undefined) {
-    return err(GmailBoardDraftErrors.alreadyDrafted({ digest: expect, draftId: earlier, slug }));
+  const earlier = await boardDrafts.receipt({ digest: expect, home, slug });
+  if (earlier.isErr()) {
+    return err(earlier.error);
+  }
+  if (earlier.value !== undefined) {
+    return err(GmailBoardDraftErrors.alreadyDrafted({ digest: expect, draftId: earlier.value.draftId, slug }));
   }
   return ok({ action: action.value, digest: expect, formJson: JSON.stringify(action.value.form), slug });
 }
@@ -201,83 +237,4 @@ export function boardSenderMismatch({
     return undefined;
   }
   return GmailBoardDraftErrors.senderMismatch({ bound, recorded });
-}
-
-/**
- * The directory holding every board draft's receipt, and the claim a press in flight holds.
- *
- * @returns `$home/live/gmail/board-drafts`
- */
-export function boardDraftsDir({ home }: { home: string }): string {
-  return stateHomePaths({ home }).live.gmail.boardDrafts;
-}
-
-/** Where the receipt of one row's drafted mail lives. */
-function receiptPath({ home, slug, digest }: { home: string; slug: string; digest: string }): string {
-  return join(boardDraftsDir({ home }), `${slug}.${digest}.json`);
-}
-
-/**
- * The draft an earlier press already made from this exact mail, if one did.
- *
- * @param home the Slopweaver home
- * @param slug the board row
- * @param digest the mail's digest
- * @returns the draft id the earlier press recorded, or `undefined` when none has
- */
-export function draftedBefore({
-  home,
-  slug,
-  digest,
-}: {
-  home: string;
-  slug: string;
-  digest: string;
-}): string | undefined {
-  const path = receiptPath({ digest, home, slug });
-  if (!existsSync(path)) {
-    return undefined;
-  }
-  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-  if (typeof parsed === "object" && parsed !== null && "draftId" in parsed && typeof parsed.draftId === "string") {
-    return parsed.draftId;
-  }
-  return "(a receipt that does not name its draft)";
-}
-
-/**
- * Record that this exact mail became a draft, so a second press is refused rather than duplicating it.
- *
- * @param home the Slopweaver home
- * @param slug the board row
- * @param digest the mail's digest
- * @param draftId the draft Gmail created
- * @param atIso when it was created
- * @returns the receipt's path, or why it could not be written
- */
-export function recordDrafted({
-  home,
-  slug,
-  digest,
-  draftId,
-  atIso,
-}: {
-  home: string;
-  slug: string;
-  digest: string;
-  draftId: string;
-  atIso: string;
-}): Result<string, GmailBoardDraftError> {
-  const path = receiptPath({ digest, home, slug });
-  const written = safeFs({
-    execute: () => {
-      writeFileAtomic({ contents: `${JSON.stringify({ atIso, digest, draftId, slug })}\n`, path });
-    },
-    operation: "gmail.draft.board-receipt",
-    path,
-  });
-  if (written.isErr()) {
-    return err(GmailBoardDraftErrors.receiptUnwritten({ cause: written.error.message }));
-  }
-  return ok(path);
 }

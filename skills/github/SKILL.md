@@ -145,7 +145,7 @@ through the door, and with `--land` checks the landing FIRST, then lands each un
 
 `github hold --pr <n> --repo <owner/name> --why "…"` (`--status` flags a gone holder) and `github release --pr <n>
 --repo <owner/name> --sha <sha>` once landed. While a hold stands, `github merge` REFUSES every other pull request
-there, the report path too (so a report takes `--number <n>`). Not on a working queue, where `enqueue`
+there, the report path too (so a report takes `--number <n>`), and a hold it cannot read refuses too. Not on a working queue, where `enqueue`
 serialises without owning a session: [reference/merge-hold.md](reference/merge-hold.md).
 
 ## The description format is not optional

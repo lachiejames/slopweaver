@@ -12,12 +12,10 @@ import { homeCachePaths } from "../../../../../../homeCache.js";
 import { unwrap, unwrapErr } from "../../../../../../lib/result.js";
 import { GmailErrors } from "../../../../../../live/gmail/errors.js";
 import { buildGmailTriage, type GmailTriageDocument } from "../../../../../../live/gmail/triage.js";
-import { readTriageCard } from "../../../../../../live/gmail/triageCards.js";
 import { DEFAULT_TRIAGE_LIMIT } from "../../../../../../live/gmail/triageRead.js";
 import { writeGmailTriageDocument } from "../../../../../../live/gmail/triageStore.js";
-import { stateHomePaths } from "../../../../../../stateHome.js";
 import { EVERY_LANE_POLICY } from "../../../../live/gmail/triage/harness.js";
-import { DOCUMENT, depsFor, EMPTY, fresh, message, newHome, READ_AT, useHomes } from "./harness.js";
+import { cardsFor, DOCUMENT, depsFor, EMPTY, fresh, message, newHome, READ_AT, useHomes } from "./harness.js";
 
 useHomes();
 
@@ -153,7 +151,7 @@ describe("gmail triage on a real home", () => {
     expect(recorded.diagnostics).toEqual([
       `gmail triage: could not read pinned message a-late from Gmail: ${GmailErrors.notConnected().message} — nothing was pinned`,
     ]);
-    expect(unwrapErr(readTriageCard({ home, slug: "inbox-triage-5" })).code).toBe("CARD_NOT_PINNED");
+    expect(unwrapErr(await cardsFor({ home }).read({ home, slug: "inbox-triage-5" })).code).toBe("CARD_NOT_PINNED");
   });
 
   it("a slug already pinned is refused before any mail is captured over its stored copy", async () => {
@@ -198,9 +196,9 @@ describe("gmail triage on a real home", () => {
     expect(code).toBe(EXIT_OK);
     const printed = JSON.parse(recorded.out[0]!) as { ids: string[]; heldBack: number };
     expect([printed.ids, printed.heldBack]).toEqual([ids.slice(0, 20), 3]);
-    expect(unwrap(readTriageCard({ home, slug: "inbox-triage-8" })).ids).toEqual(ids.slice(0, 20));
+    expect(unwrap(await cardsFor({ home }).read({ home, slug: "inbox-triage-8" })).ids).toEqual(ids.slice(0, 20));
     expect(recorded.diagnostics[1]).toBe(
-      `gmail triage: pinned 20 id(s) as card inbox-triage-8 at ${stateHomePaths({ home }).live.gmail.triageCards}/inbox-triage-8.json; ` +
+      "gmail triage: pinned 20 id(s) as card inbox-triage-8 in store:gmail-triage-cards; " +
         "3 older one(s) stay in the inbox for the next reading",
     );
   });

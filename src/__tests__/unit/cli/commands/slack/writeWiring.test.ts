@@ -44,10 +44,6 @@ describe("productionSlackWriteDeps", () => {
     expect(productionSlackWriteDeps().ownerUserId({ home: freshHome() })).toBe(null);
   });
 
-  it("answers no approved scheduled channels on an install with no recipe rows", () => {
-    expect(productionSlackWriteDeps().approvedScheduledChannels({ home: freshHome() })).toEqual([]);
-  });
-
   it("answers no exact voice rules on a fresh install", () => {
     expect(unwrap(productionSlackWriteDeps().voiceRules({ home: freshHome() }))).toEqual([]);
   });

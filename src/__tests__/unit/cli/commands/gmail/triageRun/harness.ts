@@ -17,10 +17,11 @@ import { GmailErrors } from "../../../../../../live/gmail/errors.js";
 import type { GmailMessage } from "../../../../../../live/gmail/parse.js";
 import { buildGmailTriage, type GmailTriageDocument } from "../../../../../../live/gmail/triage.js";
 import type { TriageCardedKeysRead } from "../../../../../../live/gmail/triageCardedStore.js";
-import { pinTriageCard, readTriageCard, TriageCardErrors } from "../../../../../../live/gmail/triageCards.js";
+import { type TriageCardPort, TriageCardErrors } from "../../../../../../live/gmail/triageCards.js";
 import type { GmailTriageRulesError } from "../../../../../../live/gmail/triageRuleErrors.js";
 import type { GmailTriageRulesSnapshot } from "../../../../../../live/gmail/triageRuleStore.js";
 import { EMPTY_TRIAGE_POLICY, type GmailTriageArchiveRule } from "../../../../../../live/gmail/triageRules.js";
+import { memoryTriageCardPort } from "../../../../../triageCardFixture.js";
 import { EVERY_LANE_POLICY } from "../../../../live/gmail/triage/harness.js";
 
 export const READ_AT = "2026-09-30T08:00:00.000Z";
@@ -116,8 +117,10 @@ export function depsFor({
   ambientHome = "/ambient-home",
   installRules = ok(EMPTY_RULES),
   carded = { diagnostics: [], standingsByKey: new Map() },
+  cards,
 }: {
   recorded: Recorded;
+  cards?: TriageCardPort;
   document?: GmailTriageDocument;
   readFails?: boolean;
   captureFails?: boolean;
@@ -128,6 +131,8 @@ export function depsFor({
 }): GmailTriageDeps {
   // The fake capture writes nothing, so the stored copy is whatever it last captured, read against the asking pin.
   const stored: CardMailStore[] = [];
+  // Pins live in an in-memory register per home, so two shells run over one home share what the first pinned.
+  const cardPort = cards === undefined ? cardsFor({ home: ambientHome }) : cards;
   return {
     capture: async ({ card, home }) => {
       recorded.effects.push(`capture:${card.ids.join(",")}`);
@@ -152,16 +157,16 @@ export function depsFor({
     },
     home: () => ambientHome,
     lock: () => ok({ release: () => undefined }),
-    pin: (args) => {
+    pin: async (args) => {
       recorded.effects.push(`pin:${args.card.ids.join(",")}`);
-      return pinFails ? err(TriageCardErrors.malformed({ slug: args.card.slug })) : pinTriageCard(args);
+      return pinFails ? err(TriageCardErrors.malformed({ slug: args.card.slug })) : cardPort.pin(args);
     },
     readArchiveRules: ({ home }) => {
       recorded.reads.push(`rules:${home}`);
       return Promise.resolve(installRules);
     },
-    readCard: readTriageCard,
-    readCarded: ({ home, keys }) => {
+    readCard: cardPort.read,
+    readCarded: async ({ home, keys }) => {
       recorded.reads.push(`carded:${home}:${[...keys].join(",")}`);
       return carded;
     },
@@ -191,10 +196,28 @@ export function depsFor({
 }
 
 const homes: string[] = [];
+const cardPorts = new Map<string, TriageCardPort>();
+
+/**
+ * The in-memory card port every shell over `home` shares, made on first use and dropped with the case.
+ *
+ * @param home the state home the pins belong to
+ * @returns the port the shells' `pin` and `readCard` seams are bound to, and a test reads a pin back through
+ */
+export function cardsFor({ home }: { home: string }): TriageCardPort {
+  const held = cardPorts.get(home);
+  if (held !== undefined) {
+    return held;
+  }
+  const made = memoryTriageCardPort({ now: () => new Date(READ_AT) }).port;
+  cardPorts.set(home, made);
+  return made;
+}
 
 /** Register the `afterEach` that removes every home minted since the last case. Call it once per test file. */
 export function useHomes(): void {
   afterEach(() => {
+    cardPorts.clear();
     for (const home of homes.splice(0)) {
       rmSync(home, { force: true, recursive: true });
     }

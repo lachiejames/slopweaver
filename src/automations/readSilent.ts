@@ -6,9 +6,10 @@
 import type { RecipeDefinition } from "../live/automation/definition.js";
 import type { RecipeDefinitionRuns } from "../live/automation/definitionRunStore.js";
 import type { ProcessAlive } from "../live/automation/holderLiveness.js";
-import { silentRowsAmong, stampedOutcomeOf, storedSlotAttempt } from "../live/automation/silentRowReader.js";
+import { prefetchedSlotAttempts, silentRowsAmong, stampedOutcomeOf } from "../live/automation/silentRowReader.js";
 import type { SilentRow } from "../live/automation/silentRows.js";
 import type { RecipeSlotAttempt } from "../live/automation/slotAttempt.js";
+import type { RecipeSlotAttemptPort } from "../live/automation/slotAttemptPort.js";
 import { explainSilentRows } from "../live/automation/supervisorStops.js";
 
 /**
@@ -20,9 +21,10 @@ import { explainSilentRows } from "../live/automation/supervisorStops.js";
  * @param attempts every firing on disk by recipe, for the outcome a run stamp describes
  * @param issues where an unreadable tick ledger is said
  * @param processAlive the probe a held firing's holder is checked with
+ * @param slotAttempts the slot ledger's port, which each current firing is read through
  * @returns the silent row each recipe id's card reads
  */
-export function silentAmong({
+export async function silentAmong({
   definitions,
   runs,
   runsRead,
@@ -31,6 +33,7 @@ export function silentAmong({
   issues,
   nowIso,
   processAlive,
+  slotAttempts,
 }: {
   definitions: readonly RecipeDefinition[];
   runs: RecipeDefinitionRuns;
@@ -40,7 +43,8 @@ export function silentAmong({
   issues: string[];
   nowIso: string;
   processAlive: ProcessAlive;
-}): Map<string, SilentRow> {
+  slotAttempts: RecipeSlotAttemptPort;
+}): Promise<Map<string, SilentRow>> {
   if (!runsRead) {
     return new Map();
   }
@@ -49,9 +53,9 @@ export function silentAmong({
     nowIso,
     processAlive,
     runs,
-    // The current firing's hold is read off the canonical file the scheduler reads, not `attempts`: that scan
-    // takes any body in the directory, and a hold read from one the scheduler never sees would read running.
-    slotAttemptFor: ({ recipeId, slotIso }) => storedSlotAttempt({ home, recipeId, slotIso }),
+    // The current firing's hold is read off the one row the scheduler reads, not `attempts`: that scan takes every
+    // row, and a hold read from one the scheduler never asks about would read running.
+    slotAttemptFor: await prefetchedSlotAttempts({ definitions, home, nowIso, processAlive, runs, slotAttempts }),
     stampedOutcomeFor: ({ recipeId, run }) => {
       const mine = attempts.get(recipeId);
       if (mine === undefined) {

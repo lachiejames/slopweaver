@@ -31,6 +31,7 @@ import { readStdin } from "../../../lib/readStdin.js";
 import { err } from "../../../lib/result.js";
 import { slackTsFromEpochMs } from "../../../lib/slackTs.js";
 import { approvedScheduledChannelsOf } from "../../../live/automation/approvedChannels.js";
+import { recipeDefinitionPort } from "../../../live/automation/definitionPort.js";
 import { fetchCompleteSlackHistory, fetchCompleteSlackThread } from "../../../live/slack/pagination.js";
 import { botMembershipOf } from "../../../outbound/slack/findingIdentity.js";
 import { mentionsFromIdentity } from "../../../outbound/slack/mentionWiring.js";
@@ -134,7 +135,7 @@ export function productionSlackWriteDeps(): SlackWriteDeps {
     doorEnv: () => process.env,
     doorLedger: doorLedgerPort(),
     dripConfig: ({ home }) => dripConfigFromProfile({ home }),
-    approvedScheduledChannels: ({ home }) => approvedScheduledChannelsOf({ home }),
+    approvedScheduledChannels: ({ home }) => approvedScheduledChannelsOf({ definitions: recipeDefinitionPort(), home }),
     promptChannel: ({ home }) => promptChannelFromProfile({ home }),
     verifiedOwnDm: liveVerifiedOwnDm,
     ownerUserId: ({ home }) => ownerUserIdFromProfile({ home }),

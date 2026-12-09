@@ -55,6 +55,7 @@ import { askerDisplayNames } from "../../../live/turn/askerNames.js";
 import { turnBlockedForm } from "../../../live/turn/blockedForm.js";
 import { blockedCardDetail, blockedStepText } from "../../../live/turn/blockedOnHuman.js";
 import { liveChecklistAdvancer, liveNoticePoster, ownerTag } from "../../../live/turn/poster.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { progressChecklistSteps } from "../../../live/turn/progressCard.js";
 import {
   appendProgressLogEvent,
@@ -67,7 +68,7 @@ import { turnTaskLabel } from "../../../live/turn/taskLabel.js";
 import { type IdentityRosterPort, identityRosterPort } from "../../../silver/identityRoster.js";
 import type { SupervisorSession } from "../../../supervisor/session.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { productionMonitorDeps } from "../monitor/deps.js";
 import { chromeFromProfile, turnChromeFrom } from "../slack/wiring.js";
@@ -144,26 +145,32 @@ interface ReadyBlock {
   readonly stageCount: number;
   readonly supervisor: SupervisorSession;
   readonly started: { readonly turnId: string; readonly workingTs: string };
+  /** The turn records and the ask ledgers every write of this block goes through. */
+  readonly stores: TurnStores;
   /** The bot token, when one is configured. Absent means the two Slack halves are reported, never attempted. */
   readonly token: string | undefined;
 }
 
 /**
  * Every gate this verb must pass before it may touch Slack, folded into one flat step — the same five
- * `./status.ts` passes, from the same `./cardGates.ts`.
+ * `./status.ts` passes, from the same `./cardGates.ts`. A store that cannot read the progress log or the dispatch
+ * record refuses here, before anything is recorded.
  *
  * @param inputs the need and the sentence, already validated
+ * @param stores the turn records and the ask ledgers
  * @param values the parsed flag values
  * @returns everything needed to actually block, or the exact exit code a refusal already reported
  */
-function readyBlock({
+async function readyBlock({
   inputs,
+  stores,
   values,
 }: {
   inputs: BlockInputs;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
-}): ReadyBlock | { readonly code: number } {
-  const gated = cardEditContext({ usage: TURN_BLOCK_USAGE, values, verb: "turn block" });
+}): Promise<ReadyBlock | { readonly code: number }> {
+  const gated = await cardEditContext({ stores, usage: TURN_BLOCK_USAGE, values, verb: "turn block" });
   if ("code" in gated) {
     return gated;
   }
@@ -181,22 +188,26 @@ function readyBlock({
     tsIso: new Date().toISOString(),
     worker: supervisor.id,
   };
-  const timeline = [...readProgressLog({ askIdentity, home }).timeline, stage];
+  const log = await readProgressLog({ askIdentity, home, turnRecords: stores.turnRecords });
+  if (log.isErr()) {
+    return { code: refuseWith({ code: EXIT_ERROR, errors: [log.error.message] }) };
+  }
+  const modelId = await cardAuthorLabel({ askIdentity, home, modelOverride: str({ key: "model", values }), stores, supervisor });
+  if (modelId.isErr()) {
+    return { code: refuseWith({ code: EXIT_ERROR, errors: [modelId.error.message] }) };
+  }
+  const timeline = [...log.value.timeline, stage];
   return {
     askIdentity,
     home,
     inputs,
-    modelId: cardAuthorLabel({
-      askIdentity,
-      home,
-      modelOverride: str({ key: "model", values }),
-      supervisor,
-    }),
+    modelId: modelId.value,
     plan: turnBlockPlan({ askIdentity, need: inputs.need, question: brief.question, started, timeline }),
     question: brief.question,
     stage,
     stageCount: timeline.filter((event) => event.kind === "stage").length,
     started,
+    stores,
     supervisor,
     token,
   };
@@ -223,7 +234,8 @@ export async function runTurnBlock(argv: readonly string[]): Promise<number> {
   if (read.kind === "invalid") {
     return refuseWith({ code: EXIT_USAGE, errors: read.problems, usage: TURN_BLOCK_USAGE });
   }
-  return blockTurn({ inputs: read.inputs, values });
+  // The composition root: built once, here, and handed down.
+  return blockTurn({ inputs: read.inputs, stores: turnStores(), values });
 }
 
 /**
@@ -231,17 +243,20 @@ export async function runTurnBlock(argv: readonly string[]): Promise<number> {
  * so a block entered because a reachability check found a page signed out is the same four steps in the same order.
  *
  * @param inputs the need, the sentence and, on a browser sign-in, its origin
+ * @param stores the turn records and the ask ledgers, built once by the caller's composition root
  * @param values the caller's parsed flags — `--brief`, `--home`, `--model`, `--session-url`, `--dry-run`
  * @returns the process exit code
  */
 export async function blockTurn({
   inputs,
+  stores,
   values,
 }: {
   inputs: BlockInputs;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
 }): Promise<number> {
-  const ready = readyBlock({ inputs, values });
+  const ready = await readyBlock({ inputs, stores, values });
   if ("code" in ready) {
     return ready.code;
   }
@@ -285,11 +300,23 @@ async function block({ ready }: { ready: ReadyBlock }): Promise<number> {
     what: inputs.what,
     ...(inputs.signInOrigin === undefined ? {} : { signInOrigin: inputs.signInOrigin }),
   };
-  appendAskLifecycleEvent({ event, home });
+  const asks = ready.stores.askLedgers.asks;
+  // The durable event first, and nothing after it without it: a block not on the ledger is one a sweep re-runs.
+  const recorded = await appendAskLifecycleEvent({ asks, event, home });
+  if (recorded.isErr()) {
+    return refuseWith({ code: EXIT_ERROR, errors: [`turn block: nothing was shown — ${recorded.error.message}`] });
+  }
   const advanced = await showBlockedCard({ ready });
   const tagTs = await tagOwner({ ready });
   if (tagTs !== undefined) {
-    appendAskLifecycleEvent({ event: { ...event, tagTs, tsIso: new Date().toISOString() }, home });
+    const confirmed = await appendAskLifecycleEvent({
+      asks,
+      event: { ...event, tagTs, tsIso: new Date().toISOString() },
+      home,
+    });
+    if (confirmed.isErr()) {
+      logger.error({ msg: `turn block: the tag posted but its ts was not recorded — ${confirmed.error.message}` });
+    }
   }
   if (inputs.signInOrigin !== undefined) {
     // Last, and never able to undo what is above: the block is recorded and shown whether or not the card posts.
@@ -332,6 +359,7 @@ async function showBlockedCard({ ready }: { ready: ReadyBlock }): Promise<boolea
   }
   const advancer = liveChecklistAdvancer({
     askIdentity: ready.askIdentity,
+    asks: ready.stores.askLedgers.asks,
     doorLedger: doorLedgerPort(),
     home: ready.home,
     provenance: { modelId: ready.modelId, supervisor: ready.supervisor },
@@ -347,13 +375,25 @@ async function showBlockedCard({ ready }: { ready: ReadyBlock }): Promise<boolea
     logger.error({ msg: `turn block: the card could not be advanced — ${outcome.reason}` });
     return false;
   }
-  appendProgressLogEvent({ askIdentity: ready.askIdentity, event: ready.stage, home: ready.home });
-  recordCardWrite({
+  const staged = await appendProgressLogEvent({
     askIdentity: ready.askIdentity,
-    detail: blockedCardDetail({ need: ready.inputs.need }),
+    event: ready.stage,
     home: ready.home,
-    stageCount: ready.stageCount,
+    turnRecords: ready.stores.turnRecords,
   });
+  const written = staged.isErr()
+    ? staged
+    : await recordCardWrite({
+        askIdentity: ready.askIdentity,
+        detail: blockedCardDetail({ need: ready.inputs.need }),
+        home: ready.home,
+        stageCount: ready.stageCount,
+        stores: ready.stores,
+      });
+  if (written.isErr()) {
+    // The card shows the block; only the trail behind it is short. Said, never thrown.
+    logger.error({ msg: `turn block: the card shows the block, but its progress row was not recorded — ${written.error.message}` });
+  }
   return true;
 }
 

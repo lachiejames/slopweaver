@@ -385,8 +385,8 @@ describe("turn resume --dispatch (LOAD mode)", () => {
     expect(impactLinesFor({ question: "what are my open PRs?" }).join("\n")).not.toContain("USER-FACING IMPACT");
   });
 
-  it("prints the tag decision tree with the asker's trusted-tier standing read live from the home", () => {
-    const { briefPath, home } = dispatchedFixture();
+  it("prints the tag decision tree with the asker's trusted-tier standing read live from the home", async () => {
+    const { briefPath, home } = await dispatchedFixture();
     const record: FreshDispatchRecord = {
       ...ASK_IDENTITY,
       askPermalink: "https://example.slack.com/archives/C1/p1785000000000100",

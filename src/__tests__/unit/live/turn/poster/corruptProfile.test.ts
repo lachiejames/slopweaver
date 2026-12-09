@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ok, unwrapErr } from "#lib/result.js";
 
 import { liveTurnPoster, NO_MENTIONS } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import {
   CARD_CHROME,
@@ -27,6 +28,7 @@ describe("a CORRUPT profile.json stops the live turn's writes, rather than readi
   function corruptPoster({ log }: { log: Recorded[] }) {
     writeFileSync(join(home, "profile.json"), "{", "utf8");
     return liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

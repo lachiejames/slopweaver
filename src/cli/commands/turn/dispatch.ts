@@ -22,6 +22,7 @@
  * have no edge to anything that admits a responder, records a decision or opens a workspace.
  */
 import { logger } from "../../../lib/logger.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { refuse, str } from "./core.js";
@@ -44,12 +45,30 @@ export { recordDispatchNeverLanded };
 const VERB_ARG_OFFSET = 4;
 
 /**
- * Run the dispatch verb.
+ * Run the dispatch verb — the composition root: the turn records and the ask ledgers are built here, once, for
+ * whichever mode runs.
  *
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export async function runTurnDispatch(argv: readonly string[]): Promise<number> {
+export function runTurnDispatch(argv: readonly string[]): Promise<number> {
+  return runTurnDispatchWith({ argv, stores: turnStores() });
+}
+
+/**
+ * Run the dispatch verb over the stores it is handed — production's, or a unit test's in-memory fakes.
+ *
+ * @param argv the FULL process argv, the tail starting at {@link VERB_ARG_OFFSET}
+ * @param stores the turn records and the ask ledgers
+ * @returns the process exit code
+ */
+export async function runTurnDispatchWith({
+  argv,
+  stores,
+}: {
+  argv: readonly string[];
+  stores: TurnStores;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_DISPATCH_USAGE });
@@ -62,7 +81,7 @@ export async function runTurnDispatch(argv: readonly string[]): Promise<number> 
   const values = parsed.value.values;
   const home = resolvedHome({ values });
   if (values["sweep"] === true) {
-    return sessionlessOrRefused({ mode: "--sweep", run: () => runSweepMode({ home, values }), values });
+    return sessionlessOrRefused({ mode: "--sweep", run: () => runSweepMode({ home, stores, values }), values });
   }
   if (values["warn"] !== undefined || values["warn-dispatched"] !== undefined) {
     return refuse({
@@ -72,7 +91,7 @@ export async function runTurnDispatch(argv: readonly string[]): Promise<number> 
   }
   const pollId = str({ key: "poll", values });
   if (pollId !== undefined) {
-    return sessionlessOrRefused({ mode: "--poll", run: () => runPoll({ dispatchId: pollId, home }), values });
+    return sessionlessOrRefused({ mode: "--poll", run: () => runPoll({ dispatchId: pollId, home, stores }), values });
   }
   const paths = requiredBriefAndDecisionPaths({ values });
   if ("errors" in paths) {
@@ -82,7 +101,7 @@ export async function runTurnDispatch(argv: readonly string[]): Promise<number> 
   if (reportPath !== undefined) {
     return sessionlessOrRefused({
       mode: "--subagent-report",
-      run: () => runSubagentReportMode({ ...paths, home, reportPath }),
+      run: () => runSubagentReportMode({ ...paths, home, reportPath, stores }),
       values,
     });
   }
@@ -90,7 +109,7 @@ export async function runTurnDispatch(argv: readonly string[]): Promise<number> 
   if (harness.isErr()) {
     return refuse({ code: EXIT_USAGE, errors: harness.error });
   }
-  return runInitial({ ...paths, harness: harness.value, home });
+  return runInitial({ ...paths, harness: harness.value, home, stores });
 }
 
 /** Run a mode that opens no session, or refuse it when `--harness` was passed to it. */

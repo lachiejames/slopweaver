@@ -7,10 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { runTurnAnswer } from "../../../../../../cli/commands/turn/run.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY } from "../../../../../../cli/exitCodes.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
-import { DECISION, FULL_BRIEF, fixtureDirs, removeFixtureDirs } from "./harness.js";
+import { DECISION, FULL_BRIEF, fixtureDirs, removeFixtureDirs, runTurnAnswer } from "./harness.js";
 
 afterEach(removeFixtureDirs);
 

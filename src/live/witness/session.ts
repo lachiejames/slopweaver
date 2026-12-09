@@ -62,8 +62,12 @@ import {
 
 /** The journal half every witness effect shares. */
 export interface WitnessJournalDeps {
-  readonly readJournal: () => Result<readonly WitnessJournalEvent[], WitnessJournalError>;
-  readonly append: (args: { event: WitnessJournalEvent }) => Result<void, WitnessJournalError>;
+  readonly readJournal: () =>
+    | Promise<Result<readonly WitnessJournalEvent[], WitnessJournalError>>
+    | Result<readonly WitnessJournalEvent[], WitnessJournalError>;
+  readonly append: (args: {
+    event: WitnessJournalEvent;
+  }) => Promise<Result<void, WitnessJournalError>> | Result<void, WitnessJournalError>;
   /**
    * Close one cmux workspace, parked through the recording harness so its session-ledger row closes with it
    * (`./close.ts`); the failure text, a held park included, or `undefined` once it is closed.
@@ -153,7 +157,7 @@ async function dispatchHeld({
   deps: WitnessDispatchDeps;
 }): Promise<Result<WitnessDispatched, WitnessDispatchError>> {
   const { key } = request;
-  const events = deps.readJournal();
+  const events = await deps.readJournal();
   if (events.isErr()) {
     return err(WitnessDispatchErrors.journal({ cause: events.error }));
   }
@@ -183,7 +187,7 @@ async function dispatchHeld({
   }
   const { session } = launched;
   const record = dispatchedRecord({ request, session, tsIso: deps.nowIso(), witnessId });
-  const recorded = deps.append({ event: record });
+  const recorded = await deps.append({ event: record });
   if (recorded.isErr()) {
     const closeFailure = await deps.closeWorkspace({
       sessionKey: session.sessionName,
@@ -367,7 +371,7 @@ async function settlePickupUnsent({
     why: `the pickup line could not be sent into ${record.workspaceRef}: ${reason}`,
     witnessId: record.witnessId,
   };
-  const settled = deps.append({ event: failed });
+  const settled = await deps.append({ event: failed });
   const closeFailure = await deps.closeWorkspace(witnessCloseTargetOf({ record }));
   return WitnessDispatchErrors.pickupUnsent({
     closeFailure,

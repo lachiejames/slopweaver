@@ -2,8 +2,8 @@
  * `writeUnlessHeld` over a throwaway home: the ledger write a take begins a firing with is made only under the
  * definition hold lock, so while a retirement holds that lock the write is never made and the take refuses
  * without failing — asserted on the guard itself and on `takeSlot`, so a take that stopped routing its write
- * through the guard fails here too. `write` and the take's edges are plain functions, never mocks. The other
- * take-level arms are `slotRun.test.ts`.
+ * through the guard fails here too. `write` and the take's edges are plain functions, never mocks, over the recipe
+ * registers' in-memory stores. The other take-level arms are `slotRun.test.ts`.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,9 +16,11 @@ import { writeUnlessHeld } from "../../../../../cli/commands/automation/slotStra
 import { ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../../live/automation/definition.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../../../live/automation/failureHoldStore.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { readSlotAttempt } from "../../../../../live/automation/slotLedger.js";
 import { acquireWaitingLock } from "../../../../../live/automation/waitingLock.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 const NOW = "2026-09-26T18:00:00.000Z";
 const SLOT = "2026-09-26T17:00:00.000Z";
@@ -37,9 +39,11 @@ const BACKUP_ROW: RecipeDefinition = {
 };
 
 let home = "";
+let recipe: RecipeStorePorts = memoryRecipeStorePorts();
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "slot-stranded-"));
+  recipe = memoryRecipeStorePorts();
 });
 
 afterEach(() => {
@@ -47,17 +51,18 @@ afterEach(() => {
 });
 
 describe("writeUnlessHeld", () => {
-  it("makes the write and answers what it returned when the row is neither held nor locked", () => {
+  it("makes the write and answers what it returned when the row is neither held nor locked", async () => {
     let writes = 0;
 
-    const outcome = writeUnlessHeld({
+    const outcome = await writeUnlessHeld({
       definition: BACKUP_ROW,
       home,
       nowIso: NOW,
+      recipe,
       slotIso: SLOT,
       write: () => {
         writes += 1;
-        return "attempt-1";
+        return Promise.resolve("attempt-1");
       },
     });
 
@@ -65,7 +70,7 @@ describe("writeUnlessHeld", () => {
     expect(writes).toBe(1);
   });
 
-  it("refuses without writing or failing while a retirement holds the definition hold lock, and writes once it is released", () => {
+  it("refuses without writing or failing while a retirement holds the definition hold lock, and writes once it is released", async () => {
     const lock = unwrap(acquireWaitingLock({ home, key: RECIPE_DEFINITION_HOLDS_LOCK_KEY, nowIso: NOW }));
     let writes = 0;
     const attempt = (): ReturnType<typeof writeUnlessHeld<string>> =>
@@ -73,17 +78,18 @@ describe("writeUnlessHeld", () => {
         definition: BACKUP_ROW,
         home,
         nowIso: NOW,
+        recipe,
         slotIso: SLOT,
         write: () => {
           writes += 1;
-          return "attempt-1";
+          return Promise.resolve("attempt-1");
         },
       });
 
-    const whileLocked = attempt();
+    const whileLocked = await attempt();
     const writesWhileLocked = writes;
     lock.release();
-    const afterRelease = attempt();
+    const afterRelease = await attempt();
 
     expect(whileLocked).toMatchObject({
       kind: "refused",
@@ -101,6 +107,7 @@ describe("writeUnlessHeld", () => {
 
 describe("takeSlot — while a retirement holds the definition hold lock", () => {
   it("refuses without failing and writes nothing to the ledger, then takes the firing once the lock is released", async () => {
+    // The retired definitions directory, imported once into the definitions register on the first read.
     const definitions = stateHomePaths({ home }).live.recipe.definitionsDir;
     mkdirSync(definitions, { recursive: true });
     writeFileSync(join(definitions, `${BACKUP_ROW.recipeId}.json`), JSON.stringify(BACKUP_ROW), "utf8");
@@ -113,6 +120,7 @@ describe("takeSlot — while a retirement holds the definition hold lock", () =>
           mintId: () => "tok-minted",
           now: () => NOW,
           processAlive: () => true,
+          recipe,
           register: async () => 0,
           writeDiagnostic: () => undefined,
         },
@@ -123,7 +131,9 @@ describe("takeSlot — while a retirement holds the definition hold lock", () =>
       });
 
     const whileLocked = await takeNow();
-    const ledgerWhileLocked = unwrap(readSlotAttempt({ home, recipeId: BACKUP_ROW.recipeId, slotIso: SLOT }));
+    const ledgerWhileLocked = unwrap(
+      await readSlotAttempt({ home, recipeId: BACKUP_ROW.recipeId, slotAttempts: recipe.slotAttempts, slotIso: SLOT }),
+    );
     lock.release();
     const afterRelease = await takeNow();
 

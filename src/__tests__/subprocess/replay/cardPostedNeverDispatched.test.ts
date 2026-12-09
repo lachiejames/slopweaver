@@ -28,7 +28,7 @@
  * one of the two states. The witness above is what makes "settles nothing" evidence rather than an absence.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,6 +37,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { absentAsNumber } from "#lib/absent.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayAskLogText, replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -83,9 +84,25 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   };
 }
 
-describe("replay: card-posted-never-dispatched", () => {
-  it("finalises the card no session ever routed, six hours on", { timeout: 60_000 }, () => {
+describe.skipIf(replayStoreAbsent())("replay: card-posted-never-dispatched", () => {
+  const lane = replayStoreLane({ prefix: "replay_never_dispatched" });
+
+  /** Materialise the fixture and select this case's fresh store for its home. */
+  const materialise = async (): Promise<ReturnType<typeof materialiseFixture>> => {
     const manifest = materialiseFixture({ into: home, slug: "card-posted-never-dispatched" });
+    await lane.select({ home });
+    return manifest;
+  };
+
+  /** Every lifecycle row the store holds for the home, in ledger order. */
+  const rowsOf = async (): Promise<readonly { kind: string; reason?: string }[]> =>
+    (await replayAskLogText({ home }))
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line): { kind: string; reason?: string } => JSON.parse(line) as { kind: string; reason?: string });
+
+  it("finalises the card no session ever routed, six hours on", { timeout: 60_000 }, async () => {
+    const manifest = await materialise();
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--sweep", "--home", home, "--now", SIX_HOURS_LATER],
     });
@@ -110,13 +127,10 @@ describe("replay: card-posted-never-dispatched", () => {
     expect(result.stderr).toContain("could not finalise its indicators — no Slack bot token is configured");
   });
 
-  it("records the terminal event that drains whatever was queued behind it", { timeout: 60_000 }, () => {
-    materialiseFixture({ into: home, slug: "card-posted-never-dispatched" });
+  it("records the terminal event that drains whatever was queued behind it", { timeout: 60_000 }, async () => {
+    await materialise();
     runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--home", home, "--now", SIX_HOURS_LATER] });
-    const rows = readFileSync(join(home, "live", "slack", "asks.jsonl"), "utf8")
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map((line): { kind: string; reason?: string } => JSON.parse(line) as { kind: string; reason?: string });
+    const rows = await rowsOf();
     expect(rows.map((row) => row.kind)).toEqual(["captured", "checklist-posted", "dispatch-failed"]);
     // `dispatch-failed` is a burst-slot RELEASE (`live/ask/burst.ts#burstSlotRelease`), which is the half the
     // incident needed most: the follow-up queued behind this ask had been waiting seventeen hours.
@@ -126,11 +140,11 @@ describe("replay: card-posted-never-dispatched", () => {
     );
   });
 
-  it("scopes to one ask with --ask, which is how a backlog is corrected a card at a time", { timeout: 60_000 }, () => {
+  it("scopes to one ask with --ask, which is how a backlog is corrected a card at a time", { timeout: 60_000 }, async () => {
     // Why the flag exists: a sweep FINALISES what it finds, and this install carried 23 asks in exactly this
     // state — the oldest 17 days — when the arm was written, so the first unscoped run would have posted into
     // 23 threads at once.
-    const manifest = materialiseFixture({ into: home, slug: "card-posted-never-dispatched" });
+    const manifest = await materialise();
     const result = runSlopweaver({
       args: [
         "turn",
@@ -154,8 +168,8 @@ describe("replay: card-posted-never-dispatched", () => {
   it(
     "refuses an --ask this home carries no record of, rather than reporting a healthy empty sweep",
     { timeout: 60_000 },
-    () => {
-      const manifest = materialiseFixture({ into: home, slug: "card-posted-never-dispatched" });
+    async () => {
+      const manifest = await materialise();
       const result = runSlopweaver({
         args: ["turn", "dispatch", "--sweep", "--ask", `${manifest.ask.channel}/9999999999.000000`, "--home", home],
       });
@@ -179,8 +193,8 @@ describe("replay: card-posted-never-dispatched", () => {
    * — but silence is no longer one of them. What this run must now prove is that the early finding REPORTS
    * and SETTLES NOTHING.
    */
-  it("reports at the fixture's own clock, and settles nothing there", { timeout: 60_000 }, () => {
-    const manifest = materialiseFixture({ into: home, slug: "card-posted-never-dispatched" });
+  it("reports at the fixture's own clock, and settles nothing there", { timeout: 60_000 }, async () => {
+    const manifest = await materialise();
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
     });
@@ -195,11 +209,7 @@ describe("replay: card-posted-never-dispatched", () => {
     // The same witness, absent — proving this run attempted no post rather than merely printing less. It is
     // what makes "settles nothing" evidence: the finalisation door was never reached.
     expect(`${result.stdout}${result.stderr}`).not.toContain("could not finalise its indicators");
-    // And nothing was written: the fixture's two rows, unchanged.
-    const kinds = readFileSync(join(home, "live", "slack", "asks.jsonl"), "utf8")
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map((line) => (JSON.parse(line) as { kind: string }).kind);
-    expect(kinds).toEqual(["captured", "checklist-posted"]);
+    // And nothing was written: the fixture's two rows, imported and unchanged.
+    expect((await rowsOf()).map((row) => row.kind)).toEqual(["captured", "checklist-posted"]);
   });
 });

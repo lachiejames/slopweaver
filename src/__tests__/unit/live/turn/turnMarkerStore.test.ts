@@ -1,49 +1,21 @@
 /**
- * The durable turn-marker store's round-trip and its generation-binding — the whole point of this module is
- * that a marker from a PRIOR dispatch generation is never read as proof for a new one.
+ * The durable turn marker as a `slack-turn-markers` store row: its round-trip, its one-time import, its outage and
+ * conflict refusals, and its generation-binding — the whole point of this module is that a marker from a PRIOR
+ * dispatch generation is never read as proof for a new one.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { appendAskLifecycleEvent, ensureCapturedAskLifecycle } from "../../../../live/ask/store.js";
-import type { FreshDispatchRecord } from "../../../../live/turn/dispatch.js";
-import { writeDispatchRecord } from "../../../../live/turn/dispatchStore.js";
+
+import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import {
   type DurableTurnMarker,
   readCurrentGenerationTurnMarker,
-  turnMarkerPath,
   writeTurnMarker,
 } from "../../../../live/turn/turnMarkerStore.js";
-
-const RECORD: FreshDispatchRecord = {
-  askPermalink: "https://example.slack.com/archives/C1/p1785000000000100",
-  briefPath: "/tmp/brief.json",
-  channel: "C1",
-  decision: {
-    confidence: "high",
-    needs: [],
-    rationale: "a live investigation is needed",
-    response: "respond",
-    truthMode: "none",
-    schemaVersion: 1,
-    tier: "fresh-visible-session",
-  },
-  dispatchId: "dispatch-1",
-  execution: { mode: "continuous-drain", supervisorHost: "claude-code" },
-  leaseExpiresAt: "2026-08-12T02:00:00.000Z",
-  messageTs: "1785000000.000100",
-  schemaVersion: 4,
-  session: {
-    endpointHandle: "surface:1",
-    endpointId: "id-surface:1",
-    handle: "workspace:1",
-    harness: "cmux",
-    host: "claude-code",
-    sessionId: "id-workspace:1",
-  },
-  threadTs: "1785000000.000100",
-};
+import { TurnRecordErrors } from "../../../../live/turn/turnRecordErrors.js";
+import { KEYED_FAKE_OUTAGE_REASON } from "../../../keyedRegisterFake.js";
+import { dispatchCurrentGeneration, freshTurnWorld, SEEDED_RECORD as RECORD } from "./dispatchGenerationSeed.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -61,47 +33,35 @@ const READY_MARKER: DurableTurnMarker = {
   leaseExpiresAt: RECORD.leaseExpiresAt,
 };
 
-/** Capture + dispatch RECORD's ask in the ask-lifecycle log and write its dispatch record — the CURRENT generation. */
-function dispatchCurrentGeneration({ home }: { home: string }): void {
-  ensureCapturedAskLifecycle({ askIdentity: RECORD, home, surface: "channel", userId: "U1" });
-  appendAskLifecycleEvent({
-    event: {
-      ...RECORD,
-      kind: "dispatched",
-      tier: "fresh-visible-session",
-      tsIso: "2026-08-12T00:00:00.000Z",
-    },
-    home,
-  });
-  writeDispatchRecord({ home, record: RECORD });
+/** A fresh world, registered for cleanup. */
+function world(): ReturnType<typeof freshTurnWorld> {
+  const fresh = freshTurnWorld({ prefix: "slopweaver-turn-marker-" });
+  fixtureDirs.push(fresh.home);
+  return fresh;
 }
 
-describe("turnMarkerPath", () => {
-  it("keys the path on channel and messageTs, under live/slack/turn-markers", () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-marker-"));
-    fixtureDirs.push(home);
-
-    expect(turnMarkerPath({ askIdentity: RECORD, home })).toBe(
-      join(home, "live", "slack", "turn-markers", "C1-1785000000.000100.json"),
-    );
-  });
-});
+/** Write a retired `live/slack/turn-markers/<askKey>.json` file holding `text`. */
+function seedLegacyMarker({ home, text }: { home: string; text: string }): string {
+  const dir = join(home, "live", "slack", "turn-markers");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "C1-1785000000.000100.json");
+  writeFileSync(path, text);
+  return path;
+}
 
 describe("writeTurnMarker / readCurrentGenerationTurnMarker", () => {
-  it("round-trips a ready marker for the current generation", () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-marker-"));
-    fixtureDirs.push(home);
-    dispatchCurrentGeneration({ home });
+  it("round-trips a ready marker for the current generation", async () => {
+    const { home, stores } = world();
+    await dispatchCurrentGeneration({ home, stores });
 
-    writeTurnMarker({ askIdentity: RECORD, home, marker: READY_MARKER });
+    unwrap(await writeTurnMarker({ askIdentity: RECORD, home, marker: READY_MARKER, turnRecords: stores.turnRecords }));
 
-    expect(readCurrentGenerationTurnMarker({ askIdentity: RECORD, home })).toEqual(READY_MARKER);
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toEqual(READY_MARKER);
   });
 
-  it("round-trips a failed marker for the current generation", () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-marker-"));
-    fixtureDirs.push(home);
-    dispatchCurrentGeneration({ home });
+  it("round-trips a failed marker for the current generation", async () => {
+    const { home, stores } = world();
+    await dispatchCurrentGeneration({ home, stores });
     const failed: DurableTurnMarker = {
       dispatchId: RECORD.dispatchId,
       kind: "failed",
@@ -109,73 +69,107 @@ describe("writeTurnMarker / readCurrentGenerationTurnMarker", () => {
       reason: "the answer did not validate",
     };
 
-    writeTurnMarker({ askIdentity: RECORD, home, marker: failed });
+    unwrap(await writeTurnMarker({ askIdentity: RECORD, home, marker: failed, turnRecords: stores.turnRecords }));
 
-    expect(readCurrentGenerationTurnMarker({ askIdentity: RECORD, home })).toEqual(failed);
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toEqual(failed);
   });
 
-  it("returns undefined for a marker left over from a PRIOR dispatch generation", () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-marker-"));
-    fixtureDirs.push(home);
-    dispatchCurrentGeneration({ home });
+  it("reads undefined for a marker left over from a PRIOR dispatch generation", async () => {
+    const { home, stores } = world();
+    await dispatchCurrentGeneration({ home, stores });
     // Written by an EARLIER attempt, whose lease does not match the current generation's own.
-    writeTurnMarker({
+    const prior = { ...READY_MARKER, leaseExpiresAt: "2020-01-01T00:00:00.000Z" };
+    unwrap(await writeTurnMarker({ askIdentity: RECORD, home, marker: prior, turnRecords: stores.turnRecords }));
+
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toBeUndefined();
+  });
+
+  it("reads undefined when the ask was never dispatched at all", async () => {
+    const { home, stores } = world();
+
+    unwrap(await writeTurnMarker({ askIdentity: RECORD, home, marker: READY_MARKER, turnRecords: stores.turnRecords }));
+
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toBeUndefined();
+  });
+
+  it("reads undefined for an ask with no marker at all", async () => {
+    const { home, stores } = world();
+    await dispatchCurrentGeneration({ home, stores });
+
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toBeUndefined();
+  });
+
+  it("reads an imported marker that was not JSON as undefined rather than refusing", async () => {
+    const { home, stores } = world();
+    seedLegacyMarker({ home, text: "not json" });
+    await dispatchCurrentGeneration({ home, stores });
+
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toBeUndefined();
+  });
+
+  it("reads an imported marker that fails validation as undefined", async () => {
+    const { home, stores } = world();
+    seedLegacyMarker({ home, text: JSON.stringify({ kind: "ready" }) });
+    await dispatchCurrentGeneration({ home, stores });
+
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toBeUndefined();
+  });
+
+  it("imports the retired marker once, and a later edit to that file is never read", async () => {
+    const { home, stores } = world();
+    const path = seedLegacyMarker({ home, text: JSON.stringify(READY_MARKER) });
+    await dispatchCurrentGeneration({ home, stores });
+
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toEqual(READY_MARKER);
+    writeFileSync(path, JSON.stringify({ ...READY_MARKER, answerPath: "/tmp/edited-after-import.json" }));
+
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toEqual(READY_MARKER);
+  });
+
+  it("refuses a store outage as TURN_STORE_UNAVAILABLE and never reads the retired file", async () => {
+    const { home, stores, fakes } = world();
+    seedLegacyMarker({ home, text: JSON.stringify({ ...READY_MARKER, answerPath: "/tmp/only-on-disk.json" }) });
+    fakes.markers.failNext({ code: "storeUnavailable" });
+
+    const read = await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores });
+
+    expect(unwrapErr(read)).toEqual(
+      TurnRecordErrors.storeUnavailable({
+        doing: "be opened",
+        reason: KEYED_FAKE_OUTAGE_REASON,
+        register: "slack-turn-markers",
+      }),
+    );
+    expect(fakes.markers.store.marker).toBeUndefined();
+  });
+
+  it("answers a write over a moved marker with TURN_RECORD_REVISION_CONFLICT, once, with no retry", async () => {
+    const { home, stores, fakes } = world();
+    unwrap(await writeTurnMarker({ askIdentity: RECORD, home, marker: READY_MARKER, turnRecords: stores.turnRecords }));
+    const writesBefore = fakes.markers.store.writes;
+    fakes.markers.failNext({ code: "revisionConflict" });
+
+    const written = await writeTurnMarker({
       askIdentity: RECORD,
       home,
-      marker: { ...READY_MARKER, leaseExpiresAt: "2020-01-01T00:00:00.000Z" },
+      marker: { ...READY_MARKER, answerPath: "/tmp/answer-2.json" },
+      turnRecords: stores.turnRecords,
     });
 
-    expect(readCurrentGenerationTurnMarker({ askIdentity: RECORD, home })).toBeUndefined();
+    expect(unwrapErr(written)).toEqual(
+      TurnRecordErrors.revisionConflict({ key: "C1-1785000000.000100", register: "slack-turn-markers" }),
+    );
+    expect(fakes.markers.store.writes).toBe(writesBefore + 1);
   });
 
-  it("returns undefined when the ask was never dispatched at all", () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-marker-"));
-    fixtureDirs.push(home);
-
-    writeTurnMarker({ askIdentity: RECORD, home, marker: READY_MARKER });
-
-    expect(readCurrentGenerationTurnMarker({ askIdentity: RECORD, home })).toBeUndefined();
-  });
-
-  it("returns undefined for an ask with no marker file at all", () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-marker-"));
-    fixtureDirs.push(home);
-    dispatchCurrentGeneration({ home });
-
-    expect(readCurrentGenerationTurnMarker({ askIdentity: RECORD, home })).toBeUndefined();
-  });
-
-  it("returns undefined rather than throwing when the file on disk is not valid JSON", () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-marker-"));
-    fixtureDirs.push(home);
-    dispatchCurrentGeneration({ home });
-    const path = turnMarkerPath({ askIdentity: RECORD, home });
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, "not json");
-
-    expect(readCurrentGenerationTurnMarker({ askIdentity: RECORD, home })).toBeUndefined();
-  });
-
-  it("returns undefined rather than throwing when the file fails validation", () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-marker-"));
-    fixtureDirs.push(home);
-    dispatchCurrentGeneration({ home });
-    const path = turnMarkerPath({ askIdentity: RECORD, home });
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ kind: "ready" }));
-
-    expect(readCurrentGenerationTurnMarker({ askIdentity: RECORD, home })).toBeUndefined();
-  });
-
-  it("overwrites its own marker when the same ask completes again", () => {
-    const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-marker-"));
-    fixtureDirs.push(home);
-    dispatchCurrentGeneration({ home });
-    writeTurnMarker({ askIdentity: RECORD, home, marker: READY_MARKER });
+  it("overwrites its own marker when the same ask completes again", async () => {
+    const { home, stores } = world();
+    await dispatchCurrentGeneration({ home, stores });
+    unwrap(await writeTurnMarker({ askIdentity: RECORD, home, marker: READY_MARKER, turnRecords: stores.turnRecords }));
     const relaunched: DurableTurnMarker = { ...READY_MARKER, answerPath: "/tmp/answer-2.json" };
 
-    writeTurnMarker({ askIdentity: RECORD, home, marker: relaunched });
+    unwrap(await writeTurnMarker({ askIdentity: RECORD, home, marker: relaunched, turnRecords: stores.turnRecords }));
 
-    expect(readCurrentGenerationTurnMarker({ askIdentity: RECORD, home })).toEqual(relaunched);
+    expect(unwrap(await readCurrentGenerationTurnMarker({ askIdentity: RECORD, home, stores }))).toEqual(relaunched);
   });
 });

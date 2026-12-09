@@ -16,7 +16,7 @@ import {
 } from "../../../live/publicationAudit/notionSeam.js";
 import { readSlackPublications, slackPublicationSeam } from "../../../live/publicationAudit/slackReader.js";
 import { doorCoverage, type PublicationRead } from "../../../live/publicationAudit/types.js";
-import { readPlacementJournal } from "../../../live/slack/placementJournal.js";
+import { placementJournalPort } from "../../../live/slack/placementJournal.js";
 import { listPageRecords } from "../../../outbound/notion/pageLedgerListing.js";
 
 /** The gap a door whose credential is not configured reports: it read nothing, so it is partial, never clean. */
@@ -29,7 +29,11 @@ export const CREDENTIAL_MISSING = "credential missing";
  * @returns the door's coverage and the texts it read back
  */
 export async function productionReadSlack({ home }: { home: string }): Promise<PublicationRead> {
-  const inventory = readPlacementJournal({ home });
+  const read = await placementJournalPort().read({ home });
+  // A journal the store cannot give is the inventory unreadable, reported as the audit already reports it — never empty.
+  const inventory = read.isErr()
+    ? { readFailure: read.error.message, rows: [], unreadable: [] }
+    : { ...read.value, readFailure: undefined };
   const credential = slackReadCredential({ home });
   if (credential === undefined) {
     return readSlackPublications({ botOnly: false, inventory, seam: undefined });

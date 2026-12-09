@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runScheduledRecover } from "../../../../../../cli/commands/listen/scheduledRecover.js";
 import { EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../../cli/exitCodes.js";
-import { writeRecoverySweepState } from "../../../../../../live/listen/recoverScheduleStore.js";
 import { BASE_OPTIONS, fakeTransport, NOW_MS } from "../scheduledRecoverFakes.js";
 import { emptyApi } from "./harness.js";
 
@@ -24,7 +23,8 @@ describe("runScheduledRecover", () => {
   });
 
   it("waits for the due instant, then sweeps once it arrives", async () => {
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: { completedThroughTs: "1786600000.000000", nextDueAtIso: "2026-08-13T12:00:00.010Z", version: 1 },
     });
@@ -42,7 +42,8 @@ describe("runScheduledRecover", () => {
   });
 
   it("prints a clock-wake object and returns EXIT_OK when the deadline wins the race", async () => {
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: { completedThroughTs: "1786600000.000000", nextDueAtIso: "2026-08-13T12:10:00.000Z", version: 1 },
     });

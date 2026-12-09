@@ -37,12 +37,11 @@ import { currentLiveness, pidAlive } from "../../../live/listen/supervise/curren
 import { HEARTBEAT_INTERVAL_MS } from "../../../live/listen/supervise/heartbeat.js";
 import { isListenerDown, type ListenerLiveness } from "../../../live/listen/supervise/liveness.js";
 import { listenerReport } from "../../../live/listen/supervise/report.js";
+import { type ListenerArmPort, type ListenerPorts, listenerPorts } from "../../../live/listen/supervise/ports.js";
 import {
-  appendListenerArmEvent,
   clearListenerArm,
   listenerLogsDir,
   readListenerArm,
-  readListenerArmEvents,
   readListenerHeartbeat,
 } from "../../../live/listen/supervise/store.js";
 import { listenerDisarmedEvent } from "../../../live/listen/supervise/streamEvents.js";
@@ -50,7 +49,7 @@ import { parseThreadReplyChannels } from "../../../live/listen/threadReply.js";
 import { standingSessionLines } from "../../../live/standing/freshness.js";
 import { productionStandingInspectDeps } from "../../../live/standing/inspect.js";
 import { recordReading } from "../../../readings/store.js";
-import { defineCommand } from "../../defineCommand.js";
+import { type CommandRun, defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../exitCodes.js";
 import { booleanFlagsOf, type FlagSpec, type ParsedFlags, parseFlags, stringFlagsOf } from "../../parseFlags.js";
 import { selfRecordedExit } from "../../selfRecordedExit.js";
@@ -81,10 +80,10 @@ export const SUPERVISE_TICK_MS = HEARTBEAT_INTERVAL_MS;
 /** Each verb's flag spec, and the `--`-prefixed names derived from it for the help-truth ratchet. */
 const ARM_SPEC: FlagSpec = {
   boolean: ["background", "dm-only", "json"],
-  string: ["channels", "home", "queue", "thread-replies"],
+  string: ["channels", "home", "thread-replies"],
 };
 const STATUS_SPEC: FlagSpec = { boolean: ["json"], string: ["home", "record-reading"] };
-const SUPERVISE_SPEC: FlagSpec = { boolean: ["json"], string: ["home", "queue"] };
+const SUPERVISE_SPEC: FlagSpec = { boolean: ["json"], string: ["home"] };
 const DISARM_SPEC: FlagSpec = { boolean: [], string: ["home"] };
 
 /** The `--`-prefixed names one spec accepts, sorted — one derivation, so a list cannot drift from a spec. */
@@ -150,61 +149,69 @@ export function parseListenDisarmArgs({ rest }: { rest: readonly string[] }): Re
  * @param argv the full process argv
  * @returns the process exit code
  */
-export const listenArmCommand = defineCommand({
-  run: (argv) => {
-    const parsed = parseListenArmArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
-    if (parsed.isErr()) {
-      return refuse({ errors: parsed.error, usage: LISTEN_ARM_USAGE });
-    }
-    const { home, queuePath } = resolveTargets({
-      homeFlag: parsed.value.values["home"],
-      queueFlag: parsed.value.values["queue"],
-    });
-    const scope = parseListenScope({
-      channelsFlag: parsed.value.values["channels"],
-      dmOnly: parsed.value.values["dm-only"] === true,
-    });
-    if (scope.isErr()) {
-      return refuse({ errors: scope.error, usage: LISTEN_ARM_USAGE });
-    }
-    const threadReplies = parseThreadReplyChannels({ flag: parsed.value.values["thread-replies"] });
-    if (threadReplies.isErr()) {
-      return refuse({ errors: threadReplies.error, usage: LISTEN_ARM_USAGE });
-    }
-    const existing = readListenerArm({ home });
-    if (existing.isErr()) {
-      logger.error({ msg: existing.error.message });
-      return EXIT_ERROR;
-    }
-    const logsDir = listenerLogsDir({ home });
-    if (logsDir.isErr()) {
-      logger.error({ msg: logsDir.error.message });
-      return EXIT_ERROR;
-    }
-    const plan = planArm({
-      armId: randomUUID().slice(0, 8),
-      background: parsed.value.values["background"] === true,
-      existing: existing.value,
-      existingAlive: existing.value !== undefined && pidAlive({ pid: existing.value.pid }),
-      home,
-      logsDir: logsDir.value,
-      queuePath,
-      scope: scope.value,
-      threadReplyChannels: threadReplies.value,
-    });
-    if (plan.isErr()) {
-      logger.error({ msg: `${plan.error.message}; run \`slopweaver listen disarm\` first` });
-      return EXIT_EXPECTED_EMPTY;
-    }
-    printArmPlan({
-      home,
-      json: parsed.value.values["json"] === true,
-      nowMs: Date.now(),
-      plan: plan.value,
-    });
-    return EXIT_OK;
-  },
-});
+export const listenArmCommand = listenArmCommandOver({ ports: listenerPorts() });
+
+/**
+ * `listen arm` over the ports it is handed — the verb's body, so a test runs it over in-memory stores.
+ *
+ * @param ports the store ports, built once at the composition root
+ * @returns the run function
+ */
+export function listenArmCommandOver({ ports }: { ports: ListenerPorts }): CommandRun {
+  return defineCommand({
+    run: async (argv) => {
+      const parsed = parseListenArmArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
+      if (parsed.isErr()) {
+        return refuse({ errors: parsed.error, usage: LISTEN_ARM_USAGE });
+      }
+      const { home } = resolveTargets({ homeFlag: parsed.value.values["home"] });
+      const scope = parseListenScope({
+        channelsFlag: parsed.value.values["channels"],
+        dmOnly: parsed.value.values["dm-only"] === true,
+      });
+      if (scope.isErr()) {
+        return refuse({ errors: scope.error, usage: LISTEN_ARM_USAGE });
+      }
+      const threadReplies = parseThreadReplyChannels({ flag: parsed.value.values["thread-replies"] });
+      if (threadReplies.isErr()) {
+        return refuse({ errors: threadReplies.error, usage: LISTEN_ARM_USAGE });
+      }
+      const existing = readListenerArm({ home });
+      if (existing.isErr()) {
+        logger.error({ msg: existing.error.message });
+        return EXIT_ERROR;
+      }
+      const logsDir = listenerLogsDir({ home });
+      if (logsDir.isErr()) {
+        logger.error({ msg: logsDir.error.message });
+        return EXIT_ERROR;
+      }
+      const plan = planArm({
+        armId: randomUUID().slice(0, 8),
+        background: parsed.value.values["background"] === true,
+        existing: existing.value,
+        existingAlive: existing.value !== undefined && pidAlive({ pid: existing.value.pid }),
+        home,
+        logsDir: logsDir.value,
+        queue: true,
+        scope: scope.value,
+        threadReplyChannels: threadReplies.value,
+      });
+      if (plan.isErr()) {
+        logger.error({ msg: `${plan.error.message}; run \`slopweaver listen disarm\` first` });
+        return EXIT_EXPECTED_EMPTY;
+      }
+      await printArmPlan({
+        connections: ports.connections,
+        home,
+        json: parsed.value.values["json"] === true,
+        nowMs: Date.now(),
+        plan: plan.value,
+      });
+      return EXIT_OK;
+    },
+  });
+}
 
 /**
  * `slopweaver listen status` — report the liveness verdict.
@@ -216,56 +223,73 @@ export const listenArmCommand = defineCommand({
  * @param argv the full process argv
  * @returns the process exit code
  */
-export const listenStatusCommand = defineCommand({
-  run: (argv) => {
-    const parsed = parseListenStatusArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
-    if (parsed.isErr()) {
-      return refuse({ errors: parsed.error, usage: LISTEN_STATUS_USAGE });
-    }
-    const mode = listenStatusModeOf({ values: parsed.value.values });
-    if (mode.isErr()) {
-      return refuse({ errors: mode.error, usage: LISTEN_STATUS_USAGE });
-    }
-    const { home } = resolveTargets({ homeFlag: parsed.value.values["home"], queueFlag: undefined });
-    const nowMs = Date.now();
-    const { liveness, problems } = currentLiveness({ home, nowMs });
-    // Which COMMIT the loop is on is reported here as well as by `session standing`, because this is the verb
-    // the loop's own maintenance tick already calls: a gauge the loop has to remember to call separately is a
-    // gauge that goes unread, which is the whole failure in `live/standing/freshness.ts`'s header.
-    const fresh = loopFreshness({
-      deps: productionStandingInspectDeps(),
-      fallbackBin: undefined,
-      pid: "pid" in liveness ? liveness.pid : undefined,
-    });
-    const allProblems = [...problems, ...fresh.problems];
-    // A STALE loop exits 3 exactly as a DOWN one does, and for the same reason: `listen status || <act>` is the
-    // whole idiom, and a loop applying none of today's fixes is not a loop that should read as fine.
-    const verdictExit = listenStatusVerdictExit({
-      down: isListenerDown({ liveness }),
-      stale: fresh.freshness?.grade === "stale",
-    });
-    if (!mode.value.asJson) {
-      printListenStatusLines({ fresh, home, liveness, problems: allProblems });
-      return verdictExit;
-    }
-    const output = listenStatusJsonOutputOf({
-      document: listenStatusDocument({ fresh, home, liveness, nowMs, problems: allProblems }),
-      home,
-      nowMs,
-      recordReadingBy: mode.value.recordReadingBy,
-      recordedAtIso: new Date().toISOString(),
-    });
-    logger.out({ line: output.text });
-    return selfRecordedExit({
-      append: output.append,
-      onRefused: (error) => {
-        logger.error({ msg: `listen status: the reading was not recorded — ${error.message}` });
-      },
-      recordReading: (input) => recordReading({ ...input }),
-      verdictExit,
-    });
-  },
-});
+export const listenStatusCommand = listenStatusCommandOver({ ports: listenerPorts() });
+
+/**
+ * `listen status` over the ports it is handed.
+ *
+ * @param ports the store ports, built once at the composition root
+ * @returns the run function
+ */
+export function listenStatusCommandOver({ ports }: { ports: ListenerPorts }): CommandRun {
+  return defineCommand({
+    run: async (argv) => {
+      const parsed = parseListenStatusArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
+      if (parsed.isErr()) {
+        return refuse({ errors: parsed.error, usage: LISTEN_STATUS_USAGE });
+      }
+      const mode = listenStatusModeOf({ values: parsed.value.values });
+      if (mode.isErr()) {
+        return refuse({ errors: mode.error, usage: LISTEN_STATUS_USAGE });
+      }
+      const { home } = resolveTargets({ homeFlag: parsed.value.values["home"] });
+      const nowMs = Date.now();
+      const { liveness, problems } = currentLiveness({ home, nowMs });
+      // Which COMMIT the loop is on is reported here as well as by `session standing`, because this is the verb
+      // the loop's own maintenance tick already calls: a gauge the loop has to remember to call separately is a
+      // gauge that goes unread, which is the whole failure in `live/standing/freshness.ts`'s header.
+      const fresh = loopFreshness({
+        deps: productionStandingInspectDeps(),
+        fallbackBin: undefined,
+        pid: "pid" in liveness ? liveness.pid : undefined,
+      });
+      const allProblems = [...problems, ...fresh.problems];
+      // A STALE loop exits 3 exactly as a DOWN one does, and for the same reason: `listen status || <act>` is the
+      // whole idiom, and a loop applying none of today's fixes is not a loop that should read as fine.
+      const verdictExit = listenStatusVerdictExit({
+        down: isListenerDown({ liveness }),
+        stale: fresh.freshness?.grade === "stale",
+      });
+      if (!mode.value.asJson) {
+        printListenStatusLines({ fresh, home, liveness, problems: allProblems });
+        return verdictExit;
+      }
+      const output = listenStatusJsonOutputOf({
+        document: await listenStatusDocument({
+          arms: ports.arms,
+          fresh,
+          home,
+          liveness,
+          nowMs,
+          problems: allProblems,
+        }),
+        home,
+        nowMs,
+        recordReadingBy: mode.value.recordReadingBy,
+        recordedAtIso: new Date().toISOString(),
+      });
+      logger.out({ line: output.text });
+      return selfRecordedExit({
+        append: output.append,
+        onRefused: (error) => {
+          logger.error({ msg: `listen status: the reading was not recorded — ${error.message}` });
+        },
+        recordReading: (input) => recordReading({ ...input }),
+        verdictExit,
+      });
+    },
+  });
+}
 
 /**
  * Print `listen status`'s human rendering — split out of the verb so the branchiness of the rendering does not sit
@@ -301,8 +325,10 @@ function printListenStatusLines({
 }
 
 /**
- * The `--json` document: the supervisor's whole report, assembled from the three records on disk.
+ * The `--json` document: the supervisor's whole report, assembled from the arm record, the heartbeat and the arm
+ * journal. A journal the store will not give back is named in `problems` and reported with no events, never as one.
  *
+ * @param arms the store's arm journal
  * @param fresh the loop's measured tree freshness, and whatever could not be read
  * @param home the resolved state home, for the three record reads the report needs
  * @param liveness the already-judged verdict
@@ -310,31 +336,34 @@ function printListenStatusLines({
  * @param problems every signal problem, from both the liveness read and the freshness measurement
  * @returns the document, printed and recorded as one serialisation
  */
-function listenStatusDocument({
+async function listenStatusDocument({
+  arms,
   fresh,
   home,
   liveness,
   nowMs,
   problems,
 }: {
+  arms: ListenerArmPort;
   fresh: ReturnType<typeof loopFreshness>;
   home: string;
   liveness: ListenerLiveness;
   nowMs: number;
   problems: readonly string[];
-}): unknown {
+}): Promise<unknown> {
   const arm = readListenerArm({ home });
   const heartbeat = readListenerHeartbeat({ home });
-  const events = readListenerArmEvents({ home });
+  const journal = await arms.readAll({ home });
   const report = listenerReport({
     arm: arm.isOk() ? arm.value : undefined,
-    events: events.isOk() ? events.value : [],
+    events: journal.isOk() ? journal.value.events : [],
     heartbeat: heartbeat.isOk() ? heartbeat.value : undefined,
     liveness,
     nowMs,
     why: livenessLine({ liveness }),
   });
-  return { ...report, freshness: fresh.freshness, problems };
+  const journalProblems = journal.isErr() ? [`arm journal: ${journal.error.message}`] : [];
+  return { ...report, freshness: fresh.freshness, problems: [...problems, ...journalProblems] };
 }
 
 /**
@@ -363,21 +392,28 @@ function threadReplyLines({ home }: { home: string }): readonly string[] {
  * @param argv the full process argv
  * @returns the process exit code
  */
-export const listenSuperviseCommand = defineCommand({
-  run: (argv) => {
-    const parsed = parseListenSuperviseArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
-    if (parsed.isErr()) {
-      return refuse({ errors: parsed.error, usage: LISTEN_SUPERVISE_USAGE });
-    }
-    const { home, queuePath } = resolveTargets({
-      homeFlag: parsed.value.values["home"],
-      queueFlag: parsed.value.values["queue"],
-    });
-    const outcome = superviseTick({ home, queuePath });
-    printOutcome({ json: parsed.value.values["json"] === true, outcome });
-    return outcome.action === "escalate" || outcome.action === "held" ? EXIT_EXPECTED_EMPTY : EXIT_OK;
-  },
-});
+export const listenSuperviseCommand = listenSuperviseCommandOver({ ports: listenerPorts() });
+
+/**
+ * `listen supervise` over the ports it is handed.
+ *
+ * @param ports the store ports, built once at the composition root
+ * @returns the run function
+ */
+export function listenSuperviseCommandOver({ ports }: { ports: ListenerPorts }): CommandRun {
+  return defineCommand({
+    run: async (argv) => {
+      const parsed = parseListenSuperviseArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
+      if (parsed.isErr()) {
+        return refuse({ errors: parsed.error, usage: LISTEN_SUPERVISE_USAGE });
+      }
+      const { home } = resolveTargets({ homeFlag: parsed.value.values["home"] });
+      const outcome = await superviseTick({ arms: ports.arms, events: ports.events, home });
+      printOutcome({ json: parsed.value.values["json"] === true, outcome });
+      return outcome.action === "escalate" || outcome.action === "held" ? EXIT_EXPECTED_EMPTY : EXIT_OK;
+    },
+  });
+}
 
 /**
  * `slopweaver listen disarm` — clear the record.
@@ -385,39 +421,56 @@ export const listenSuperviseCommand = defineCommand({
  * @param argv the full process argv
  * @returns the process exit code
  */
-export const listenDisarmCommand = defineCommand({
-  run: (argv) => {
-    const parsed = parseListenDisarmArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
-    if (parsed.isErr()) {
-      return refuse({ errors: parsed.error, usage: LISTEN_DISARM_USAGE });
-    }
-    const { home } = resolveTargets({ homeFlag: parsed.value.values["home"], queueFlag: undefined });
-    const arm = readListenerArm({ home });
-    if (arm.isErr()) {
-      logger.error({ msg: arm.error.message });
-      return EXIT_ERROR;
-    }
-    if (arm.value === undefined) {
-      logger.out({ line: "nothing armed" });
+export const listenDisarmCommand = listenDisarmCommandOver({ ports: listenerPorts() });
+
+/**
+ * `listen disarm` over the ports it is handed.
+ *
+ * @param ports the store ports, built once at the composition root
+ * @returns the run function
+ */
+export function listenDisarmCommandOver({ ports }: { ports: ListenerPorts }): CommandRun {
+  return defineCommand({
+    run: async (argv) => {
+      const parsed = parseListenDisarmArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
+      if (parsed.isErr()) {
+        return refuse({ errors: parsed.error, usage: LISTEN_DISARM_USAGE });
+      }
+      const { home } = resolveTargets({ homeFlag: parsed.value.values["home"] });
+      const arm = readListenerArm({ home });
+      if (arm.isErr()) {
+        logger.error({ msg: arm.error.message });
+        return EXIT_ERROR;
+      }
+      if (arm.value === undefined) {
+        logger.out({ line: "nothing armed" });
+        return EXIT_OK;
+      }
+      const disarmedAtIso = new Date().toISOString();
+      const journalled = await ports.arms.append({
+        event: { armId: arm.value.armId, atIso: disarmedAtIso, kind: "disarmed", pid: arm.value.pid },
+        home,
+      });
+      if (journalled.isErr()) {
+        // An unjournalled disarm would be counted as a death by `listen reconcile`, so the arm record stays and the
+        // owner is told why instead of reading "cleared" over an arm nothing recorded stopping.
+        logger.error({ msg: journalled.error.message });
+        return EXIT_ERROR;
+      }
+      await publish({
+        event: listenerDisarmedEvent({ armId: arm.value.armId, atIso: disarmedAtIso, pid: arm.value.pid }),
+        events: ports.events,
+        home,
+      });
+      const cleared = clearListenerArm({ home });
+      if (cleared.isErr()) {
+        logger.error({ msg: cleared.error.message });
+        return EXIT_ERROR;
+      }
+      logger.out({
+        line: `cleared arm ${arm.value.armId} (pid ${String(arm.value.pid)}) — stop the process in the session that runs it`,
+      });
       return EXIT_OK;
-    }
-    const disarmedAtIso = new Date().toISOString();
-    appendListenerArmEvent({
-      event: { armId: arm.value.armId, atIso: disarmedAtIso, kind: "disarmed", pid: arm.value.pid },
-      home,
-    });
-    publish({
-      event: listenerDisarmedEvent({ armId: arm.value.armId, atIso: disarmedAtIso, pid: arm.value.pid }),
-      home,
-    });
-    const cleared = clearListenerArm({ home });
-    if (cleared.isErr()) {
-      logger.error({ msg: cleared.error.message });
-      return EXIT_ERROR;
-    }
-    logger.out({
-      line: `cleared arm ${arm.value.armId} (pid ${String(arm.value.pid)}) — stop the process in the session that runs it`,
-    });
-    return EXIT_OK;
-  },
-});
+    },
+  });
+}

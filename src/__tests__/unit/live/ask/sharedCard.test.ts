@@ -5,9 +5,9 @@
  * the newer message) and the earlier question it asked the bot to answer (the CHILD, dispatched from inside
  * the parent's turn). Ids are the incident's own; the channel is synthetic.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -21,7 +21,7 @@ import {
   parentCardFor,
   releasedCardKeys,
 } from "../../../../live/ask/sharedCard.js";
-import { askLifecyclePath } from "../../../../live/ask/store.js";
+import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 
 const THREAD = "1790137657.683209";
 const PARENT = { channel: "C1", messageTs: "1790146101.489459", threadTs: THREAD };
@@ -204,7 +204,7 @@ describe("parentCardFor", () => {
   });
 });
 
-describe("mayWriteCardOnDisk fails closed on a log it cannot read", () => {
+describe("mayWriteCardOnDisk fails closed on a ledger it cannot read", () => {
   const homes: string[] = [];
   afterEach(() => {
     for (const home of homes.splice(0)) {
@@ -214,38 +214,69 @@ describe("mayWriteCardOnDisk fails closed on a log it cannot read", () => {
   const freshHome = (): string => {
     const home = mkdtempSync(join(tmpdir(), "shared-card-"));
     homes.push(home);
-    mkdirSync(dirname(askLifecyclePath({ home })), { recursive: true });
     return home;
   };
 
-  it("lets the last-attached holder write and refuses the older one over a readable log", () => {
+  it("lets the last-attached holder write and refuses the older one over a readable ledger", async () => {
+    const { ledgers } = inMemoryAskLedgers({ seedAsks: RIDDEN.map((event) => askLifecycleEventLine({ event })) });
     const home = freshHome();
-    writeFileSync(askLifecyclePath({ home }), RIDDEN.map((event) => askLifecycleEventLine({ event })).join("\n"));
-    expect(mayWriteCardOnDisk({ askIdentity: CHILD, home, workingTs: CARD.workingTs })).toBe(true);
-    expect(mayWriteCardOnDisk({ askIdentity: PARENT, home, workingTs: CARD.workingTs })).toBe(false);
-  });
-
-  it("lets any ask write when there is no log at all", () => {
-    expect(mayWriteCardOnDisk({ askIdentity: PARENT, home: freshHome(), workingTs: CARD.workingTs })).toBe(true);
-  });
-
-  it("refuses the write when the log exists but cannot be read", () => {
-    const home = freshHome();
-    mkdirSync(askLifecyclePath({ home }));
-    expect(mayWriteCardOnDisk({ askIdentity: PARENT, home, workingTs: CARD.workingTs })).toBe(false);
-  });
-
-  it("leaves the card standing for a settle when the log exists but cannot be read", () => {
-    const home = freshHome();
-    mkdirSync(askLifecyclePath({ home }));
-    expect(cardStaysForAnotherAsk({ askIdentity: PARENT, home, what: "finalize", workingTs: CARD.workingTs })).toBe(
+    expect(await mayWriteCardOnDisk({ askIdentity: CHILD, asks: ledgers.asks, home, workingTs: CARD.workingTs })).toBe(
       true,
+    );
+    expect(await mayWriteCardOnDisk({ askIdentity: PARENT, asks: ledgers.asks, home, workingTs: CARD.workingTs })).toBe(
+      false,
     );
   });
 
-  it("lets the sole holder settle its card when there is no log at all", () => {
+  it("lets any ask write when the ledger is empty", async () => {
+    const { ledgers } = inMemoryAskLedgers();
     expect(
-      cardStaysForAnotherAsk({ askIdentity: PARENT, home: freshHome(), what: "finalize", workingTs: CARD.workingTs }),
+      await mayWriteCardOnDisk({
+        askIdentity: PARENT,
+        asks: ledgers.asks,
+        home: freshHome(),
+        workingTs: CARD.workingTs,
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses the write when the store cannot be reached", async () => {
+    const fake = inMemoryAskLedgers();
+    fake.asks.failNext({ code: "storeUnavailable" });
+    expect(
+      await mayWriteCardOnDisk({
+        askIdentity: PARENT,
+        asks: fake.ledgers.asks,
+        home: freshHome(),
+        workingTs: CARD.workingTs,
+      }),
+    ).toBe(false);
+  });
+
+  it("leaves the card standing for a settle when the store cannot be reached", async () => {
+    const fake = inMemoryAskLedgers();
+    fake.asks.failNext({ code: "storeUnavailable" });
+    expect(
+      await cardStaysForAnotherAsk({
+        askIdentity: PARENT,
+        asks: fake.ledgers.asks,
+        home: freshHome(),
+        what: "finalize",
+        workingTs: CARD.workingTs,
+      }),
+    ).toBe(true);
+  });
+
+  it("lets the sole holder settle its card when the ledger is empty", async () => {
+    const { ledgers } = inMemoryAskLedgers();
+    expect(
+      await cardStaysForAnotherAsk({
+        askIdentity: PARENT,
+        asks: ledgers.asks,
+        home: freshHome(),
+        what: "finalize",
+        workingTs: CARD.workingTs,
+      }),
     ).toBe(false);
   });
 });

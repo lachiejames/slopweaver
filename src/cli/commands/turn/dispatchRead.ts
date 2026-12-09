@@ -12,6 +12,7 @@ import { capturedAskFor } from "../../../live/ask/store.js";
 import { readProcessSnapshot } from "../../../live/standing/inspect.js";
 import { askIdentityFromDispatchId } from "../../../live/turn/dispatch.js";
 import { currentGenerationDispatchRecord, noDispatchRecordReason } from "../../../live/turn/dispatchStore.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import { withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -82,10 +83,12 @@ async function runSweep({
   home,
   nowIso,
   only,
+  stores,
 }: {
   home: string;
   nowIso: string | undefined;
   only: { readonly channel: string; readonly messageTs: string } | undefined;
+  stores: TurnStores;
 }): Promise<number> {
   // ONE reading of the process table for the whole sweep, taken here rather than per ask: `ps -ax` is not
   // free, and every ask in one pass is judged against one instant of the table anyway. Read eagerly rather
@@ -108,6 +111,7 @@ async function runSweep({
     },
     home,
     ...(only === undefined ? {} : { only }),
+    stores,
   });
 }
 
@@ -120,14 +124,17 @@ async function runSweep({
  * parse because a sweep FINALISES what it finds.
  *
  * @param home the resolved state home
+ * @param stores the turn stores, built once by the verb's composition root
  * @param values the parsed flags
  * @returns the process exit code
  */
 export async function runSweepMode({
   home,
+  stores,
   values,
 }: {
   home: string;
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
 }): Promise<number> {
   const nowIso = str({ key: "now", values });
@@ -142,35 +149,65 @@ export async function runSweepMode({
   const note = str({ key: "warn", values });
   const expectedDispatchedIso = str({ key: "warn-dispatched", values });
   if (note !== undefined || expectedDispatchedIso !== undefined) {
-    return runWitnessWarn({ expectedDispatchedIso, home, note, nowIso, only });
+    return runWitnessWarn({ expectedDispatchedIso, home, note, nowIso, only, stores });
   }
-  return runSweep({ home, nowIso, only });
+  return runSweep({ home, nowIso, only, stores });
 }
 
 /**
- * The `--poll <id>` mode: report live truth, never mutate anything.
+ * The `--poll <id>` mode: report live truth, never mutate anything. A store that cannot be read refuses rather
+ * than reporting a truth built on records it could not see.
  *
+ * @param dispatchId the dispatch token to poll
+ * @param home the resolved state home
+ * @param stores the turn stores, built once by the verb's composition root
  * @returns the process exit code
  */
-export async function runPoll({ dispatchId, home }: { dispatchId: string; home: string }): Promise<number> {
+export async function runPoll({
+  dispatchId,
+  home,
+  stores,
+}: {
+  dispatchId: string;
+  home: string;
+  stores: TurnStores;
+}): Promise<number> {
   const askIdentity = askIdentityFromDispatchId({ dispatchId });
   if (askIdentity === undefined) {
     return refuse({ code: EXIT_ERROR, errors: [`--poll "${dispatchId}" is not a token this build minted`] });
   }
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
+  const current = await currentGenerationDispatchRecord({ askIdentity, home, stores });
+  if (current.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [current.error.message] });
+  }
+  const record = current.value;
   if (record === undefined) {
+    const reason = await noDispatchRecordReason({ askIdentity, home, turnRecords: stores.turnRecords });
     return refuse({
       code: EXIT_ERROR,
-      errors: [`${noDispatchRecordReason({ askIdentity, home })} for --poll "${dispatchId}"`],
+      errors: [reason.isErr() ? reason.error.message : `${reason.value} for --poll "${dispatchId}"`],
     });
   }
-  const { truth } = await liveScreenRead({
+  const captured = await capturedAskFor({
+    asks: stores.askLedgers.asks,
+    channel: record.channel,
+    home,
+    messageTs: record.messageTs,
+  });
+  if (captured.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [captured.error.message] });
+  }
+  const read = await liveScreenRead({
     askIdentity: record,
     dispatchId,
     home,
-    notBeforeIso: capturedAskFor({ channel: record.channel, home, messageTs: record.messageTs })?.firstAnswer?.tsIso,
+    notBeforeIso: captured.value?.firstAnswer?.tsIso,
     session: record.session,
+    stores,
   });
-  logger.out({ line: JSON.stringify(truth) });
+  if (read.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [read.error.message] });
+  }
+  logger.out({ line: JSON.stringify(read.value.truth) });
   return EXIT_OK;
 }

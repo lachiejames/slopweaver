@@ -1,6 +1,6 @@
 # The supervisor stream
 
-One append-only file that every long-running Slopweaver surface publishes its state changes onto, and one
+One append-only store ledger that every long-running Slopweaver surface publishes its state changes onto, and one
 verb a supervisor reads it with. It exists so the supervisor is TOLD rather than made to ask.
 
 It exists because the supervisor session needs visibility into what the Slack socket is doing: its current state, and
@@ -120,7 +120,7 @@ verb any session may tick must not be able to leave the bot deliberately DOWN. S
 alone, and a `died` whose journal entry carries `discovery: "reconciled"` is one of those: the outage is
 real and already over by the time it appears. `listen supervise` still publishes both halves, in order.
 
-## Why this is Slopweaver's own file, not a publication into cmux's stream
+## Why this is Slopweaver's own stream, not a publication into cmux's
 
 The alternative was real, and it was measured before it was rejected, on cmux 0.64.22, through
 `src/cmux/socket.ts`'s own client rather than a raw `cmux` call:
@@ -139,27 +139,31 @@ So this is not a preference between two workable designs: publishing into cmux's
 it with. What cmux's stream keeps is its own job — agent hook firings — and a supervisor reads both
 (`slopweaver cmux events` for one, `slopweaver events tail` for the other).
 
-## The cursor is a byte offset
+## The cursor is a seq
 
-Every publisher appends concurrently — the listener's death-watch tick, a standing-session check, a `slopweaver
-refresh` finishing its run, a machine reading, a merge hold. A monotonic sequence number would need one of them to
-read another's last line before writing its own, and two ticks that read the same last line assign the same
-number. A byte offset needs **no write-side coordination at all** — the file is append-only, so a line's
-offset never moves.
+The stream is the store's `supervisor-events` ledger (`ledger_line`, one row per event line). Every publisher
+appends concurrently — the listener's death-watch tick, a standing-session check, a `slopweaver refresh` finishing
+its run, a machine reading, a merge hold — and the database hands each line its `seq` as the insert commits, so
+no publisher reads another's last line before writing its own.
 
 Three properties follow, and each is load-bearing:
 
-- **Only whole lines are consumed.** A reader stops at the last newline it can see and reports THAT offset,
-  never the end of file, so a cursor can never land inside a record another process is still writing.
-- **A shrunken file is a `gap`, said out loud.** If the stream is shorter than a reader's recorded offset it
-  was truncated or replaced; the read restarts from zero and says so, rather than resuming at a byte that now
-  means something else.
+- **Only committed lines are read.** A seq exists only once its line committed, so a cursor can never land
+  inside a record another process is still writing.
+- **A position past the end is a `gap`, said out loud.** If a reader's recorded seq is past the ledger's
+  highest, the store under it was reset; the read restarts from the beginning and says so (exit 3), rather than
+  waiting for a seq that will never come.
 - **The cursor advances only past what was consumed.** A `--limit` drain resumes at the first event it did not
   reach — the same defect `cmux events` had to fix in its own drain, where a cursor advanced to the live edge
   and silently skipped ~1,800 events nobody had seen.
 
-Each `--cursor <name>` is an independent position under `$SLOPWEAVER_HOME/live/events/cursors/`, so a sweep
-and an ad-hoc drain never fight over one.
+Each `--cursor <name>` is an independent row of the `supervisor-event-cursors` keyed register, written by one
+compare-and-set that is never retried, so a sweep and an ad-hoc drain never fight over one.
+
+The retired `$SLOPWEAVER_HOME/live/events/stream.jsonl` and its byte-offset cursors (`live/events/cursors/`) are
+imported ONCE, in one transaction: every line verbatim, and each cursor's offset turned into the seq of the last
+line it had read (`src/events/supervisorEventHomeImport.ts`). After that the files are read by nothing; a store
+that cannot be reached is a refusal, never a file read.
 
 ## The stream says "look now"; `listen status` says what it is NOW
 
@@ -180,7 +184,7 @@ sweep reported, so the reader knows to open that sweep's `failures` rather than 
 
 ## Two files, on purpose
 
-The listener's arm journal (`live/listener/arms.jsonl`) and this stream are not the same thing wearing two
+The listener's arm journal (the `listener-arms` ledger) and this stream are not the same thing wearing two
 hats:
 
 - **`arms.jsonl` is a DECISION INPUT.** `rearmDecision` counts its deaths and `escalationStanding` reads its
@@ -191,19 +195,20 @@ hats:
 
 ## A publish never sinks the work it describes
 
-Every emitter calls `publishSupervisorEvent`, which returns a failure sentence rather than throwing, and every
-caller narrates it and carries on. A death-watch tick that refused to journal a death because a notification
-file was unwritable would be strictly worse than one that carried on.
+Every emitter calls `publishSupervisorEvent` with the stream's port (`supervisorEventPort()`, required at each
+composition root), which returns a failure sentence rather than throwing, and every caller narrates it and
+carries on. A death-watch tick that refused to journal a death because the store was down would be strictly
+worse than one that carried on.
 
 ## Where it lives
 
-- **`src/events/`** — the event model, the resumable cursor, and the append-only store.
-  `event.ts` is pure: no filesystem, no clock.
+- **`src/events/`** — the event model, the cursor rules, and the store port (`store.ts`, over the
+  `supervisor-events` ledger and `supervisor-event-cursors` register). `event.ts` is pure: no I/O, no clock.
 - **`src/supervisor/session.ts`**, for this stream — the opaque identity of the visible host that owns a turn
   (`claude-code`, `codex`, or the operator-named `explicit` boundary with no model behind it). It proves a
   visible session exists; it is not a shareable deep link.
 
-Slopweaver owns this file rather than publishing onto cmux's own stream, and that was measured before it was
+Slopweaver owns this stream rather than publishing onto cmux's own, and that was measured before it was
 chosen: of the 303 v2 methods cmux exposes, **not one publishes an arbitrary event onto `events.stream`**.
 The nearest neighbours write into the owner's UI feed and notification centre — chrome the owner reads,
 not a machine transport.

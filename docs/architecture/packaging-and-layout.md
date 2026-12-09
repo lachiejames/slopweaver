@@ -226,7 +226,7 @@ src/sweep/              # `sweep` — which board rows no longer earn their keep
                         #   each carries (`sweep board`), closed or settled one row at a time through the
                         #   register's own verb (`sweep apply`), and journalled so what it took stays findable
                         #   (`sweep list`)
-src/syncRun/            # the sync-run ledger: one run file per source a `refresh` fetches, and its fold
+src/syncRun/            # the sync-run ledger: one store stream per source a `refresh` fetches, and its fold
 src/talk/               # `talk` — the console voice: composing its ChatGPT-plan call, the bounded reads of
                         #   this checkout and the board it answers from, and relaying the owner's spoken steer
                         #   to the board — and, when asked, into the supervisor chat

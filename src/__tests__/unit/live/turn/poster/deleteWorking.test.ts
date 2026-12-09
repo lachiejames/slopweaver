@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { liveTurnPoster, NO_MENTIONS } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import {
   CARD_CHROME,
@@ -21,6 +22,7 @@ describe("liveTurnPoster — deleteWorking deletes the static frame directly", (
   it("deletes without touching any stream method", async () => {
     const log: Recorded[] = [];
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,
@@ -46,6 +48,7 @@ describe("liveTurnPoster — deleteWorking deletes the static frame directly", (
   it("reports false when the delete itself fails, so the caller can fall back", async () => {
     const log: Recorded[] = [];
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

@@ -17,6 +17,7 @@ import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { StartedChecklist } from "../../../live/ask/checklist.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import type { FailedEvent } from "../../../live/ask/lifecycleEvents.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
@@ -25,6 +26,7 @@ import { askSessionPlan } from "../../../live/turn/askSessionPlan.js";
 import { dispatchIdOf, sameSlackWorkspace } from "../../../live/turn/dispatch.js";
 import type { FreshSessionLaunched, FreshSessionLaunchFailure } from "../../../live/turn/freshSession.js";
 import type { RoutingJudgementInput } from "../../../live/turn/judgement.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import {
   executeTier,
   type FreshVisibleSessionRef,
@@ -148,14 +150,16 @@ async function launchAndInterpret({
   home,
   leaseExpiresAt,
   plan,
+  stores,
 }: {
   askIdentity: AskIdentity;
-  beforeDelivery: (options: { readonly session: FreshVisibleSessionRef }) => Result<void, string>;
+  beforeDelivery: (options: { readonly session: FreshVisibleSessionRef }) => Promise<Result<void, string>>;
   briefPath: string;
   harness: HarnessName;
   home: string;
   leaseExpiresAt: string;
   plan: VisibleSessionPlan;
+  stores: TurnStores;
 }): Promise<FreshLaunchInterpretation> {
   const seen: { launch: Result<FreshSessionLaunched, FreshSessionLaunchFailure> | undefined } = { launch: undefined };
   const deps: TierDeps = {
@@ -185,11 +189,15 @@ async function launchAndInterpret({
   }
   const launch = seen.launch;
   if (result.kind === "failed" && launch?.isErr() === true) {
-    return { code: await recordLaunchFailure({ askIdentity, failed: launch.error, home }), kind: "refused" };
+    return { code: await recordLaunchFailure({ askIdentity, failed: launch.error, home, stores }), kind: "refused" };
   }
   if (result.kind === "failed") {
-    appendAskLifecycleEvent({ event: failedEvent({ askIdentity, reason: result.reason }), home });
-    return refusedWith({ error: TurnCommandErrors.upstreamRefused({ reasons: [result.reason] }) });
+    const appended = await appendAskLifecycleEvent({
+      asks: stores.askLedgers.asks,
+      event: failedEvent({ askIdentity, reason: result.reason }),
+      home,
+    });
+    return refusedWith({ error: withUnrecorded({ reasons: [result.reason], recorded: appended }) });
   }
   if (result.kind !== "dispatched" || launch === undefined || launch.isErr()) {
     return refusedWith({ error: TurnCommandErrors.dispatchInvariantBroken({ kind: "wrong-tier" }) });
@@ -213,33 +221,63 @@ function refusedWith({ error }: { error: TurnCommandError }): { readonly kind: "
  * @param askIdentity the ask being dispatched
  * @param failed the failure, the session it had prepared, and whether its record was written
  * @param home the resolved state home
+ * @param stores the turn stores the failure is recorded in
  * @returns the exit code of the refusal printed
  */
 async function recordLaunchFailure({
   askIdentity,
   failed,
   home,
+  stores,
 }: {
   askIdentity: AskIdentity;
   failed: FreshSessionLaunchFailure;
   home: string;
+  stores: TurnStores;
 }): Promise<number> {
   const { failure, prepared, recorded } = failed;
   if (!recorded || prepared === undefined) {
-    appendAskLifecycleEvent({ event: failedEvent({ askIdentity, reason: failure.message }), home });
-    return refusedWith({ error: TurnCommandErrors.upstreamRefused({ reasons: [failure.message] }) }).code;
+    const appended = await appendAskLifecycleEvent({
+      asks: stores.askLedgers.asks,
+      event: failedEvent({ askIdentity, reason: failure.message }),
+      home,
+    });
+    return refusedWith({ error: withUnrecorded({ reasons: [failure.message], recorded: appended }) }).code;
   }
-  const unsent = TurnCommandErrors.workerPickupUnsent({ cause: failure.message });
+  const unsent = `the pickup command was not delivered: ${failure.message}`;
   if (launchLeftSessionOpen({ failure })) {
-    recordDispatchUnwitnessed({ askIdentity, home, session: prepared });
-    return refusedWith({ error: unsent }).code;
+    const appended = await recordDispatchUnwitnessed({ askIdentity, home, session: prepared, stores });
+    return appended.isErr()
+      ? refusedWith({ error: withUnrecorded({ reasons: [unsent], recorded: appended }) }).code
+      : refusedWith({ error: TurnCommandErrors.workerPickupUnsent({ cause: failure.message }) }).code;
   }
-  await recordDispatchNeverLanded({
+  const appended = await recordDispatchNeverLanded({
     askIdentity,
     home,
     reason: `the pickup command was not delivered into ${sessionWhere({ session: prepared })}`,
+    stores,
   });
-  return refusedWith({ error: unsent }).code;
+  return appended.isErr()
+    ? refusedWith({ error: withUnrecorded({ reasons: [unsent], recorded: appended }) }).code
+    : refusedWith({ error: TurnCommandErrors.workerPickupUnsent({ cause: failure.message }) }).code;
+}
+
+/**
+ * The refusal for a failure, naming the ask-ledger append that could not record it when that failed too.
+ *
+ * @param reasons the failure's own lines
+ * @param recorded the append's outcome
+ * @returns the refusal
+ */
+function withUnrecorded({
+  reasons,
+  recorded,
+}: {
+  reasons: readonly string[];
+  recorded: Result<void, AskLedgerError>;
+}): TurnCommandError {
+  const unrecorded = recorded.isErr() ? [`and it was not recorded: ${recorded.error.message}`] : [];
+  return TurnCommandErrors.upstreamRefused({ reasons: [...reasons, ...unrecorded] });
 }
 
 /**
@@ -260,6 +298,7 @@ async function recordLaunchFailure({
  * @param dispatchId the already-minted dispatch id, for the lines this prints on success
  * @param home the resolved state home
  * @param launched the opened, already-recorded session and how its pickup's delivery ended
+ * @param stores the turn stores the outcome is recorded in
  * @returns the process exit code
  */
 async function confirmDispatchLanded({
@@ -268,25 +307,31 @@ async function confirmDispatchLanded({
   dispatchId,
   home,
   launched,
+  stores,
 }: {
   askIdentity: AskIdentity;
   card: StartedChecklist;
   dispatchId: string;
   home: string;
   launched: FreshSessionLaunched;
+  stores: TurnStores;
 }): Promise<number> {
   const { delivery, session } = launched;
   const phantom = await phantomReasonFor({ checkTruth: realVisibleSessionTruthCheck(), session });
   if (phantom !== undefined) {
-    await recordDispatchNeverLanded({ askIdentity, home, reason: phantom });
-    return refuse({ code: EXIT_ERROR, errors: [`the dispatch did not land: ${phantom}`] });
+    const recorded = await recordDispatchNeverLanded({ askIdentity, home, reason: phantom, stores });
+    const unrecorded = recorded.isErr() ? [`and it was not recorded: ${recorded.error.message}`] : [];
+    return refuse({ code: EXIT_ERROR, errors: [`the dispatch did not land: ${phantom}`, ...unrecorded] });
   }
   // The truth check above already ran and found a session, so an unwitnessed delivery here is exactly the
   // ambiguous case: something IS in that session, and only the pickup's arrival is unproven.
   if (delivery.kind === "unwitnessed") {
     // Whose delivery record the sweep reconciles an unwitnessed pickup against, possessive.
     const deliveryRecordOwner = session.harness === "app" ? "the desktop app's" : "cmux's";
-    recordDispatchUnwitnessed({ askIdentity, home, session });
+    const recorded = await recordDispatchUnwitnessed({ askIdentity, home, session, stores });
+    if (recorded.isErr()) {
+      return refuse({ code: EXIT_ERROR, errors: [`dispatch-unwitnessed was not recorded: ${recorded.error.message}`] });
+    }
     logger.error({
       msg:
         `turn dispatch: nothing witnessed the pickup command arriving in ${session.handle}, its ` +
@@ -352,6 +397,7 @@ async function freshSessionPlan({
  * @param leaseExpiresAt the freshly minted lease this dispatch is recorded under
  * @param question the ask's own question text, for the session's pickup instructions
  * @param routingInput the brief's routing input, carried into the durable dispatch record
+ * @param stores the turn stores the dispatch is recorded in
  * @param userId the asking user's id, for the session's pickup instructions
  * @returns the process exit code
  */
@@ -365,6 +411,7 @@ export async function handleFreshVisibleSession({
   leaseExpiresAt,
   question,
   routingInput,
+  stores,
   userId,
 }: {
   askIdentity: AskIdentity;
@@ -376,6 +423,7 @@ export async function handleFreshVisibleSession({
   leaseExpiresAt: string;
   question: string;
   routingInput: RoutingJudgementInput;
+  stores: TurnStores;
   userId: string;
 }): Promise<number> {
   const askPermalink = await resolveAskPermalinkOrRefuse({ askIdentity, home });
@@ -392,26 +440,30 @@ export async function handleFreshVisibleSession({
     // Write the durable record BEFORE the pickup is sent — a fast fresh agent may otherwise act on a verified
     // pickup prompt before its own dispatch record exists (P3's boot-vs-delivery race). The launcher runs this at
     // the address it prepared the session at, and delivers nothing if it fails.
-    beforeDelivery: ({ session }) =>
-      recordFreshDispatch({
-        askIdentity,
-        askPermalink: askPermalink.value,
-        briefPath,
-        decision,
-        dispatchId,
-        home,
-        leaseExpiresAt,
-        routingInput,
-        session,
-      }).mapErr((error) => error.message),
+    beforeDelivery: async ({ session }) =>
+      (
+        await recordFreshDispatch({
+          askIdentity,
+          askPermalink: askPermalink.value,
+          briefPath,
+          decision,
+          dispatchId,
+          home,
+          leaseExpiresAt,
+          routingInput,
+          session,
+          stores,
+        })
+      ).mapErr((error) => error.message),
     briefPath,
     harness,
     home,
     leaseExpiresAt,
     plan: planned.value,
+    stores,
   });
   if (outcome.kind === "refused") {
     return outcome.code;
   }
-  return confirmDispatchLanded({ askIdentity, card, dispatchId, home, launched: outcome.launched });
+  return confirmDispatchLanded({ askIdentity, card, dispatchId, home, launched: outcome.launched, stores });
 }

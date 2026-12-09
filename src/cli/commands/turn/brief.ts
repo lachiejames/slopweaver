@@ -18,10 +18,12 @@ import { existsSync } from "node:fs";
 import { type OwnerDirectivePort, ownerDirectivePort } from "../../../judgement/ownerDirectivePort.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
+import { type SlackAskLedgers, slackAskLedgers } from "../../../live/ask/ports.js";
 import { renderCapabilityContracts } from "../../../live/turn/briefCapabilityContracts.js";
 import type { TurnInvocationMode } from "../../../live/turn/judgement.js";
 import { loadJudgementProfile } from "../../../live/turn/judgementProfileStore.js";
 import { routingInputForTurn } from "../../../live/turn/routingContext.js";
+import { type WitnessJournalPort, witnessJournalPort } from "../../../live/witness/journalStore.js";
 import { censusLinesFor } from "../../../route/censusReadings.js";
 import type { SkippedCapability, SourceCapability } from "../../../route/profile.js";
 import { loadCapabilityProfile } from "../../../route/profileStore.js";
@@ -112,29 +114,45 @@ export function visibleSessionHostOfFlags({
 }
 
 /**
- * Run the brief verb over the store's owner-judgement port — the composition root.
+ * Run the brief verb over the store's ports — the composition root.
  *
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
 export async function runTurnBrief(argv: readonly string[]): Promise<number> {
-  return runTurnBriefWith({ argv, ownerJudgement: ownerDirectivePort() });
+  return runTurnBriefWith({
+    argv,
+    askLedgers: slackAskLedgers(),
+    ownerJudgement: ownerDirectivePort(),
+    witnessJournal: witnessJournalPort(),
+  });
 }
 
-/** One turn-brief run: the FULL process argv, and the door the owner's active directives are read through. */
+/** One turn-brief run: the FULL process argv, and the ports the brief reads and records through. */
 interface TurnBriefRequest {
   readonly argv: readonly string[];
+  /** The ask ledgers: the captured event, the recovered question and card, and both ignore registries. */
+  readonly askLedgers: SlackAskLedgers;
   readonly ownerJudgement: OwnerDirectivePort;
+  /** The witness journal, read for whether `witness help` opened this ask or its thread stood the bot down. */
+  readonly witnessJournal: WitnessJournalPort;
 }
 
 /**
- * Run the brief verb over an injected owner-judgement port, so a test reaches no store.
+ * Run the brief verb over injected ports, so a test reaches no store.
  *
  * @param argv the FULL process argv, as {@link runTurnBrief} receives it
+ * @param askLedgers the captured event, the recovered question and card, and both ignore registries
  * @param ownerJudgement the door the owner's active directives are read through
+ * @param witnessJournal read for whether `witness help` opened this ask or its thread stood the bot down
  * @returns the process exit code
  */
-export async function runTurnBriefWith({ argv, ownerJudgement }: TurnBriefRequest): Promise<number> {
+export async function runTurnBriefWith({
+  argv,
+  askLedgers,
+  ownerJudgement,
+  witnessJournal,
+}: TurnBriefRequest): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_BRIEF_USAGE });
@@ -153,7 +171,7 @@ export async function runTurnBriefWith({ argv, ownerJudgement }: TurnBriefReques
   if (values["contracts"] === true) {
     return printCapabilityContracts({ home, values });
   }
-  const target = await admittedTargetOrRefusal({ home, values });
+  const target = await admittedTargetOrRefusal({ askLedgers, home, values });
   if ("code" in target) {
     return target.code;
   }
@@ -162,7 +180,16 @@ export async function runTurnBriefWith({ argv, ownerJudgement }: TurnBriefReques
     logger.error({ msg: execution.error });
     return EXIT_USAGE;
   }
-  return compose({ home, host: execution.host, mode: execution.mode, ownerJudgement, target, values });
+  return compose({
+    askLedgers,
+    home,
+    host: execution.host,
+    mode: execution.mode,
+    ownerJudgement,
+    target,
+    values,
+    witnessJournal,
+  });
 }
 
 /**
@@ -344,19 +371,23 @@ function overwriteOfStartedBriefRefusal({
 
 /** Build the brief, write it, print it — no world model is loaded here, or by anything a live turn calls. */
 async function compose({
+  askLedgers,
   home,
   host,
   mode,
   ownerJudgement,
   target,
   values,
+  witnessJournal,
 }: {
+  askLedgers: SlackAskLedgers;
   home: string;
   host: VisibleSessionHost;
   mode: TurnInvocationMode;
   ownerJudgement: OwnerDirectivePort;
   target: BriefTarget;
   values: Readonly<Record<string, string | boolean>>;
+  witnessJournal: WitnessJournalPort;
 }): Promise<number> {
   const started = startedFromFlags({ values });
   if ("error" in started) {
@@ -364,7 +395,7 @@ async function compose({
     logger.error({ msg: TURN_BRIEF_USAGE });
     return EXIT_USAGE;
   }
-  const reconciledStarted = resolvedStarted({ flagsStarted: started.started, home, target });
+  const reconciledStarted = await resolvedStarted({ asks: askLedgers.asks, flagsStarted: started.started, home, target });
   if (reconciledStarted.isErr()) {
     logger.error({ msg: reconciledStarted.error.message });
     return EXIT_ERROR;
@@ -392,6 +423,7 @@ async function compose({
     return EXIT_ERROR;
   }
   return writeAndRenderBrief({
+    askLedgers,
     home,
     path,
     ridesOn: rides.ridesOn,
@@ -400,6 +432,7 @@ async function compose({
     startedRef,
     target,
     unavailableCapabilities: judgementInput.unavailableCapabilities,
+    witnessJournal,
   });
 }
 

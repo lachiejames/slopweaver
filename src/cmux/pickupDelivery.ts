@@ -180,7 +180,7 @@ export async function deliverPickupCommand({
   workspace: SpawnWorkspace;
   resolvePickup?: PickupCommandResolver;
 }): Promise<Result<{ readonly pickupCommand: string; readonly delivery: PickupDelivery }, SpawnFailureDetail>> {
-  const pickup = resolvePickup({ workspace });
+  const pickup = await resolvePickup({ workspace });
   if (pickup.isErr()) {
     return err({ reason: pickup.error });
   }

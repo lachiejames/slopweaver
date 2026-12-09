@@ -9,15 +9,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { FleetCeilingReport } from "../../../../../../capacity/seatCeiling.js";
-import { ok, unwrap } from "../../../../../../lib/result.js";
+import { ok } from "../../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../../../../live/automation/definition.js";
 import { failureFindingSlug } from "../../../../../../live/automation/failureHold.js";
 import type { FleetCeilingDelivery } from "../../../../../../live/automation/fleetCeilingReport.js";
-import { readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
 import { measuredFleetCeilingReport } from "../../../../../fleetCeilingReportFixture.js";
 import { runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { argvFor } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, removeHomes, storedSlot } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -74,7 +73,7 @@ describe("recipe run-due — a broken fleet-ceiling measurement", () => {
     expect(first.deliveries.map((delivery) => [delivery.ask, delivery.brokenReason])).toEqual([
       [null, "the plans' ceiling could not be measured, plan-three has no seven-day sample whose reset is still ahead"],
     ]);
-    const attempt = unwrap(readSlotAttempt({ home, recipeId: "fleet-ceiling-weekly", slotIso: SLOT }));
+    const attempt = await storedSlot({ home, recipeId: "fleet-ceiling-weekly", slotIso: SLOT });
     expect(attempt!.outcome!.kind).toBe("failed");
     const finding = failureFindingSlug({ attempt: 1, recipeId: "fleet-ceiling-weekly", slotIso: SLOT });
     expect(first.registered.length).toBe(1);

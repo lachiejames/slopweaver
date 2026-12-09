@@ -14,8 +14,10 @@ import { sessionProbePlatform } from "../../../hand/sessionProbes.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import { type AskIdentity, askIdentityOf } from "../../../live/ask/identity.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { appendProgressLogEvent } from "../../../live/turn/progressLog.js";
 import type { ProgressReachEvent } from "../../../live/turn/progressReach.js";
+import type { TurnRecordError } from "../../../live/turn/turnRecordErrors.js";
 import { hostOf } from "../../../monitor/resyncSignedOut.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -39,8 +41,12 @@ export interface ReachDeps {
     inputs: BlockInputs;
     values: Readonly<Record<string, string | boolean>>;
   }) => Promise<number>;
-  /** Write the receipt onto the turn's progress log. */
-  readonly record: (input: { askIdentity: AskIdentity; event: ProgressReachEvent; home: string }) => void;
+  /** Write the receipt onto the turn's progress log; a store that refuses it is the verb's error exit. */
+  readonly record: (input: {
+    askIdentity: AskIdentity;
+    event: ProgressReachEvent;
+    home: string;
+  }) => Promise<Result<void, TurnRecordError>>;
 }
 
 /**
@@ -65,9 +71,18 @@ export function parseTurnReachArgs({ rest }: { rest: readonly string[] }): Resul
  *
  * @param rest the argv tail after `turn reach`
  * @param deps the visit, the block and the receipt write
+ * @param stores the turn records and the ask ledgers the card gate reads
  * @returns the process exit code
  */
-export async function reachTurn({ rest, deps }: { rest: readonly string[]; deps: ReachDeps }): Promise<number> {
+export async function reachTurn({
+  rest,
+  deps,
+  stores,
+}: {
+  rest: readonly string[];
+  deps: ReachDeps;
+  stores: TurnStores;
+}): Promise<number> {
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_REACH_USAGE });
     return EXIT_OK;
@@ -81,7 +96,7 @@ export async function reachTurn({ rest, deps }: { rest: readonly string[]; deps:
     return refuseWith({ code: EXIT_USAGE, errors: origins.error, usage: TURN_REACH_USAGE });
   }
   const values = parsed.value.values;
-  const gated = cardEditContext({ usage: TURN_REACH_USAGE, values, verb: "turn reach" });
+  const gated = await cardEditContext({ stores, usage: TURN_REACH_USAGE, values, verb: "turn reach" });
   if ("code" in gated) {
     return gated.code;
   }
@@ -177,11 +192,15 @@ async function actOnReach({
     logger.out({ line: "dry run — every origin is signed in; no receipt was written." });
     return EXIT_OK;
   }
-  deps.record({
+  const recorded = await deps.record({
     askIdentity,
     event: { askIdentity, kind: "reach", origins: plan.origins, tsIso: new Date().toISOString() },
     home,
   });
+  if (recorded.isErr()) {
+    logger.error({ msg: `turn reach: every origin is signed in, but the receipt was not written — ${recorded.error.message}` });
+    return EXIT_ERROR;
+  }
   return EXIT_OK;
 }
 
@@ -197,15 +216,17 @@ function observedOf({ observation }: { observation: ReachObservation }): string 
  * @returns the process exit code
  */
 export async function runTurnReach(argv: readonly string[]): Promise<number> {
+  // The composition root: one set of stores for the gate, the block and the receipt.
+  const stores = turnStores();
   return reachTurn({
     deps: {
-      block: ({ inputs, values }) => blockTurn({ inputs, values }),
+      block: ({ inputs, values }) => blockTurn({ inputs, stores, values }),
       browserSession: liveRecheckProbes().browserSession,
-      record: ({ askIdentity, event, home }) => {
-        appendProgressLogEvent({ askIdentity, event, home });
-      },
+      record: ({ askIdentity, event, home }) =>
+        appendProgressLogEvent({ askIdentity, event, home, turnRecords: stores.turnRecords }),
     },
     rest: argv.slice(VERB_ARG_OFFSET),
+    stores,
   });
 }
 

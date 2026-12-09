@@ -222,7 +222,7 @@ export async function runInvestigateRow({
   if ("outcome" in settled) {
     return settled.outcome;
   }
-  notePosting({
+  await notePosting({
     channel: plan.value.channel,
     deps,
     home,

@@ -13,7 +13,9 @@
  * The owner's record is resolved BEFORE the lock, so a slow transcript read never holds every hold writer up. The row
  * is then judged WITHOUT the lock, because taking it writes lock state into the home: a refusal, a row already in that
  * state and a dry run end there having written nothing. Only a switch that will write takes the lock, and everything
- * the write depends on — the retirement registry, the store's view of the file, the file itself — is re-read under it. The definition is written FIRST and the journal appended SECOND: the definition is the state,
+ * the write depends on — the retirement registry, the definitions register, the row itself — is re-read under it, and the
+ * row is written by ONE compare-and-set on the revision that read returned. The definition is written FIRST and the
+ * journal appended SECOND: the definition is the state,
  * and a journal line for a write that never landed would be a false record. An append that fails after the write
  * exits 1 and says the switch landed unjournalled, so a reader is never left believing the journal is whole.
  *
@@ -39,6 +41,7 @@ import {
   recipeBoardOf,
   withFindingState,
 } from "../../../live/automation/failureHoldStore.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { readAutomationRetirements, retiredRecipeIds } from "../../../live/automation/retirementStore.js";
 import {
   type AutomationSwitch,
@@ -52,11 +55,11 @@ import {
 } from "../../../live/automation/rowSwitch.js";
 import {
   appendAutomationSwitch,
+  type RawDefinitionRead,
   readDefinitionForSwitch,
   writeDefinitionEnabled,
 } from "../../../live/automation/rowSwitchStore.js";
 import { acquireWaitingLock } from "../../../live/automation/waitingLock.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -76,6 +79,8 @@ export interface SwitchDeps {
   readonly writeDiagnostic: (line: string) => void;
   /** The owner's record's whole text at one anchor, or why it could not be read. */
   readonly readRecord: (options: { readonly anchor: string; readonly home: string }) => Result<string, string>;
+  /** Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -87,6 +92,7 @@ export interface SwitchDeps {
 export function productionSwitchDeps(): SwitchDeps {
   return {
     now: () => new Date().toISOString(),
+    recipe: recipeStorePorts(),
     readRecord: ({ anchor, home }) =>
       resolveRawWords({ anchor, home, projectsDir: join(claudeHomeDir(), "projects") })
         .mapErr((error) => error.message)
@@ -117,59 +123,69 @@ function afterLine({
   return "`automation due` then reads it OFF · disabled";
 }
 
-/** The canonical file to write, judged under the lock against the registry and the store. */
-function lockedTarget({
+/** Whether the row may be switched at all, judged under the lock against the registry and the store. */
+async function lockedTarget({
   home,
   recipeId,
+  recipe,
 }: {
   readonly home: string;
   readonly recipeId: string;
-}): Result<string, AutomationSwitchRuleError> {
-  const retirements = readAutomationRetirements({ home });
+  readonly recipe: RecipeStorePorts;
+}): Promise<Result<string, string>> {
+  const retirements = await readAutomationRetirements({ home, retirements: recipe.retirements });
   if (retirements.isErr()) {
-    return err(AutomationSwitchRuleErrors.retirementsUnreadable({ detail: retirements.error.message }));
+    return err(AutomationSwitchRuleErrors.retirementsUnreadable({ detail: retirements.error.message }).message);
   }
-  const store = loadRecipeDefinitions({ board: null, directory: stateHomePaths({ home }).live.recipe.definitionsDir });
+  const store = await loadRecipeDefinitions({ board: null, definitions: recipe.definitions, home });
+  if (store.isErr()) {
+    return err(store.error.message);
+  }
   return switchTarget({
-    definitionFiles: store.definitionFiles,
-    definitionIds: store.definitions.map((definition) => definition.recipeId),
+    definitionFiles: store.value.definitionFiles,
+    definitionIds: store.value.definitions.map((definition) => definition.recipeId),
     recipeId,
-    rejected: store.rejected.map((rejection) => ({ file: rejection.file, why: rejection.error.message })),
+    rejected: store.value.rejected.map((rejection) => ({ file: rejection.file, why: rejection.error.message })),
     retired: retiredRecipeIds({ retirements: retirements.value.retirements }).has(recipeId),
-  }).map((file) => join(stateHomePaths({ home }).live.recipe.definitionsDir, file));
+  }).mapErr((error: AutomationSwitchRuleError) => error.message);
 }
 
 /** What an unlocked read answers when the switch WOULD write: take the lock and judge it all again under it. */
 const WRITE_OWED = "write-owed";
 
-/** Every read a switch's verdict depends on: the file, the object it holds, the row it parses to, and the plan. */
+/** Every read a switch's verdict depends on: the row as read (object, parse, revision) and the plan. */
 interface JudgedSwitch {
-  readonly path: string;
-  readonly raw: Record<string, unknown>;
+  readonly read: RawDefinitionRead;
   readonly definition: RecipeDefinition;
   readonly plan: SwitchPlan;
 }
 
-/** The file found, read and planned against, or the message of the first read or rule that refused it. */
-function judgeSwitch({ options }: { readonly options: SwitchOptions }): Result<JudgedSwitch, string> {
+/** The row found, read and planned against, or the message of the first read or rule that refused it. */
+async function judgeSwitch({
+  options,
+  recipe,
+}: {
+  readonly options: SwitchOptions;
+  readonly recipe: RecipeStorePorts;
+}): Promise<Result<JudgedSwitch, string>> {
   const { home, recipeId, direction } = options;
-  return lockedTarget({ home, recipeId })
+  const target = await lockedTarget({ home, recipe, recipeId });
+  if (target.isErr()) {
+    return err(target.error);
+  }
+  const read = await readDefinitionForSwitch({ definitions: recipe.definitions, home, recipeId });
+  if (read.isErr()) {
+    return err(read.error.message);
+  }
+  // Lifted, so a failure hold whose fix has landed reads as no hold, exactly as `automation due` reads it.
+  const definition = withFindingState({ board: recipeBoardOf({ home }), definition: read.value.definition });
+  return planSwitch({ definition, direction })
     .mapErr((error) => error.message)
-    .andThen((path) =>
-      readDefinitionForSwitch({ path, recipeId })
-        .mapErr((error) => error.message)
-        .andThen((read) => {
-          // Lifted, so a failure hold whose fix has landed reads as no hold, exactly as `automation due` reads it.
-          const definition = withFindingState({ board: recipeBoardOf({ home }), definition: read.definition });
-          return planSwitch({ definition, direction })
-            .mapErr((error) => error.message)
-            .map((plan) => ({ definition, path, plan, raw: read.raw }));
-        }),
-    );
+    .map((plan) => ({ definition, plan, read: read.value }));
 }
 
 /** Print the change, then write it and journal it, or stop at the print on a dry run. */
-function writeSwitch({
+async function writeSwitch({
   deps,
   options,
   entry,
@@ -181,7 +197,7 @@ function writeSwitch({
   readonly entry: AutomationSwitch;
   readonly judged: JudgedSwitch;
   readonly change: Extract<SwitchPlan, { readonly kind: "switch" }>;
-}): number {
+}): Promise<number> {
   const verb = `automation ${options.direction}`;
   const { hold, cadence } = judged.definition;
   const after = afterLine({ cadence, enabled: change.to, held: hold !== undefined && holdStands({ hold }) });
@@ -191,12 +207,18 @@ function writeSwitch({
     deps.writeOut(`${verb} · dry run: nothing written; once written, ${after}`);
     return EXIT_OK;
   }
-  const written = writeDefinitionEnabled({ enabled: change.to, path: judged.path, raw: judged.raw });
+  const written = await writeDefinitionEnabled({
+    definitions: deps.recipe.definitions,
+    enabled: change.to,
+    home: options.home,
+    read: judged.read,
+    recipeId: options.recipeId,
+  });
   if (written.isErr()) {
     deps.writeDiagnostic(`${verb} · ${written.error.message}`);
     return EXIT_ERROR;
   }
-  const journalled = appendAutomationSwitch({ entry, home: options.home });
+  const journalled = await appendAutomationSwitch({ entry, home: options.home, switches: deps.recipe.switches });
   if (journalled.isErr()) {
     deps.writeDiagnostic(
       `${verb} · ${options.recipeId} IS switched, but the journal did not take its line: ${journalled.error.message}`,
@@ -212,7 +234,7 @@ function writeSwitch({
  * that state, a dry run — and answers {@link WRITE_OWED} for the rest; taking the lock writes lock state into the home,
  * so a switch that writes nothing must never take it. Locked, it re-reads everything and writes.
  */
-function switchRow({
+async function switchRow({
   deps,
   options,
   entry,
@@ -222,9 +244,9 @@ function switchRow({
   readonly options: SwitchOptions;
   readonly entry: AutomationSwitch;
   readonly locked: boolean;
-}): number | typeof WRITE_OWED {
+}): Promise<number | typeof WRITE_OWED> {
   const verb = `automation ${options.direction}`;
-  const judged = judgeSwitch({ options });
+  const judged = await judgeSwitch({ options, recipe: deps.recipe });
   if (judged.isErr()) {
     deps.writeDiagnostic(`${verb} · ${judged.error}`);
     return EXIT_ERROR;
@@ -250,13 +272,13 @@ function switchRow({
  * @param options the resolved invocation
  * @returns the process exit code
  */
-export function switchAutomation({
+export async function switchAutomation({
   deps,
   options,
 }: {
   readonly deps: SwitchDeps;
   readonly options: SwitchOptions;
-}): number {
+}): Promise<number> {
   const verb = `automation ${options.direction}`;
   const escape = recipeTreeEscape({ home: options.home });
   if (escape !== null) {
@@ -282,7 +304,7 @@ export function switchAutomation({
     return EXIT_ERROR;
   }
   // Unlocked first, so a refusal, a row already in that state and a dry run never take the lock that writes state.
-  const unlocked = switchRow({ deps, entry: entry.value, locked: false, options });
+  const unlocked = await switchRow({ deps, entry: entry.value, locked: false, options });
   if (unlocked !== WRITE_OWED) {
     return unlocked;
   }
@@ -299,7 +321,7 @@ export function switchAutomation({
     return EXIT_ERROR;
   }
   try {
-    const outcome = switchRow({ deps, entry: entry.value, locked: true, options });
+    const outcome = await switchRow({ deps, entry: entry.value, locked: true, options });
     // Locked, the row always reaches its write or its refusal; `WRITE_OWED` is an unlocked answer only.
     return outcome === WRITE_OWED ? EXIT_ERROR : outcome;
   } finally {
@@ -315,7 +337,7 @@ export function switchAutomation({
  * @param deps the injected edges; omitted takes the production ones
  * @returns the process exit code
  */
-export function runRecipeSwitch({
+export async function runRecipeSwitch({
   argv,
   direction,
   deps = productionSwitchDeps(),
@@ -323,7 +345,7 @@ export function runRecipeSwitch({
   readonly argv: readonly string[];
   readonly direction: SwitchDirection;
   readonly deps?: SwitchDeps;
-}): number {
+}): Promise<number> {
   const usage = direction === "enable" ? RECIPE_ENABLE_USAGE : RECIPE_DISABLE_USAGE;
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {

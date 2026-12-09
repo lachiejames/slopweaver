@@ -165,7 +165,7 @@ export async function runAlertSummaryRow({
   const { diagnostics, exitCode: posted } = await deps.runVerbKeepingDiagnostics(
     alertSummaryPostArgv({ dryRun, form, home, idempotencyKey, postTo: postTo.channel }),
   );
-  noteCardPosting({
+  await noteCardPosting({
     channel: postTo.channel,
     deps,
     dryRun,
@@ -372,7 +372,16 @@ async function postDigestCard({
   const { diagnostics, exitCode: posted } = await deps.runVerbKeepingDiagnostics(
     datadogAlertDigestPostArgv({ dryRun, form, home, idempotencyKey, media, postTo }),
   );
-  noteCardPosting({ channel: postTo, deps, dryRun, home, idempotencyKey, posted, recipeId: plan.recipeId, slotIso });
+  await noteCardPosting({
+    channel: postTo,
+    deps,
+    dryRun,
+    home,
+    idempotencyKey,
+    posted,
+    recipeId: plan.recipeId,
+    slotIso,
+  });
   return {
     ...cardOutcome({
       base,

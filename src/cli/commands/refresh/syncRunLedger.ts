@@ -10,10 +10,17 @@ import { randomUUID } from "node:crypto";
 
 import { safeFsAsync } from "#lib/safeBoundary.js";
 import type { SourceIngestJob } from "../../../corpus/ingestJob.js";
+import type { CorpusSource, ExportWindow } from "../../../corpus/types.js";
 import { logger } from "../../../lib/logger.js";
 import { err } from "../../../lib/result.js";
 import { withSyncRunObserver } from "../../../syncRun/observerScope.js";
-import { createSyncRunRecorder, type SyncRunOutcome, storeAppend } from "../../../syncRun/recorder.js";
+import {
+  createSyncRunRecorder,
+  type SyncRunOutcome,
+  type SyncRunRecorder,
+  storeAppend,
+} from "../../../syncRun/recorder.js";
+import type { SyncRunPort } from "../../../syncRun/store.js";
 import type { RefreshOptions, RefreshResult } from "./core.js";
 import type { RefreshDeps } from "./deps.js";
 
@@ -48,15 +55,26 @@ function optionalCount({ value }: { value: number | undefined }): number {
 }
 
 /**
- * The production `openSyncRun` seam: one recorder per run, appending to the store under the run's home.
+ * The production `openSyncRun` seam: one recorder per run, appending to the sync-run ledger under the run's home.
  *
  * A ledger write that fails is narrated through the logger as a warning and never fails the run.
  *
+ * @param home the Slopweaver home
+ * @param jobs the planned sources and their windows
+ * @param syncRuns the sync-run ledger's port, required from the composition root
  * @returns the opened recorder
  */
-export const productionOpenSyncRun: NonNullable<RefreshDeps["openSyncRun"]> = ({ home, jobs }) =>
-  createSyncRunRecorder({
-    append: storeAppend({ home }),
+export function productionOpenSyncRun({
+  home,
+  jobs,
+  syncRuns,
+}: {
+  home: string;
+  jobs: readonly { source: CorpusSource; window: ExportWindow }[];
+  syncRuns: SyncRunPort;
+}): SyncRunRecorder {
+  return createSyncRunRecorder({
+    append: storeAppend({ home, syncRuns }),
     jobs,
     nowIso: () => new Date().toISOString(),
     pid: process.pid,
@@ -65,6 +83,7 @@ export const productionOpenSyncRun: NonNullable<RefreshDeps["openSyncRun"]> = ({
       logger.warn({ msg });
     },
   });
+}
 
 /**
  * Fetch one refresh's planned jobs under its sync-run recorder, then close the ledger.
@@ -110,7 +129,9 @@ export async function ingestUnderSyncRun({
   });
   const outcome = ingested.isErr() ? err([ingested.error.message]) : ingested.value;
   const results = outcome.isOk() ? outcome.value : failedIngestResults({ errors: outcome.error, jobs });
-  recorder?.finish({ outcomes: results.map((result) => syncRunOutcomeOf({ result })) });
+  if (recorder !== undefined) {
+    await recorder.finish({ outcomes: results.map((result) => syncRunOutcomeOf({ result })) });
+  }
   return results;
 }
 

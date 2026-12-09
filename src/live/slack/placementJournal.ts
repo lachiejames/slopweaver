@@ -8,29 +8,29 @@
  * the original otherwise. That second half is what makes this the register `slack followup` reads: the bot's own
  * messages, where they actually are, and which thread to re-read for a reply.
  *
- * Owner-only, like every journal under `live/slack/`: a row names a channel, a thread and message timestamps.
- * The append throws on failure and the guard answers that as an outcome rather than letting it escape a send that
- * already landed; the read is tolerant line by line and reports what it skipped. The append goes through
- * `../../lib/appendSeparator.ts`'s durable `appendLines`, as `../../talk/cardLandingStore.ts` does, so an intent row
- * is fsynced before the irreversible act it precedes.
+ * The journal is the `slack-placements` ledger (`placementJournalPortOver` below), never a file: a row names a channel,
+ * a thread and message timestamps, and the bot reads none of the ledger tables. An append that is refused returns the
+ * port's typed error, which the guard answers as an outcome rather than letting it escape a send that already landed; the
+ * read is tolerant line by line and reports what it skipped. A row is durable before the call returns, so an intent row
+ * is stored before the irreversible act it precedes.
  */
-import { chmodSync } from "node:fs";
-import { dirname } from "node:path";
 import { z } from "zod";
 
-import { readJsonlLines } from "../../corpus/corpusStore.js";
-import { appendLines } from "../../lib/appendSeparator.js";
-import { isRecord } from "../../lib/parsers.js";
-import { ensureDirectory } from "../../lib/writeAtomic.js";
+import { err, ok, type Result } from "#lib/result.js";
+
 import type { PlacedMessageRef, PlacementOutcome, SlackPlacementAddress } from "../../outbound/slack/placement.js";
-import { stateHomePaths } from "../../stateHome.js";
+import {
+  forEachLedgerPage,
+  type LedgerOperations,
+  ledgerLineText,
+  ledgerRegister,
+  productionLedgerSeams,
+} from "../../store/ledgerRegister.js";
+import { type PlacementJournalError, PlacementJournalErrors } from "./placementErrors.js";
+import { placementImportFiles } from "./placementHomeImport.js";
 
 /** The journal's schema version. Bumped when a row's SHAPE changes, never when a value is added. */
 export const PLACEMENT_SCHEMA_VERSION = 1;
-
-/** Owner-only permissions: a row names a conversation, a thread and message timestamps. */
-const DIR_MODE = 0o700;
-const FILE_MODE = 0o600;
 
 /** The repair a mismatch called for: move an unengaged message, or link to an engaged one from where it belonged. */
 export type PlacementRepairAct = "delete-and-repost" | "cross-link";
@@ -119,63 +119,89 @@ function parsePlacementLine({ line }: { line: string }): PlacementJournalRow | u
   return parsed.success ? parsed.data : undefined;
 }
 
-/**
- * The placement journal's absolute path.
- *
- * @param home the state home (defaults to the resolved home)
- * @returns the path to `live/slack/placements.jsonl`
- */
-function placementJournalPath({ home }: { home?: string } = {}): string {
-  return stateHomePaths(home === undefined ? {} : { home }).live.slack.placementsJsonl;
-}
-
-/**
- * Append one row, owner-only, separating it from a torn earlier append rather than running into one.
- *
- * @param row the row to append
- * @param home the state home (defaults to the resolved home)
- */
-export function appendPlacementRow({ row, home }: { row: PlacementJournalRow; home?: string }): void {
-  const path = placementJournalPath(home === undefined ? {} : { home });
-  const dir = dirname(path);
-  ensureDirectory({ directory: dir });
-  chmodSync(dir, DIR_MODE);
-  appendLines({ durable: true, mode: FILE_MODE, path, text: `${JSON.stringify(row)}\n` });
-  chmodSync(path, FILE_MODE);
-}
-
-/**
- * Read the whole journal, streamed. An absent file is an empty journal; any other failed open is reported.
- *
- * @param home the state home (defaults to the resolved home)
- * @returns the rows in file order, the 1-indexed lines that would not parse, and a failed open's cause
- */
-export function readPlacementJournal({ home }: { home?: string } = {}): {
-  readonly rows: readonly PlacementJournalRow[];
-  readonly unreadable: readonly number[];
-  readonly readFailure: string | undefined;
-} {
-  const rows: PlacementJournalRow[] = [];
-  const unreadable: number[] = [];
-  try {
-    readJsonlLines({
-      onLine: ({ line, index }) => {
-        const row = parsePlacementLine({ line });
-        if (row !== undefined) {
-          rows.push(row);
-          return;
-        }
-        if (line.trim() !== "") {
-          unreadable.push(index + 1);
-        }
+/** The placement journal: append one row, read every row back. */
+export interface PlacementJournalPort {
+  readonly append: (request: {
+    readonly home: string;
+    readonly row: PlacementJournalRow;
+  }) => Promise<Result<void, PlacementJournalError>>;
+  /** Every row in order, with the 1-indexed positions of the lines that would not parse. */
+  readonly read: (request: { readonly home: string }) => Promise<
+    Result<
+      {
+        readonly rows: readonly PlacementJournalRow[];
+        readonly unreadable: readonly number[];
       },
-      path: placementJournalPath(home === undefined ? {} : { home }),
-    });
-  } catch (cause) {
-    if (isRecord(cause) && cause["code"] === "ENOENT") {
-      return { readFailure: undefined, rows: [], unreadable: [] };
-    }
-    return { readFailure: cause instanceof Error ? cause.message : String(cause), rows: [], unreadable: [] };
-  }
-  return { readFailure: undefined, rows, unreadable };
+      PlacementJournalError
+    >
+  >;
+}
+
+/** The failure factories the store plumbing is handed. */
+const PLACEMENT_LEDGER_ERRORS = {
+  alreadyAppended: ({ uniqueKey }: { uniqueKey: string; seq: number }): PlacementJournalError =>
+    PlacementJournalErrors.rowRefused({ detail: `key ${uniqueKey} is already taken` }),
+  importUnreadable: PlacementJournalErrors.importUnreadable,
+  lineInvalid: PlacementJournalErrors.rowRefused,
+  storeUnavailable: PlacementJournalErrors.storeUnavailable,
+};
+
+/**
+ * The journal port over whichever ledger operations it is handed.
+ *
+ * @param ledger the `slack-placements` ledger's operations
+ * @returns the port
+ */
+export function placementJournalPortOver({
+  ledger,
+}: {
+  ledger: LedgerOperations<PlacementJournalError>;
+}): PlacementJournalPort {
+  return {
+    append: async ({ home, row }) => {
+      const appended = await ledger.append({ home, line: JSON.stringify(row), stream: "", uniqueKey: undefined });
+      return appended.isErr() ? err(appended.error) : ok(undefined);
+    },
+    read: async ({ home }) => {
+      const rows: PlacementJournalRow[] = [];
+      const unreadable: number[] = [];
+      let position = 0;
+      const visited = await forEachLedgerPage({
+        home,
+        ledger,
+        pageSize: 1000,
+        stream: undefined,
+        visit: (page) => {
+          for (const stored of page) {
+            position += 1;
+            const text = ledgerLineText({ line: stored.line });
+            const row = text === undefined ? undefined : parsePlacementLine({ line: text });
+            if (row !== undefined) {
+              rows.push(row);
+            } else if (text === undefined || text.trim() !== "") {
+              unreadable.push(position);
+            }
+          }
+        },
+      });
+      return visited.isErr() ? err(visited.error) : ok({ rows, unreadable });
+    },
+  };
+}
+
+/**
+ * The production placement journal: the store the home selects, the old file imported once.
+ *
+ * @returns the port every guarded Slack post and every reader of the journal is handed
+ */
+export function placementJournalPort(): PlacementJournalPort {
+  return placementJournalPortOver({
+    ledger: ledgerRegister({
+      seams: productionLedgerSeams({
+        errors: PLACEMENT_LEDGER_ERRORS,
+        importFiles: placementImportFiles,
+        ledger: "slack-placements",
+      }),
+    }),
+  });
 }

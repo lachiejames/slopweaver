@@ -8,8 +8,8 @@ export const RECIPE_RETIRE_USAGE =
   "         [--home <dir>]\n" +
   "       slopweaver automation retire --undo <recipeId> [--home <dir>]\n" +
   "  Take ONE declared standing row, or ONE managed resync row this build derives, off THIS install for good,\n" +
-  "  on their word: the row's id is recorded in $SLOPWEAVER_HOME/live/recipe/retirements.json with the anchor,\n" +
-  "  their words and why, then its definition file is removed. The declaration subtracts it, so `automation due`\n" +
+  "  on their word: the row's id is recorded in the store's `recipe-retirements` register with the anchor,\n" +
+  "  their words and why, then its definition row is removed. The declaration subtracts it, so `automation due`\n" +
   "  reports one RETIRED line instead of DECLARED … ABSENT, and neither `register-standing` nor\n" +
   "  `register-resyncs` writes it back — a resync row retired before its first pass is never created at all.\n" +
   "  Another home is untouched. Only a row one of those two registrars writes may be retired, since that is\n" +
@@ -22,7 +22,7 @@ export const RECIPE_RETIRE_USAGE =
   "  --undo    remove the retirement; the definition stays absent until `register-standing` (or, for a\n" +
   "            resync row, `register-resyncs`) writes the build's current row back\n" +
   "  --home    the state home to retire in, instead of $SLOPWEAVER_HOME\n" +
-  "  Repeating a retirement converges: the first word stands and a left-over definition file is removed.";
+  "  Repeating a retirement converges: the first word stands and a left-over definition row is removed.";
 
 export const RECIPE_RETIRE_FLAG_SPEC = {
   boolean: ["undo"],

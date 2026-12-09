@@ -26,11 +26,10 @@
  * spend rule for a survivor, and deliberately: the bound the owner asked for is one re-DISPATCH, and a
  * thread this pass could not read is not a re-dispatch that happened.
  */
-import { existsSync } from "node:fs";
-
 import type { SlackApi } from "../../../corpus/slack/fetch.js";
 import { isRecord } from "../../../lib/parsers.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
+import type { AskLifecycle } from "../../../live/ask/lifecycle.js";
 import {
   candidateFromMessage,
   classifyCandidate,
@@ -47,7 +46,7 @@ import {
   strandNeedsBuilderSighting,
 } from "../../../live/listen/stranded.js";
 import { fetchCompleteSlackThread } from "../../../live/slack/pagination.js";
-import { dispatchRecordPath, readDispatchRecord } from "../../../live/turn/dispatchStore.js";
+import type { TurnRecordPorts } from "../../../live/turn/ports.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
 import { realVisibleSessionTruthCheck } from "../turn/turnSessionHost.js";
 
@@ -84,21 +83,31 @@ export type SightBuilder = (args: { readonly ask: AskIdentity }) => Promise<Buil
 
 /**
  * The real {@link SightBuilder}: the ask's dispatch record names the worker session and its harness, and the same
- * truth check the dispatch sweep's phantom reading uses says whether that harness still holds it. A record
- * file that exists but will not parse reads `unknown`, never `unrecorded` — a schema bump must hold a live
- * builder, not release a second one beside it.
+ * truth check the dispatch sweep's phantom reading uses says whether that harness still holds it. A record that is
+ * stored but will not decode — or a store that cannot be reached — reads `unknown`, never `unrecorded`: a schema
+ * bump or an outage must hold a live builder, not release a second one beside it.
  *
- * @param home the resolved state home the dispatch records live under
+ * @param home the resolved state home whose store holds the dispatch records
+ * @param turnRecords the turn records the dispatch port sits in
  * @returns the sighting seam
  */
-export function realBuilderSighting({ home }: { home: string }): SightBuilder {
+export function realBuilderSighting({
+  home,
+  turnRecords,
+}: {
+  home: string;
+  turnRecords: Pick<TurnRecordPorts, "dispatches">;
+}): SightBuilder {
   const checkTruth = realVisibleSessionTruthCheck();
   return async ({ ask }) => {
-    const record = readDispatchRecord({ askIdentity: ask, home });
-    if (record === undefined) {
-      return existsSync(dispatchRecordPath({ askIdentity: ask, home })) ? "unknown" : "unrecorded";
+    const read = await turnRecords.dispatches.read({ home, identity: ask });
+    if (read.isErr()) {
+      return "unknown";
     }
-    const liveness = await checkTruth({ session: record.session });
+    if (read.value === undefined) {
+      return "unrecorded";
+    }
+    const liveness = await checkTruth({ session: read.value.document.session });
     if (liveness.kind === "phantom") {
       return "gone";
     }
@@ -208,6 +217,7 @@ async function classifyStranded({
  * @param nowIso the current instant, injected so a test pins the strand ages and the cutoff
  * @param selfBotId this install's own `bot_id`, or `undefined` when it is not yet known
  * @param sightBuilder what cmux shows of a strand's recorded worker workspace
+ * @param turnRecords the turn records each ask's review posture is read from
  * @returns the survivors to capture, the refusals to report, and every ask held back by an open review or a
  *   builder still running
  */
@@ -218,6 +228,7 @@ export async function scanStrandedAsks({
   nowIso,
   selfBotId,
   sightBuilder,
+  turnRecords,
 }: {
   api: Pick<SlackApi, "replies">;
   classification: ClassificationContext;
@@ -225,18 +236,21 @@ export async function scanStrandedAsks({
   nowIso: string;
   selfBotId: string | undefined;
   sightBuilder: SightBuilder;
+  turnRecords: TurnRecordPorts;
 }): Promise<StrandedScan> {
   const since = strandedSinceIso({ nowIso });
-  const scan = strandedRedispatches({
-    candidates: [...classification.lifecycles.values()].map((ask) => ({
-      ask,
-      reviewOpen: reviewPostureOf({
-        askIdentity: { channel: ask.channel, messageTs: ask.messageTs, threadTs: ask.threadTs },
-        home,
-      }).recordOpen,
-    })),
-    nowIso,
-  });
+  const candidates: { ask: AskLifecycle; reviewOpen: boolean }[] = [];
+  for (const ask of classification.lifecycles.values()) {
+    const posture = await reviewPostureOf({
+      askIdentity: { channel: ask.channel, messageTs: ask.messageTs, threadTs: ask.threadTs },
+      home,
+      turnRecords,
+    });
+    // A posture the store cannot give HOLDS the ask, as an open review does: re-dispatching over a reviewer that
+    // might be mid-verdict is the second public card this read exists to prevent.
+    candidates.push({ ask, reviewOpen: posture.isErr() || posture.value.recordOpen });
+  }
+  const scan = strandedRedispatches({ candidates, nowIso });
   if (since === undefined || scan.stranded.length === 0) {
     return { builderRunning: [], refused: [], reviewOpen: scan.reviewOpen, survivors: [] };
   }

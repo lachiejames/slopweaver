@@ -34,11 +34,13 @@
  * and the tick walks the hole one day at a time. A hole is equally fillable by hand, one `datadog produce` and one
  * `datadog submit` per day, for an install whose producer is too slow to wait on ticks.
  *
- * ## The payload is a FILE under the state home, on purpose
+ * ## The payload is a runtime FILE between the legs, and a store ROW after them
  *
- * `runVerb` dispatches in-process, so `--series -` would read the tick's own stdin. The file at
- * {@link metricsPushPayloadPath} is what the door read, kept, so "what did that run submit" is answerable from disk
- * after the fact — the door's ledger records the decision and the days, never the points.
+ * The two legs are separate verb processes, and `--series -` would read the tick's own stdin, so the payload is
+ * handed between them as a file in the home's RUNTIME directory, {@link metricsPushPayloadPath}. That directory dies
+ * with the machine, so once `datadog produce` exits 0 the executor reads the file back and records it in the store's
+ * `recipe-metrics-push` register (`./metricsPushPort.ts`, keyed `<recipeId>/<utcDay>`): "what did that run submit"
+ * stays answerable after the fact — the door's ledger records the decision and the days, never the points.
  */
 import { join } from "node:path";
 
@@ -46,7 +48,6 @@ import { z } from "zod";
 
 import { err, ok, type Result } from "#lib/result.js";
 
-import { stateHomePaths } from "../../stateHome.js";
 import type { RecipeDefinition } from "./definition.js";
 import type { RecipeEffect } from "./kinds.js";
 
@@ -175,23 +176,24 @@ export function slotUtcDay({ slotIso }: { readonly slotIso: string }): string {
 }
 
 /**
- * Where one firing's payload is written, under the state home.
+ * Where one firing's payload is handed between the two legs: the home's runtime handoff directory
+ * (`liveRuntimePaths({ home }).metricsPushHandoffDir`), one directory per recipe, one file per UTC day.
  *
- * @param home the state home this tick is running over
+ * @param handoffDir the home's runtime metrics-push handoff directory
  * @param recipeId the row
  * @param slotIso the firing
  * @returns the payload path
  */
 export function metricsPushPayloadPath({
-  home,
+  handoffDir,
   recipeId,
   slotIso,
 }: {
-  readonly home: string;
+  readonly handoffDir: string;
   readonly recipeId: string;
   readonly slotIso: string;
 }): string {
-  return join(stateHomePaths({ home }).live.recipe.metricsPushDir, recipeId, `${slotUtcDay({ slotIso })}.json`);
+  return join(handoffDir, recipeId, `${slotUtcDay({ slotIso })}.json`);
 }
 
 /**
@@ -203,16 +205,19 @@ export function metricsPushPayloadPath({
  * @param plan the resolved plan
  * @param slotIso the firing this run covers
  * @param home the state home this tick is running over
+ * @param payloadPath where the payload is handed over, from {@link metricsPushPayloadPath}
  * @returns the argv to hand the dispatcher
  */
 export function metricsPushProduceArgv({
   plan,
   slotIso,
   home,
+  payloadPath,
 }: {
   readonly plan: MetricsPushPlan;
   readonly slotIso: string;
   readonly home: string;
+  readonly payloadPath: string;
 }): readonly string[] {
   return [
     "node",
@@ -224,7 +229,7 @@ export function metricsPushProduceArgv({
     "--day",
     slotUtcDay({ slotIso }),
     "--out",
-    metricsPushPayloadPath({ home, recipeId: plan.recipeId, slotIso }),
+    payloadPath,
     "--home",
     home,
   ];
@@ -233,21 +238,18 @@ export function metricsPushProduceArgv({
 /**
  * The full process argv the WRITE leg runs with — `datadog submit --allow-late` over the produced file.
  *
- * @param plan the resolved plan
- * @param slotIso the firing this run covers
  * @param home the state home this tick is running over
+ * @param payloadPath the file the produce leg wrote, from {@link metricsPushPayloadPath}
  * @param dryRun whether to plan the submission and withhold the network call
  * @returns the argv to hand the dispatcher
  */
 export function metricsPushSubmitArgv({
-  plan,
-  slotIso,
   home,
+  payloadPath,
   dryRun,
 }: {
-  readonly plan: MetricsPushPlan;
-  readonly slotIso: string;
   readonly home: string;
+  readonly payloadPath: string;
   readonly dryRun: boolean;
 }): readonly string[] {
   return [
@@ -256,7 +258,7 @@ export function metricsPushSubmitArgv({
     "datadog",
     "submit",
     "--series",
-    metricsPushPayloadPath({ home, recipeId: plan.recipeId, slotIso }),
+    payloadPath,
     "--allow-late",
     "--home",
     home,

@@ -55,13 +55,16 @@ itself. **A block confirms you were wrong; its absence means nothing.**
 
 ## Recording the owner's approval for a channel
 
-The owner says it in the DM; you write it on the row. There is no verb and no separate store: the definitions
-directory IS the register, for the reason `live/automation/definition.ts`'s header already gives — a real Slack
-conversation id trips `raw-workspace-id` in any tracked file, so an approval has to live under
-`$SLOPWEAVER_HOME` anyway.
+The owner says it in the DM; you write it on the row. There is no separate store: the definitions register IS
+the register, for the reason `live/automation/definition.ts`'s header already gives — a real Slack conversation id
+trips `raw-workspace-id` in any tracked file, so an approval has to live outside git anyway. The row is the store's
+`recipe-definitions` row for the recipe; the retired `live/recipe/definitions/<row>.json` file was imported once
+and an edit to it now changes nothing. **No verb writes an arbitrary field of a row yet** (`automation enable` and
+`disable` write only `enabled`, `automation repoint` only `--repo`), so recording an approval is an open gap: say so
+on the Queue rather than editing the retired file.
 
 ```jsonc
-// $SLOPWEAVER_HOME/live/recipe/definitions/<row>.json
+// the store's recipe-definitions row <row>
 "channelApprovals": [
   { "channel": "C0TEAM", "dmChannel": "D0SYNOWNERDM", "ts": "<the message's ts>", "atIso": "<the instant that ts names>" }
 ]
@@ -74,7 +77,7 @@ rather than believing it — `slopweaver slack when <ts>` derives the instant, a
 **It is a STANDING permission, which is why it is not a journalled grant.** `.claude/rules/journalled-grants.md`
 says a row is one change and "a standing grant is a much larger blast radius and the owner did not ask for one".
 This is the standing kind by construction — the channel stays approved for that row until somebody edits the
-file — so it lives where a reader can see it beside the row it governs, not in the grants journal.
+row — so it lives where a reader can see it beside the row it governs, not in the grants journal.
 
 **There is deliberately NO escape hatch on either refusal, and both say so.** An override would be a
 documented way to post unasked into a team channel, which is the act this rule exists to stop. Same standing as
@@ -96,8 +99,9 @@ finding is seated for repair and the owner is never asked whether to fix it.
 
 ## Where a confirmed post landed is kept per firing
 
-Once Slack confirms a firing's post, the executor writes `live/recipe/postings/<slot-attempt>.json` — channel,
-ts, the moment — which the Automations page joins to that firing (`src/live/automation/postingLedger.ts`). A failed
+Once Slack confirms a firing's post, the executor records it in the store's `recipe-postings` row keyed by the
+slot attempt — channel, ts, the moment — which the Automations page joins to that firing
+(`src/live/automation/postingLedger.ts`). A failed
 write is a diagnostic, never a failed firing: the post already landed. `investigate` holds the ts off its own
 post's answer; `alert-summary` and `datadog-alert-digest` post through a verb that answers only an exit code, so
 `src/cli/commands/automation/cardPostingNote.ts` reads the ts back off the send ledger under the firing's keyed

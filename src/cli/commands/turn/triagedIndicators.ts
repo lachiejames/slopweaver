@@ -36,6 +36,7 @@ import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { slackBotToken } from "../../../config.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import type { AskLifecycle } from "../../../live/ask/lifecycle.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { capturedAskFor } from "../../../live/ask/store.js";
 import { PENDING_ROUTE_STEPS, turnStepsForTier } from "../../../live/turn/answer.js";
 import { finaliseIndicators, type TurnTerminalKind, type TurnTerminalState } from "../../../live/turn/indicators.js";
@@ -133,6 +134,10 @@ function triagedTurnId({ entry, messageTs }: { entry: AskLifecycle; messageTs: s
  * event has already been appended by the time this runs, and turning a settled reaction into a non-zero
  * exit would report the JUDGEMENT as failed when only its chrome was.
  *
+ * An ask ledger that cannot be read is reported like an unsettled indicator: whether the ask was captured cannot be
+ * told, so nothing is corrected.
+ *
+ * @param asks the ask lifecycle port
  * @param channel the ask's channel
  * @param ending which judged ending to settle to — see {@link triagedAskIndicatorPlan}
  * @param home the resolved state home
@@ -143,6 +148,7 @@ function triagedTurnId({ entry, messageTs }: { entry: AskLifecycle; messageTs: s
  *   injects `{}` here instead of relying on the ambient shell (defaults to `process.env`)
  */
 export async function settleTriagedAskIndicators({
+  asks,
   channel,
   ending,
   home,
@@ -151,6 +157,7 @@ export async function settleTriagedAskIndicators({
   report,
   env,
 }: {
+  asks: AskLifecyclePort;
   channel: string;
   ending: JudgedEnding;
   home: string;
@@ -159,7 +166,12 @@ export async function settleTriagedAskIndicators({
   report: (input: { failure: string }) => void;
   env?: Readonly<Record<string, string | undefined>>;
 }): Promise<void> {
-  const entry = capturedAskFor({ channel, home, messageTs });
+  const captured = await capturedAskFor({ asks, channel, home, messageTs });
+  if (captured.isErr()) {
+    report({ failure: `could not settle its indicators — ${captured.error.message}` });
+    return;
+  }
+  const entry = captured.value;
   const plan = triagedAskIndicatorPlan({ ending, entry, messageTs, reason });
   if (plan.kind === "nothing-raised" || entry === undefined) {
     return;
@@ -176,6 +188,7 @@ export async function settleTriagedAskIndicators({
   const finalisation = await finaliseIndicators({
     seams: liveIndicatorSeams({
       askIdentity: entry,
+      asks,
       doorLedger: doorLedgerPort(),
       home,
       provenance: { modelId: supervisorModelLabel({ session: supervisor }), supervisor },

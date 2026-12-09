@@ -11,24 +11,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  parseTurnBriefArgs,
-  runTurnBrief,
-  runTurnBriefWith,
-  turnBriefCommand,
-} from "../../../../../cli/commands/turn/brief.js";
+import { parseTurnBriefArgs, runTurnBrief, turnBriefCommand } from "../../../../../cli/commands/turn/brief.js";
 import { ridesFromFlags, startedFromFlags } from "../../../../../cli/commands/turn/briefCardFlags.js";
 import { briefTargetFromFlags } from "../../../../../cli/commands/turn/briefTarget.js";
 import { TURN_BRIEF_USAGE } from "../../../../../cli/commands/turn/usage.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { unwrap } from "../../../../../lib/result.js";
 import type { AskLifecycleEvent, CapturedEvent } from "../../../../../live/ask/lifecycle.js";
-import { appendAskLifecycleEvent } from "../../../../../live/ask/store.js";
 import type { ResponderWhitelist } from "../../../../../live/listen/whitelist.js";
 import { defaultBriefPath } from "../../../../../live/turn/briefStore.js";
 import { parseMemoryLeaf } from "../../../../../memory/corpus.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { ownerJudgementFake } from "../../../../ownerJudgementFixture.js";
+import { appendIn, briefIn } from "./briefHarness.js";
 
 /** A well-formed set of `turn brief` flag values, with per-test overrides. */
 function valuesOf(over: Readonly<Record<string, string | boolean>> = {}): Readonly<Record<string, string | boolean>> {
@@ -299,7 +294,7 @@ describe("turn brief refusals", () => {
       homeAdmittingU0Owner(),
     ];
 
-    expect(await runTurnBrief(argv)).toBe(EXIT_USAGE);
+    expect(await briefIn({ argv })).toBe(EXIT_USAGE);
   });
 
   it("refuses with an EXPECTED-EMPTY code, not usage, when the responder whitelist is absent — a real invocation, an expected denial", async () => {
@@ -324,7 +319,7 @@ describe("turn brief refusals", () => {
       home,
     ];
 
-    expect(await runTurnBrief(argv)).toBe(EXIT_EXPECTED_EMPTY);
+    expect(await briefIn({ argv })).toBe(EXIT_EXPECTED_EMPTY);
   });
 
   it("offers a private profile's live capability to the judgement, once the profile declares it", async () => {
@@ -372,7 +367,7 @@ describe("turn brief refusals", () => {
       home,
     ];
 
-    expect(await runTurnBrief(argv)).toBe(0);
+    expect(await briefIn({ argv })).toBe(0);
     const brief = JSON.parse(
       readFileSync(
         defaultBriefPath({ askIdentity: { channel: "C1", messageTs: "1.1", threadTs: "1.1" }, home }),
@@ -415,7 +410,7 @@ describe("turn brief refusals", () => {
       home,
     ];
 
-    expect(await runTurnBriefWith({ argv, ownerJudgement: store.port })).toBe(0);
+    expect(await briefIn({ argv, ownerJudgement: store.port })).toBe(0);
     const brief = JSON.parse(
       readFileSync(
         defaultBriefPath({ askIdentity: { channel: "C1", messageTs: "1.1", threadTs: "1.1" }, home }),
@@ -434,7 +429,7 @@ describe("turn brief refusals", () => {
     const home = homeAdmittingU0Owner();
     const store = ownerJudgementFake({ connection: "unavailable" });
 
-    expect(await runTurnBriefWith({ argv: queueQuestionArgv({ home }), ownerJudgement: store.port })).toBe(EXIT_ERROR);
+    expect(await briefIn({ argv: queueQuestionArgv({ home }), ownerJudgement: store.port })).toBe(EXIT_ERROR);
     expect(
       existsSync(defaultBriefPath({ askIdentity: { channel: "C1", messageTs: "1.1", threadTs: "1.1" }, home })),
     ).toBe(false);
@@ -444,7 +439,7 @@ describe("turn brief refusals", () => {
     const home = homeAdmittingU0Owner();
 
     expect(
-      await runTurnBriefWith({ argv: queueQuestionArgv({ home }), ownerJudgement: ownerJudgementFake().port }),
+      await briefIn({ argv: queueQuestionArgv({ home }), ownerJudgement: ownerJudgementFake().port }),
     ).toBe(0);
     const brief = JSON.parse(
       readFileSync(
@@ -477,8 +472,8 @@ describe("turn brief refusals", () => {
       turnId: "turn-recovered",
       workingTs: "1785000000.000900",
     };
-    appendAskLifecycleEvent({ event: captured, home });
-    appendAskLifecycleEvent({ event: posted, home });
+    await appendIn({ event: captured, home });
+    await appendIn({ event: posted, home });
     const argv = [
       "node",
       "slopweaver",
@@ -500,7 +495,7 @@ describe("turn brief refusals", () => {
       home,
     ];
 
-    expect(await runTurnBrief(argv)).toBe(0);
+    expect(await briefIn({ argv })).toBe(0);
     const brief = JSON.parse(
       readFileSync(
         defaultBriefPath({ askIdentity: { channel: "C1", messageTs: "1.1", threadTs: "1.1" }, home }),
@@ -527,8 +522,8 @@ describe("turn brief refusals", () => {
       turnId: "turn-agreed",
       workingTs: "1785000000.000900",
     };
-    appendAskLifecycleEvent({ event: captured, home });
-    appendAskLifecycleEvent({ event: posted, home });
+    await appendIn({ event: captured, home });
+    await appendIn({ event: posted, home });
     const argv = [
       "node",
       "slopweaver",
@@ -554,7 +549,7 @@ describe("turn brief refusals", () => {
       "1785000000.000900",
     ];
 
-    expect(await runTurnBrief(argv)).toBe(0);
+    expect(await briefIn({ argv })).toBe(0);
     const brief = JSON.parse(
       readFileSync(
         defaultBriefPath({ askIdentity: { channel: "C1", messageTs: "1.1", threadTs: "1.1" }, home }),
@@ -581,8 +576,8 @@ describe("turn brief refusals", () => {
       turnId: "turn-from-log",
       workingTs: "1785000000.000900",
     };
-    appendAskLifecycleEvent({ event: captured, home });
-    appendAskLifecycleEvent({ event: posted, home });
+    await appendIn({ event: captured, home });
+    await appendIn({ event: posted, home });
     const briefPath = defaultBriefPath({ askIdentity: { channel: "C1", messageTs: "1.1", threadTs: "1.1" }, home });
     const argv = [
       "node",
@@ -609,7 +604,7 @@ describe("turn brief refusals", () => {
       "1785000000.111100",
     ];
 
-    expect(await runTurnBrief(argv)).toBe(EXIT_ERROR);
+    expect(await briefIn({ argv })).toBe(EXIT_ERROR);
     expect(existsSync(briefPath)).toBe(false);
   });
 
@@ -636,7 +631,7 @@ describe("turn brief refusals", () => {
       home,
     ];
 
-    expect(await runTurnBrief(argv)).toBe(0);
+    expect(await briefIn({ argv })).toBe(0);
     const brief = JSON.parse(
       readFileSync(
         defaultBriefPath({ askIdentity: { channel: "C1", messageTs: "1.1", threadTs: "1.1" }, home }),
@@ -669,8 +664,8 @@ describe("turn brief refusals", () => {
       turnId: "turn-live",
       workingTs: "1785000000.000900",
     };
-    appendAskLifecycleEvent({ event: captured, home });
-    appendAskLifecycleEvent({ event: posted, home });
+    await appendIn({ event: captured, home });
+    await appendIn({ event: posted, home });
     const firstCall = [
       "node",
       "slopweaver",
@@ -695,7 +690,7 @@ describe("turn brief refusals", () => {
       "--working-ts",
       "1785000000.000900",
     ];
-    expect(await runTurnBrief(firstCall)).toBe(0);
+    expect(await briefIn({ argv: firstCall })).toBe(0);
 
     const secondCall = [
       "node",
@@ -717,7 +712,7 @@ describe("turn brief refusals", () => {
       "--home",
       home,
     ];
-    expect(await runTurnBrief(secondCall)).toBe(EXIT_ERROR);
+    expect(await briefIn({ argv: secondCall })).toBe(EXIT_ERROR);
 
     const brief = JSON.parse(readFileSync(briefPath, "utf8"));
     expect(brief.question).toBe("the real question, pinned");
@@ -742,8 +737,8 @@ describe("turn brief refusals", () => {
       turnId: "turn-live",
       workingTs: "1785000000.000900",
     };
-    appendAskLifecycleEvent({ event: captured, home });
-    appendAskLifecycleEvent({ event: posted, home });
+    await appendIn({ event: captured, home });
+    await appendIn({ event: posted, home });
     const firstCall = [
       "node",
       "slopweaver",
@@ -768,7 +763,7 @@ describe("turn brief refusals", () => {
       "--working-ts",
       "1785000000.000900",
     ];
-    expect(await runTurnBrief(firstCall)).toBe(0);
+    expect(await briefIn({ argv: firstCall })).toBe(0);
 
     const secondCall = [
       "node",
@@ -791,7 +786,7 @@ describe("turn brief refusals", () => {
       home,
       "--force",
     ];
-    expect(await runTurnBrief(secondCall)).toBe(0);
+    expect(await briefIn({ argv: secondCall })).toBe(0);
 
     const brief = JSON.parse(readFileSync(briefPath, "utf8"));
     expect(brief.question).toBe("deliberately re-briefing this exact turn");
@@ -823,7 +818,7 @@ describe("turn brief refusals", () => {
     );
     const argv = ["node", "slopweaver", "turn", "brief", "--contracts", "--text", "any question", "--home", home];
 
-    expect(await runTurnBrief(argv)).toBe(0);
+    expect(await briefIn({ argv })).toBe(0);
     expect(
       existsSync(defaultBriefPath({ askIdentity: { channel: "C1", messageTs: "1.1", threadTs: "1.1" }, home })),
     ).toBe(false);
@@ -832,6 +827,6 @@ describe("turn brief refusals", () => {
   it("--contracts still requires --text, since there is no question to materialise a capability's command against", async () => {
     const argv = ["node", "slopweaver", "turn", "brief", "--contracts", "--home", homeAdmittingU0Owner()];
 
-    expect(await runTurnBrief(argv)).toBe(EXIT_USAGE);
+    expect(await briefIn({ argv })).toBe(EXIT_USAGE);
   });
 });

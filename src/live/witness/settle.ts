@@ -51,13 +51,13 @@ export interface WitnessSettled {
  * @param deps the effects
  * @returns the appended terminal and the dispatched record it ends, or the refusal
  */
-export function recordWitnessSettlement({
+export async function recordWitnessSettlement({
   request,
   deps,
 }: {
   request: WitnessSettleRequest;
   deps: Pick<WitnessJournalDeps, "append" | "lock" | "nowIso" | "readJournal">;
-}): Result<WitnessRecorded, WitnessSettleError> {
+}): Promise<Result<WitnessRecorded, WitnessSettleError>> {
   // Under the dispatch's own lock: a terminal appended while a dispatch is mid-launch would see no worker,
   // close nothing, and leave the worker the launch then records uncounted by the cap.
   const held = deps.lock();
@@ -65,21 +65,21 @@ export function recordWitnessSettlement({
     return err(WitnessSettleErrors.locked({ reason: held.error }));
   }
   try {
-    return recordHeld({ deps, request });
+    return await recordHeld({ deps, request });
   } finally {
     held.value.release();
   }
 }
 
 /** The settle's read and append, run only while the lock is held. */
-function recordHeld({
+async function recordHeld({
   request,
   deps,
 }: {
   request: WitnessSettleRequest;
   deps: Pick<WitnessJournalDeps, "append" | "nowIso" | "readJournal">;
-}): Result<WitnessRecorded, WitnessSettleError> {
-  const events = deps.readJournal();
+}): Promise<Result<WitnessRecorded, WitnessSettleError>> {
+  const events = await deps.readJournal();
   if (events.isErr()) {
     return err(WitnessSettleErrors.journal({ cause: events.error }));
   }
@@ -88,7 +88,7 @@ function recordHeld({
   if (planned.isErr()) {
     return err(planned.error);
   }
-  const appended = deps.append({ event: planned.value });
+  const appended = await deps.append({ event: planned.value });
   if (appended.isErr()) {
     return err(WitnessSettleErrors.journal({ cause: appended.error }));
   }
@@ -141,7 +141,7 @@ export async function settleWitness({
   request: WitnessSettleRequest;
   deps: WitnessJournalDeps;
 }): Promise<Result<WitnessSettled, WitnessSettleError>> {
-  const recorded = recordWitnessSettlement({ deps, request });
+  const recorded = await recordWitnessSettlement({ deps, request });
   if (recorded.isErr()) {
     return err(recorded.error);
   }

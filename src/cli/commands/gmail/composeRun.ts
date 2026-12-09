@@ -43,7 +43,14 @@ import { refusedBeforeGmailWire } from "../../../outbound/gmail/sendFailure.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type BoardDraftSource, boardSenderMismatch } from "./boardDraft.js";
-import { draftSource, draftUnderClaim, recordBoardReceipt, type StoreEnding } from "./boardDraftRun.js";
+import {
+  clearAbandonedClaim,
+  draftSource,
+  draftUnderClaim,
+  recordBoardReceipt,
+  type StoreEnding,
+} from "./boardDraftRun.js";
+import type { BoardDraftPort } from "./boardDraftStore.js";
 import { type GmailDraftArgs, type GmailSendArgs, parseGmailDraftArgs, parseGmailSendArgs } from "./composeCore.js";
 import { productionGmailComposeDeps } from "./composeDeps.js";
 import { gmailArgsErrorLines } from "./errors.js";
@@ -56,6 +63,8 @@ const VERB_ARG_OFFSET = 4;
  * different home's private terms than the one its claim and door used.
  */
 export interface GmailComposeDeps {
+  /** The store's board-draft receipts and claims, the composition root's required port. */
+  readonly boardDrafts: BoardDraftPort;
   readonly planDraft: (args: {
     home: string;
     formJson: string;
@@ -142,6 +151,9 @@ function sendDoorRequest({
  */
 export async function runGmailDraft({ args, deps }: { args: GmailDraftArgs; deps: GmailComposeDeps }): Promise<number> {
   const { home = deps.home() } = args;
+  if (args.clearAbandonedClaim && args.board !== undefined) {
+    return clearAbandonedClaim({ board: args.board, deps, home });
+  }
   const source = await draftSource({ args, deps, home });
   if (source.isErr()) {
     deps.writeDiagnostic(source.error.message);
@@ -227,7 +239,7 @@ async function storeDraft({
       ? JSON.stringify({ outcome: routed.result.value, stored: true }, undefined, 2)
       : renderGmailDraftOutcomeText({ outcome: routed.result.value }),
   );
-  return recordBoardReceipt({ board, deps, draftId: routed.result.value.draftId, home });
+  return await recordBoardReceipt({ board, deps, draftId: routed.result.value.draftId, home });
 }
 
 /** Print a door refusal in the one shape every refusal in this repo carries ({@link ../../../admit/doorRefusal}). */

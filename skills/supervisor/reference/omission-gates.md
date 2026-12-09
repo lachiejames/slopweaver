@@ -23,7 +23,7 @@ on the recipe id, which nothing else on the page produces by accident.
 
 MEASURED: `vulnfix-digest-acme-admin` — the daily vulnerability digest the owner asked for by name so that
 the owner would SEE those pull requests personally — posted nothing for two days.
-`conversations.history` counted 0 messages in 24h and 1 in 48h, while `definition-runs.json` held
+`conversations.history` counted 0 messages in 24h and 1 in 48h, while the row's run stamp held
 `{ exitCode: 0, lastRunAtIso: "2001-01-01T03:46:41Z" }`, which is byte-for-byte what a healthy row looks
 like. `automation due --json` DID say `band: "overdue"` the whole time. The measurement existed; nothing carried
 it anywhere the owner reads.

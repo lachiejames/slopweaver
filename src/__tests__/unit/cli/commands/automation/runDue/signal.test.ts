@@ -3,22 +3,16 @@
  * KILLED_BY_SIGNAL, a first kill holding nothing and a second in a row registered once, a normal completion settles as
  * it always has, and a dry run traps nothing.
  */
-import { join } from "node:path";
-
 import { afterEach, describe, expect, it } from "vitest";
 
 import { RUN_DUE_NO_DEADLINE_RULE } from "../../../../../../cli/commands/automation/runDueSignal.js";
 import { EXIT_DEFERRED } from "../../../../../../cli/exitCodes.js";
 import { unwrap } from "../../../../../../lib/result.js";
-import {
-  readRecipeDefinitionRuns,
-  recordRecipeDefinitionRun,
-} from "../../../../../../live/automation/definitionRunStore.js";
+import { recordRecipeDefinitionRun } from "../../../../../../live/automation/definitionRunStore.js";
 import { failureFindingSlug } from "../../../../../../live/automation/failureHold.js";
-import { readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
 import { fakeRunDueSignalProcess, runDueUnderFake } from "../../../../../runDueSignalFake.js";
 import { argvFor, firingAt, row } from "./fixtures.js";
-import { deps, homeWith, removeHomes } from "./harness.js";
+import { deps, homeWith, recipeStore, removeHomes, storedRuns, storedSlot } from "./harness.js";
 
 afterEach(() => {
   removeHomes();
@@ -98,9 +92,7 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
       `its process exits 143 — ${RUN_DUE_NO_DEADLINE_RULE} · NOT held: a first signal kill is not the row ` +
       "failing, so the next slot fires — a second kill in a row holds it";
     expect(edges.diag).toContain(line);
-    const definitions = unwrap(
-      readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }),
-    );
+    const definitions = await storedRuns({ home });
     expect(definitions["store-backup-daily"]!.watermarkIso).toBe(slotIso);
   });
 
@@ -109,10 +101,10 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
     const slotIso = firingAt({ cadence: "0 * * * *", nowIso: "2026-09-08T12:05:00.000Z" });
     // The 11:00 firing died the same way, so this kill is no longer one outside event.
     unwrap(
-      recordRecipeDefinitionRun({
+      await recordRecipeDefinitionRun({
+        definitionRuns: recipeStore().definitionRuns,
         home,
         nowIso: "2026-09-08T11:05:00.000Z",
-        path: join(home, "live", "recipe", "definition-runs.json"),
         recipeId: "store-backup-daily",
         run: {
           exitCode: 1,
@@ -128,7 +120,7 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
 
     expect(code).toBe(1);
     expect(exits).toEqual([143]);
-    const stored = unwrap(readSlotAttempt({ home, recipeId: "store-backup-daily", slotIso }))!;
+    const stored = (await storedSlot({ home, recipeId: "store-backup-daily", slotIso }))!;
     expect(stored.outcome).toEqual({
       detail,
       kind: "dead",
@@ -144,7 +136,7 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
       `its process exits 143 — ${RUN_DUE_NO_DEADLINE_RULE} · HELD on finding ` +
       `${failureFindingSlug({ attempt: 1, recipeId: "store-backup-daily", slotIso })} until its fix lands`;
     expect(edges.diag).toContain(line);
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = await storedRuns({ home });
     // The death's cause rides the run stamp too, so the Automations page still has it once the ledger row is gone.
     expect(runs["store-backup-daily"]).toEqual({
       exitCode: 1,
@@ -167,7 +159,7 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
     expect(fake.installed).toEqual(["SIGHUP", "SIGINT", "SIGTERM"]);
     expect(fake.exits).toEqual([]);
     expect(injected.registered).toEqual([]);
-    const stored = unwrap(readSlotAttempt({ home, recipeId: "store-backup-daily", slotIso }))!;
+    const stored = (await storedSlot({ home, recipeId: "store-backup-daily", slotIso }))!;
     expect(stored.outcome).toEqual({ exitCode: 0, kind: "succeeded", settledAtIso: "2026-09-08T12:05:00.000Z" });
   });
 
@@ -184,7 +176,7 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
 
     expect(code).toBe(1);
     expect(fake.exits).toEqual([]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: "store-backup-daily", slotIso }))!.outcome!.kind).toBe("failed");
+    expect((await storedSlot({ home, recipeId: "store-backup-daily", slotIso }))!.outcome!.kind).toBe("failed");
   });
 
   it("keeps the verb's own closing stderr on a failed firing's record, so the reason outlives the run", async () => {
@@ -201,7 +193,7 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
     });
 
     expect(code).toBe(1);
-    const stored = unwrap(readSlotAttempt({ home, recipeId: "store-backup-daily", slotIso }))!;
+    const stored = (await storedSlot({ home, recipeId: "store-backup-daily", slotIso }))!;
     expect(stored.outcome).toMatchObject({
       detail:
         "recipe store-backup-daily · ran · slopweaver store backup · exit 1 · why: store backup: dumping the " +
@@ -223,7 +215,7 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
     });
 
     expect(code).toBe(0);
-    const stored = unwrap(readSlotAttempt({ home, recipeId: "store-backup-daily", slotIso }))!;
+    const stored = (await storedSlot({ home, recipeId: "store-backup-daily", slotIso }))!;
     expect(stored.outcome).toMatchObject({
       detail:
         "recipe store-backup-daily · DEFERRED · slopweaver store backup · not stamped, still due · why: store " +
@@ -279,7 +271,7 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
         `exiting 143 — ${RUN_DUE_NO_DEADLINE_RULE}`,
     ]);
     expect(injected.registered).toEqual([]);
-    const stored = unwrap(readSlotAttempt({ home, recipeId: "store-backup-daily", slotIso }))!;
+    const stored = (await storedSlot({ home, recipeId: "store-backup-daily", slotIso }))!;
     expect(stored.outcome).toEqual({ exitCode: 0, kind: "succeeded", settledAtIso: "2026-09-08T12:05:00.000Z" });
   });
 
@@ -296,6 +288,6 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
 
     expect(code).toBe(0);
     expect(fake.installed).toEqual([]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: "store-backup-daily", slotIso }))).toBe(null);
+    expect((await storedSlot({ home, recipeId: "store-backup-daily", slotIso }))).toBe(null);
   });
 });

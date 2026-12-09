@@ -39,7 +39,7 @@ export async function runWitnessSettle(argv: readonly string[]): Promise<number>
   }
   const { home, json, outcome, postedTs, selector, why } = parsed.value;
   const deps = productionWitnessJournalDeps({ home });
-  const recorded = recordWitnessSettlement({ deps, request: { outcome, postedTs, selector, why } });
+  const recorded = await recordWitnessSettlement({ deps, request: { outcome, postedTs, selector, why } });
   if (recorded.isErr()) {
     logger.error({ msg: `witness settle: ${recorded.error.message}` });
     return EXIT_ERROR;

@@ -8,12 +8,15 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { reportStillWorking } from "../../../../../cli/commands/turn/sweepStillWorking.js";
+import { unwrap } from "../../../../../lib/result.js";
 import type { AskLifecycle } from "../../../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent, capturedAskFor, ensureCapturedAskLifecycle } from "../../../../../live/ask/store.js";
 import { dispatchIdOf, type FreshDispatchRecord } from "../../../../../live/turn/dispatch.js";
+import type { TurnStores } from "../../../../../live/turn/ports.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
 import { reviewPaths, writeReview } from "../../../../../live/turn/reviewStore.js";
 import type { RespondDecision } from "../../../../../live/turn/tier.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const ASK = { channel: "C1", messageTs: "1785000000.000100", threadTs: "1785000000.000100" };
 const NOW = "2026-10-02T01:00:00.000Z";
@@ -36,41 +39,51 @@ afterEach(() => {
   }
 });
 
-/** A home holding one dispatched ask, plus the folded entry the sweep would hold for it. */
-function dispatchedAsk({ firstAnswered = false }: { firstAnswered?: boolean } = {}): {
+/** A home and its in-memory stores holding one dispatched ask, plus the folded entry the sweep would hold for it. */
+async function dispatchedAsk({ firstAnswered = false }: { firstAnswered?: boolean } = {}): Promise<{
   readonly entry: AskLifecycle;
   readonly home: string;
-} {
+  readonly stores: TurnStores;
+}> {
   const home = mkdtempSync(join(tmpdir(), "slopweaver-sweep-still-working-"));
   fixtureDirs.push(home);
-  ensureCapturedAskLifecycle({ askIdentity: ASK, home, surface: "channel", userId: "U0OWNER" });
-  appendAskLifecycleEvent({
-    event: {
-      ...ASK,
-      decision: DECISION,
-      kind: "dispatched",
-      leaseExpiresAt: "2099-01-01T00:00:00.000Z",
-      tier: "fresh-visible-session",
-      tsIso: "2026-10-02T00:00:00.000Z",
-    },
-    home,
-  });
-  if (firstAnswered) {
-    appendAskLifecycleEvent({
+  const stores = inMemoryTurnStores({ now: () => new Date(NOW) }).stores;
+  const asks = stores.askLedgers.asks;
+  unwrap(await ensureCapturedAskLifecycle({ askIdentity: ASK, asks, home, surface: "channel", userId: "U0OWNER" }));
+  unwrap(
+    await appendAskLifecycleEvent({
+      asks,
       event: {
         ...ASK,
-        answerDigest: `sha256:${"a".repeat(64)}`,
-        answerTs: "1785000100.000200",
-        kind: "first-answered",
-        leaseExpiresAt: "2099-01-02T00:00:00.000Z",
-        owes: "pull-requests",
-        tsIso: "2026-10-02T00:30:00.000Z",
-        what: "open the PR",
+        decision: DECISION,
+        kind: "dispatched",
+        leaseExpiresAt: "2099-01-01T00:00:00.000Z",
+        tier: "fresh-visible-session",
+        tsIso: "2026-10-02T00:00:00.000Z",
       },
       home,
-    });
+    }),
+  );
+  if (firstAnswered) {
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: {
+          ...ASK,
+          answerDigest: `sha256:${"a".repeat(64)}`,
+          answerTs: "1785000100.000200",
+          kind: "first-answered",
+          leaseExpiresAt: "2099-01-02T00:00:00.000Z",
+          owes: "pull-requests",
+          tsIso: "2026-10-02T00:30:00.000Z",
+          what: "open the PR",
+        },
+        home,
+      }),
+    );
   }
-  return { entry: capturedAskFor({ channel: ASK.channel, home, messageTs: ASK.messageTs })!, home };
+  const entry = unwrap(await capturedAskFor({ asks, channel: ASK.channel, home, messageTs: ASK.messageTs }))!;
+  return { entry, home, stores };
 }
 
 /** The live screen read the sweep hands over, over a worker the caller names. */
@@ -108,10 +121,12 @@ async function run({
   entry,
   home,
   sessionName,
+  stores,
 }: {
   entry: AskLifecycle;
   home: string;
   sessionName?: string;
+  stores: TurnStores;
 }): Promise<{ readonly failedUpdates: number; readonly lines: readonly string[] }> {
   const lines: string[] = [];
   let failedUpdates = 0;
@@ -129,15 +144,16 @@ async function run({
       failedUpdates += 1;
     },
     read: liveRead({ home, ...(sessionName === undefined ? {} : { sessionName }) }),
+    stores,
   });
   return { failedUpdates, lines };
 }
 
 describe("reportStillWorking", () => {
   it("names the worker and says no reviewer is open, saying a record predating named workers is unnamed", async () => {
-    const { entry, home } = dispatchedAsk();
+    const { entry, home, stores } = await dispatchedAsk();
 
-    const { lines } = await run({ entry, home });
+    const { lines } = await run({ entry, home, stores });
 
     expect(lines[0]).toBe(
       "still working: C1/1785000000.000100 — worker (unnamed — this record predates named workers) (workspace:1); no reviewer open",
@@ -145,9 +161,9 @@ describe("reportStillWorking", () => {
   });
 
   it("addresses a named worker by name", async () => {
-    const { entry, home } = dispatchedAsk();
+    const { entry, home, stores } = await dispatchedAsk();
 
-    const { lines } = await run({ entry, home, sessionName: "answer-c1-1785" });
+    const { lines } = await run({ entry, home, sessionName: "answer-c1-1785", stores });
 
     expect(lines[0]).toBe(
       "still working: C1/1785000000.000100 — worker answer-c1-1785 (workspace:1); no reviewer open",
@@ -155,9 +171,9 @@ describe("reportStillWorking", () => {
   });
 
   it("reports an ask whose FIRST answer stands as still working, exactly like any live worker", async () => {
-    const { entry, home } = dispatchedAsk({ firstAnswered: true });
+    const { entry, home, stores } = await dispatchedAsk({ firstAnswered: true });
 
-    const { lines } = await run({ entry, home, sessionName: "answer-c1-1785" });
+    const { lines } = await run({ entry, home, sessionName: "answer-c1-1785", stores });
 
     expect(lines[0]).toBe(
       "still working: C1/1785000000.000100 — worker answer-c1-1785 (workspace:1); no reviewer open",
@@ -165,8 +181,8 @@ describe("reportStillWorking", () => {
   });
 
   it("names an open reviewer and tells the caller never to message it while its verdict is unwritten", async () => {
-    const { entry, home } = dispatchedAsk();
-    const paths = reviewPaths({ askIdentity: ASK, home });
+    const { entry, home, stores } = await dispatchedAsk();
+    const paths = unwrap(reviewPaths({ askIdentity: ASK, home }));
     const record: ReviewRecord = {
       ...ASK,
       answerDigest: `sha256:${"a".repeat(64)}`,
@@ -189,9 +205,9 @@ describe("reportStillWorking", () => {
       spawnedAt: "2026-10-02T00:40:00.000Z",
       verdictPath: paths.verdict,
     };
-    writeReview({ home, packet: "packet", record });
+    unwrap(await writeReview({ home, packet: "packet", record, turnRecords: stores.turnRecords }));
 
-    const { lines } = await run({ entry, home, sessionName: "answer-c1-1785" });
+    const { lines } = await run({ entry, home, sessionName: "answer-c1-1785", stores });
 
     expect(lines[0]).toBe(
       "still working: C1/1785000000.000100 — worker answer-c1-1785 (workspace:1); " +
@@ -200,9 +216,9 @@ describe("reportStillWorking", () => {
   });
 
   it("pushes nothing to Slack for an ask with no progress card, and counts no failed update", async () => {
-    const { entry, home } = dispatchedAsk();
+    const { entry, home, stores } = await dispatchedAsk();
 
-    const { failedUpdates } = await run({ entry, home });
+    const { failedUpdates } = await run({ entry, home, stores });
 
     expect(failedUpdates).toBe(0);
   });

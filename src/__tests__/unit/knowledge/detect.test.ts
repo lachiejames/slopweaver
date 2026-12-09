@@ -11,9 +11,17 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { detectArgs, waveLines, writeBriefs, writeWaveRecord } from "../../../cli/commands/knowledge/detect.js";
+import { detectArgs, waveLines, waveRecordOf, writeBriefs } from "../../../cli/commands/knowledge/detect.js";
+import { writeWaveRecord } from "../../../detective/waveRecord.js";
 import { renderRecallBrief } from "../../../knowledge/detect/brief.js";
 import { planRecallWave, type TermCount } from "../../../knowledge/detect/plan.js";
+import { unwrap, unwrapErr } from "../../../lib/result.js";
+import { TurnRecordErrors } from "../../../live/turn/turnRecordErrors.js";
+import { KEYED_FAKE_OUTAGE_REASON } from "../../keyedRegisterFake.js";
+import { inMemoryTurnStores } from "../../turnStoresFake.js";
+
+/** The instant the fake store stamps its rows with. */
+const NOW = new Date("2026-09-17T01:02:04.000Z");
 
 /** Counts as the register answers them. */
 const count = (over: Partial<TermCount> = {}): TermCount => ({ term: "staging", total: 3, traces: 1, ...over });
@@ -72,7 +80,7 @@ describe("detectArgs", () => {
       nowMs: 1789600000000,
       positionals,
       rest,
-      roots: { recordSet: "/home/live/slack/detectives", unattached: "/home/detective" },
+      roots: { recordSet: "/runtime/detective-waves", unattached: "/home/detective" },
       values,
     });
   };
@@ -96,10 +104,14 @@ describe("detectArgs", () => {
     expect(asked.args?.out).toContain("recall-");
   });
 
-  it("lands the wave in the turn's own record set when --ask names the turn", () => {
+  it("lands the wave's working files under the turn's runtime directory and names the turn when --ask is given", () => {
     const asked = parsed({ rest: ["a task", "--term", "staging", "--ask", "C0TEST/1789600000.000100"] });
-    expect(asked.args!.out).toBe("/home/live/slack/detectives/C0TEST-1789600000.000100/recall-1789600000000");
+    expect(asked.args!.out).toBe("/runtime/detective-waves/C0TEST-1789600000.000100/recall-1789600000000");
     expect(asked.args!.outNote).toBe(null);
+    expect(asked.args!.ask).toEqual({
+      identity: { channel: "C0TEST", messageTs: "1789600000.000100" },
+      waveName: "recall-1789600000000",
+    });
   });
 
   it("refuses --ask beside --out rather than picking one", () => {
@@ -120,6 +132,7 @@ describe("writeBriefs and waveLines", () => {
       const wave = planRecallWave({ counts: [{ term: "staging", total: 2, traces: 1 }] });
       const briefs = writeBriefs({
         args: {
+          ask: null,
           json: false,
           out,
           outNote: null,
@@ -151,7 +164,7 @@ describe("writeBriefs and waveLines", () => {
         slots: 1,
       });
       const briefs = writeBriefs({
-        args: { json: false, out, outNote: null, slots: 1, task: "a task", terms: ["a", "b"] },
+        args: { ask: null, json: false, out, outNote: null, slots: 1, task: "a task", terms: ["a", "b"] },
         wave,
       });
       expect(waveLines({ briefs, outNote: null, task: "a task", wave }).join("\n")).toContain(
@@ -164,21 +177,86 @@ describe("writeBriefs and waveLines", () => {
 });
 
 describe("writeWaveRecord", () => {
-  it("writes the wave's shape beside its briefs, dated so a freeze can window it", () => {
+  const ASK = { identity: { channel: "C0TEST", messageTs: "1789600000.000100" }, waveName: "recall-1789600000000" };
+
+  /** A planned two-detective wave written into a fresh directory, and its record document. */
+  const planned = ({ out }: { out: string }): Readonly<Record<string, unknown>> => {
+    const args = { ask: ASK, json: false, out, outNote: null, slots: undefined, task: "a task", terms: ["staging"] };
+    const wave = planRecallWave({ counts: [{ term: "staging", total: 2, traces: 1 }] });
+    const briefs = writeBriefs({ args, wave });
+    return waveRecordOf({ args, briefs, recordedAtIso: "2026-09-17T01:02:03.000Z", wave });
+  };
+
+  it("writes the wave's shape beside its briefs and stores it as the turn's wave row", async () => {
     const out = mkdtempSync(join(tmpdir(), "sw-recall-wave-"));
     try {
-      const args = { json: false, out, outNote: null, slots: undefined, task: "a task", terms: ["staging"] };
-      const wave = planRecallWave({ counts: [{ term: "staging", total: 2, traces: 1 }] });
-      const briefs = writeBriefs({ args, wave });
-      writeWaveRecord({ args, briefs, recordedAtIso: "2026-09-17T01:02:03.000Z", wave });
-      const record = JSON.parse(readFileSync(join(out, "wave.json"), "utf8")) as Record<string, unknown>;
-      expect(record["kind"]).toBe("recall-wave");
-      expect(record["recordedAtIso"]).toBe("2026-09-17T01:02:03.000Z");
-      expect(record["detectives"]).toBe(2);
-      expect(record["assignments"]).toEqual([
+      const { stores } = inMemoryTurnStores({ now: () => NOW });
+      const record = planned({ out });
+      const written = await writeWaveRecord({
+        ask: ASK,
+        home: out,
+        label: "knowledge detect wave record",
+        out,
+        record,
+        waves: stores.turnRecords.detectiveWaves,
+      });
+      expect(written.isOk()).toBe(true);
+      const onDisk = JSON.parse(readFileSync(join(out, "wave.json"), "utf8")) as Record<string, unknown>;
+      expect(onDisk["kind"]).toBe("recall-wave");
+      expect(onDisk["recordedAtIso"]).toBe("2026-09-17T01:02:03.000Z");
+      expect(onDisk["detectives"]).toBe(2);
+      expect(onDisk["assignments"]).toEqual([
         { briefPath: join(out, "detective-1.md"), reportPath: join(out, "report-1.md"), term: "staging" },
         { briefPath: join(out, "detective-2.md"), reportPath: join(out, "report-2.md"), term: null },
       ]);
+      const stored = unwrap(
+        await stores.turnRecords.detectiveWaves.listForAsk({ home: out, identity: ASK.identity }),
+      );
+      expect(stored).toEqual([{ updatedAt: NOW, wave: onDisk, waveName: "recall-1789600000000" }]);
+    } finally {
+      rmSync(out, { force: true, recursive: true });
+    }
+  });
+
+  it("refuses with the store's outage, never treating the working file as the record", async () => {
+    const out = mkdtempSync(join(tmpdir(), "sw-recall-wave-"));
+    try {
+      const { stores, fakes } = inMemoryTurnStores({ now: () => NOW });
+      fakes.detectiveWaves.failNext({ code: "storeUnavailable" });
+      const written = await writeWaveRecord({
+        ask: ASK,
+        home: out,
+        label: "knowledge detect wave record",
+        out,
+        record: planned({ out }),
+        waves: stores.turnRecords.detectiveWaves,
+      });
+      expect(unwrapErr(written)).toEqual(
+        TurnRecordErrors.storeUnavailable({
+          doing: "be opened",
+          reason: KEYED_FAKE_OUTAGE_REASON,
+          register: "slack-detective-waves",
+        }),
+      );
+    } finally {
+      rmSync(out, { force: true, recursive: true });
+    }
+  });
+
+  it("stores nothing for a wave outside any turn", async () => {
+    const out = mkdtempSync(join(tmpdir(), "sw-recall-wave-"));
+    try {
+      const { stores, fakes } = inMemoryTurnStores({ now: () => NOW });
+      const written = await writeWaveRecord({
+        ask: null,
+        home: out,
+        label: "knowledge detect wave record",
+        out,
+        record: planned({ out }),
+        waves: stores.turnRecords.detectiveWaves,
+      });
+      expect(written.isOk()).toBe(true);
+      expect(fakes.detectiveWaves.store.opened).toBe(0);
     } finally {
       rmSync(out, { force: true, recursive: true });
     }

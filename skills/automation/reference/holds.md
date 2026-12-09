@@ -91,7 +91,7 @@ A row whose firing fails is paused until its fix lands, never cooled and fired a
 nine rows had failed every firing for days, each retry filing its own finding, so one broken Vanta sync stood behind five findings.
 
 **A FIRST `KILLED_BY_SIGNAL` is not the row failing**: something outside the firing ended it, so it is retired and
-stamped and the NEXT slot fires, with no hold and no finding; a second consecutive kill, or an unreadable runs file,
+stamped and the NEXT slot fires, with no hold and no finding; a second consecutive kill, or a runs register that will not read,
 holds as below (`live/automation/signalKillGrace.ts` carries why, and the overlap it does not cover).
 
 So a failed firing — `failed` at any attempt, or `dead` for any other reason — holds the row, and the hold names ONE
@@ -116,7 +116,7 @@ p0 finding (the fleet spins up its own p0 seats to fix broken integrations), `re
   that exact slug, live or archived, the same read the hold lifts on — never `handover register`'s exit code:
   that is non-zero on a mirror failure over a row it wrote, and a 0 with no row is not filed. A path holding
   something else (a directory, another slug's doc) has not landed. A finding that is not on the board keeps the hold — a held `write` recipe must not run its
-  effect again — and is recorded OWED in `$SLOPWEAVER_HOME/live/recipe/finding-debt/<finding>.json`
+  effect again — and is recorded OWED in the store's `recipe-finding-debts` row keyed `<finding>`
   (`live/automation/findingDebt.ts`), argv and all: every `automation run-due` retries it, clears it once the
   row exists (an archived one included, so finished work is never re-registered), and FAILS while it is still
   owed, or while the debt directory will not list. If the debt will not write either, `run-due` still FAILS on

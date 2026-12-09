@@ -49,15 +49,19 @@
  */
 
 import { unsetFieldAsNull } from "#lib/absent.js";
+import type { Result } from "#lib/result.js";
 import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { slackBotToken } from "../../../config.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { logger } from "../../../lib/logger.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
 import type { AskLifecycleState } from "../../../live/ask/lifecycle.js";
 import { capturedAskFor } from "../../../live/ask/store.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
+import type { FreshDispatchRecord } from "../../../live/turn/dispatch.js";
 import { currentGenerationDispatchRecord } from "../../../live/turn/dispatchStore.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { liveChecklistAdvancer } from "../../../live/turn/poster.js";
 import {
   detectSupervisorSession,
@@ -116,20 +120,35 @@ export function endsWatch({ state }: { state: AskLifecycleState }): boolean {
  *
  * @param home the resolved state home
  * @param askIdentity the ask being watched
- * @returns the terminal state that ended the watch, if one has, and whether the turn is waiting on the owner
+ * @param stores the turn stores the ask lifecycle is read from
+ * @returns the terminal state that ended the watch, if one has, and whether the turn is waiting on the owner — or
+ *   the ask ledger's refusal, which the caller treats as a tick it cannot judge
  */
-function askPosture({ askIdentity, home }: { askIdentity: ReturnType<typeof askIdentityOf>; home: string }): {
-  readonly blockedOnHuman: boolean;
-  readonly terminal: AskLifecycleState | undefined;
-} {
-  const entry = capturedAskFor({ channel: askIdentity.channel, home, messageTs: askIdentity.messageTs });
-  if (entry === undefined) {
-    return { blockedOnHuman: false, terminal: undefined };
-  }
-  return {
-    blockedOnHuman: entry.blockedOnHuman !== undefined,
-    terminal: endsWatch({ state: entry.state }) ? entry.state : undefined,
-  };
+async function askPosture({
+  askIdentity,
+  home,
+  stores,
+}: {
+  askIdentity: ReturnType<typeof askIdentityOf>;
+  home: string;
+  stores: TurnStores;
+}): Promise<
+  Result<{ readonly blockedOnHuman: boolean; readonly terminal: AskLifecycleState | undefined }, AskLedgerError>
+> {
+  const captured = await capturedAskFor({
+    asks: stores.askLedgers.asks,
+    channel: askIdentity.channel,
+    home,
+    messageTs: askIdentity.messageTs,
+  });
+  return captured.map((entry) =>
+    entry === undefined
+      ? { blockedOnHuman: false, terminal: undefined }
+      : {
+          blockedOnHuman: entry.blockedOnHuman !== undefined,
+          terminal: endsWatch({ state: entry.state }) ? entry.state : undefined,
+        },
+  );
 }
 
 /** Wait, without a child process and without a busy loop — the only thing this verb does between ticks. */
@@ -150,6 +169,8 @@ interface ResolvedWatch {
   readonly sessionId: string;
   /** How old a claim on this card may be before it is not a live ticker's (`turnWatchStaleAfterMs`). */
   readonly staleAfterMs: number;
+  /** The turn stores, built once by the verb's composition root and read every tick. */
+  readonly stores: TurnStores;
   readonly workerCwd: string;
   readonly workingTs: string;
 }
@@ -161,7 +182,7 @@ interface ResolvedWatch {
  * @param record the ask's current-generation dispatch record, `undefined` when there is none
  * @returns the worker's directory
  */
-function workerCwdOf({ record }: { record: ReturnType<typeof currentGenerationDispatchRecord> }): string {
+function workerCwdOf({ record }: { record: FreshDispatchRecord | undefined }): string {
   const booted = unsetFieldAsNull({ key: "cwd", record: record?.session });
   if (booted === null) {
     return process.cwd();
@@ -174,14 +195,17 @@ function workerCwdOf({ record }: { record: ReturnType<typeof currentGenerationDi
  * reported. Split from the loop so the loop is only the loop: the gate order here is the same one
  * `./status.ts`'s `readyPush` uses, and one function doing both was over this repo's own line cap.
  *
+ * @param stores the turn stores, built once by the verb's composition root
  * @param values the parsed flag values
  * @returns the resolved watch, or the code a refusal already printed
  */
-function resolveWatch({
+async function resolveWatch({
+  stores,
   values,
 }: {
+  stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
-}): ResolvedWatch | { readonly code: number } {
+}): Promise<ResolvedWatch | { readonly code: number }> {
   const home = resolveHome({ named: str({ key: "home", values }) });
   const briefPath = str({ key: "brief", values });
   if (briefPath === undefined) {
@@ -216,9 +240,22 @@ function resolveWatch({
     return { code: EXIT_USAGE };
   }
   const askIdentity = askIdentityOf({ source: brief.value });
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
+  const current = await currentGenerationDispatchRecord({ askIdentity, home, stores });
+  if (current.isErr()) {
+    logger.error({ msg: `turn watch: ${current.error.message}` });
+    return { code: EXIT_ERROR };
+  }
+  const record = current.value;
   return {
-    advancer: watchAdvancer({ askIdentity, home, record, session: detected.session, token, turnId: started.turnId }),
+    advancer: watchAdvancer({
+      askIdentity,
+      home,
+      record,
+      session: detected.session,
+      stores,
+      token,
+      turnId: started.turnId,
+    }),
     askIdentity,
     deadlineMs: Date.now() + cadence.boundSeconds * 1000,
     home,
@@ -226,6 +263,7 @@ function resolveWatch({
     question: brief.value.question,
     sessionId: detected.session.id,
     staleAfterMs: turnWatchStaleAfterMs({ intervalSeconds: cadence.intervalSeconds }),
+    stores,
     workerCwd: workerCwdOf({ record }),
     workingTs: started.workingTs,
   };
@@ -242,6 +280,7 @@ function resolveWatch({
  * @param home the resolved state home
  * @param record this generation's dispatch record, when the ask has one
  * @param session the visible session this process is running under
+ * @param stores the turn stores the advancer's lifecycle reads go through
  * @param token the Slack bot token
  * @param turnId the id correlating every edit with this turn
  * @returns the advancer
@@ -251,18 +290,21 @@ function watchAdvancer({
   home,
   record,
   session,
+  stores,
   token,
   turnId,
 }: {
   askIdentity: ReturnType<typeof askIdentityOf>;
   home: string;
-  record: ReturnType<typeof currentGenerationDispatchRecord>;
+  record: FreshDispatchRecord | undefined;
   session: SupervisorSession;
+  stores: TurnStores;
   token: string;
   turnId: string;
 }): Pick<ReturnType<typeof liveChecklistAdvancer>, "advanceWorking"> {
   return liveChecklistAdvancer({
     askIdentity,
+    asks: stores.askLedgers.asks,
     doorLedger: doorLedgerPort(),
     home,
     provenance: {
@@ -302,7 +344,14 @@ async function watchStep({
   ticks: number;
   watch: ResolvedWatch;
 }): Promise<WatchStep> {
-  const posture = askPosture({ askIdentity: watch.askIdentity, home: watch.home });
+  const read = await askPosture({ askIdentity: watch.askIdentity, home: watch.home, stores: watch.stores });
+  if (read.isErr()) {
+    // Never fatal, for the same reason a failed write is not: this tick cannot judge the ask, so it writes
+    // nothing and says so, and the next tick reads again.
+    logger.error({ msg: `turn watch: tick ${String(ticks + 1)} skipped — ${read.error.message}` });
+    return once ? { kind: "stop", line: undefined } : { kind: "continue" };
+  }
+  const posture = read.value;
   if (posture.terminal !== undefined) {
     return {
       kind: "stop",
@@ -319,7 +368,7 @@ async function watchStep({
       line: `turn watch: stopping after ${String(ticks)} tick(s) — another ticker holds this card now`,
     };
   }
-  const tick = await watchTick({ blockedOnHuman: posture.blockedOnHuman, nowIso, watch });
+  const tick = await watchTick({ blockedOnHuman: posture.blockedOnHuman, nowIso, stores: watch.stores, watch });
   const done = ticks + 1;
   if (tick.ok) {
     logger.out({ line: `turn watch: tick ${String(done)} — ${tick.line}` });
@@ -408,7 +457,8 @@ export async function runTurnWatch(argv: readonly string[]): Promise<number> {
     return EXIT_USAGE;
   }
   const values = parsed.value.values;
-  const watch = resolveWatch({ values });
+  // The composition root: the turn records and the ask ledgers, built once for the whole watch.
+  const watch = await resolveWatch({ stores: turnStores(), values });
   if ("code" in watch) {
     return watch.code;
   }

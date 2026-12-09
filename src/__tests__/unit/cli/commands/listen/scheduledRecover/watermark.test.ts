@@ -11,7 +11,6 @@ import { runScheduledRecover } from "../../../../../../cli/commands/listen/sched
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY } from "../../../../../../cli/exitCodes.js";
 import type { SlackApi } from "../../../../../../corpus/slack/fetch.js";
 import { unwrap } from "../../../../../../lib/result.js";
-import { readRecoverySweepState, writeRecoverySweepState } from "../../../../../../live/listen/recoverScheduleStore.js";
 import { BASE_OPTIONS, fakeTransport, listOnlyC1 } from "../scheduledRecoverFakes.js";
 import { emptyApi } from "./harness.js";
 
@@ -33,20 +32,21 @@ describe("runScheduledRecover", () => {
     });
 
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
-    const state = readRecoverySweepState({ home });
+    const state = await BASE_OPTIONS.ports.recoverySweep.read({ home });
     expect(state.isOk()).toBe(true);
   });
 
   it("advances completedThroughTs to the window's latest bound on a complete sweep", async () => {
     await runScheduledRecover({ ...BASE_OPTIONS, api: emptyApi(), home, transport: fakeTransport({ calls: [] }) });
 
-    const state = readRecoverySweepState({ home });
+    const state = await BASE_OPTIONS.ports.recoverySweep.read({ home });
     expect(state.isOk()).toBe(true);
-    expect(unwrap(state)!.completedThroughTs).toBe("1786622400.000000");
+    expect(unwrap(state).state!.completedThroughTs).toBe("1786622400.000000");
   });
 
   it("retains the previous watermark, refuses completion, and captures NOTHING on a partial (failed) channel read", async () => {
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: { completedThroughTs: "1786500000.000000", nextDueAtIso: "2026-08-13T11:55:00.000Z", version: 1 },
     });
@@ -63,13 +63,14 @@ describe("runScheduledRecover", () => {
 
     expect(code).toBe(EXIT_ERROR);
     expect(calls).toEqual([]);
-    const state = readRecoverySweepState({ home });
+    const state = await BASE_OPTIONS.ports.recoverySweep.read({ home });
     expect(state.isOk()).toBe(true);
-    expect(unwrap(state)!.completedThroughTs).toBe("1786500000.000000");
+    expect(unwrap(state).state!.completedThroughTs).toBe("1786500000.000000");
   });
 
   it("a partial NON-migrating sweep retains the previous thread-checkpoint inventory, discarding this attempt's own", async () => {
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: {
         completedThroughTs: "1786500000.000000",
@@ -89,7 +90,7 @@ describe("runScheduledRecover", () => {
     const code = await runScheduledRecover({ ...BASE_OPTIONS, api, home, transport: fakeTransport({ calls: [] }) });
 
     expect(code).toBe(EXIT_ERROR);
-    const state = unwrap(readRecoverySweepState({ home }));
+    const state = unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state;
     expect(state).toEqual({
       completedThroughTs: "1786500000.000000",
       nextDueAtIso: "2026-08-13T12:05:00.000Z",

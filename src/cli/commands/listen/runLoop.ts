@@ -22,6 +22,7 @@ import { type ListenerOwnership, listenerOwnership, refuseUnownedListener } from
 import { buildLiveListenDeps, progressLogFor } from "./liveListenDeps.js";
 import { type ListenDeps, runListenLoop, WORK_ARM_GRACE_MS } from "./loop.js";
 import { liveListenerBeatIfSupervised } from "./selfRecord.js";
+import type { ListenerPorts } from "../../../live/listen/supervise/ports.js";
 import { guardStopSignals, nodeStopSignalProcess } from "./stopSignal.js";
 import { type WitnessSetup, withWitnessTap } from "./witnessWiring.js";
 
@@ -96,8 +97,9 @@ async function driveLiveLoop({
   home,
   json,
   once,
+  ports,
   progressLog,
-  queuePath,
+  queue,
   responderHatchOpen,
   scope,
   supervisor,
@@ -114,15 +116,24 @@ async function driveLiveLoop({
   home: string;
   json: boolean;
   once: boolean;
+  ports: ListenerPorts;
   progressLog: ListenLog;
-  queuePath: string | undefined;
+  queue: boolean;
   responderHatchOpen: () => boolean;
   scope: ListenScope;
   supervisor: SupervisorSession | undefined;
   threadReplyChannels: readonly string[];
   witness: WitnessSetup | undefined;
 }): Promise<number> {
-  const beat = liveListenerBeatIfSupervised({ armId: heartbeatArmId, home, progressLog, scope, threadReplyChannels });
+  const beat = await liveListenerBeatIfSupervised({
+    armId: heartbeatArmId,
+    arms: ports.arms,
+    events: ports.events,
+    home,
+    progressLog,
+    scope,
+    threadReplyChannels,
+  });
   const addressDeps = await buildLiveListenDeps({
     allowMultipleConnections,
     beat,
@@ -133,14 +144,23 @@ async function driveLiveLoop({
     heartbeatArmId,
     home,
     json,
+    ports,
     progressLog,
-    queuePath,
+    queue,
     responderHatchOpen,
     scope,
     supervisor,
     threadReplyChannels,
   });
-  const deps = withWitnessTap({ deps: addressDeps, follow, progressLog, queuePath, witness });
+  // A witnessed line is recorded beside the captured tags when `--queue` is on, so it takes the same ledger.
+  const deps = withWitnessTap({
+    captures: queue ? ports.captures : undefined,
+    deps: addressDeps,
+    follow,
+    home,
+    progressLog,
+    witness,
+  });
   return exitCodeOfLoop({ appToken, beat, deadlineMs, deps, once, progressLog });
 }
 
@@ -231,7 +251,8 @@ async function exitCodeOfLoop({
  * @param follow whether the listener stays connected across mentions
  * @param json whether output is machine-readable
  * @param once whether to stop after one mention
- * @param queuePath the durability file a captured mention is appended to, when one was asked for
+ * @param ports the listener's store ports, built once at the verb
+ * @param queue whether a captured mention is also recorded in the store (`--queue`)
  * @param responderHatchOpen asks, per address, whether the journalled `responder-allow-open` grant is open
  * @param responderWhitelist the startup snapshot of who may command the bot, narrated once — admission itself re-reads
  *   `responders.json` per addressed mention, so a `responders add` needs no restart
@@ -245,7 +266,7 @@ async function exitCodeOfLoop({
 export async function startListening({
   deadlineMs,
   follow,
-  queuePath,
+  queue,
   responderHatchOpen,
   responderWhitelist,
   scope,
@@ -262,7 +283,8 @@ export async function startListening({
   follow: boolean;
   json: boolean;
   once: boolean;
-  queuePath: string | undefined;
+  ports: ListenerPorts;
+  queue: boolean;
   responderHatchOpen: () => boolean;
   responderWhitelist: ResponderWhitelist;
   scope: ListenScope;
@@ -271,7 +293,7 @@ export async function startListening({
 }): Promise<number> {
   const progressLog = progressLogFor({ deadlineMode: deadlineMs !== undefined, follow });
   const detection = detectSupervisorSession({ env: process.env });
-  const ownership = listenerOwnership({ detection, follow, queuePath });
+  const ownership = listenerOwnership({ detection, follow, queue });
   if (ownership.kind === "refuse") {
     return refuseUnownedListener({ reason: ownership.reason });
   }
@@ -282,7 +304,7 @@ export async function startListening({
     deadlineMs,
     follow,
     progressLog,
-    queuePath,
+    queue,
     responderHatchOpen,
     scope,
     supervisor: ownership.kind === "supervised" ? ownership.session : undefined,

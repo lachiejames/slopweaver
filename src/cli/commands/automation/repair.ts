@@ -18,12 +18,13 @@ import { explanationsOf } from "../../../automations/cardExplanations.js";
 import { readAllAttempts } from "../../../automations/readLedgers.js";
 import { unexplainedFailureLines } from "../../../automations/unexplainedFailure.js";
 import { slopweaverHome } from "../../../homeDir.js";
+import type { RecipeDefinitionPort } from "../../../live/automation/definitionPort.js";
 import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { recipeErrorLines } from "../../../live/automation/errors.js";
 import { explanationsByRecipe, readFailureExplanations } from "../../../live/automation/failureExplanation.js";
 import { recipeBoardOf } from "../../../live/automation/failureHoldStore.js";
 import { appendRepairTake, type RepairTake, repairRowLiveness } from "../../../live/automation/repairTake.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseFlags } from "../../parseFlags.js";
@@ -45,6 +46,8 @@ export interface RecipeRepairDeps {
   readonly now: () => string;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
+  /** Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -56,6 +59,7 @@ export interface RecipeRepairDeps {
 export function productionRecipeRepairDeps(): RecipeRepairDeps {
   return {
     now: () => new Date().toISOString(),
+    recipe: recipeStorePorts(),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
     writeOut: (line) => {
       logger.out({ line });
@@ -107,13 +111,19 @@ export function parseRecipeRepairArgs({
  * @param options the resolved invocation
  * @returns ok, or the refusal naming what failed
  */
-function admitTake({ options }: { options: RecipeRepairOptions }): Result<void, RecipeCommandError> {
+async function admitTake({
+  options,
+  definitions,
+}: {
+  options: RecipeRepairOptions;
+  definitions: RecipeDefinitionPort;
+}): Promise<Result<void, RecipeCommandError>> {
   const { home, recipeId, row } = options;
-  const roster = loadRecipeDefinitions({
-    board: recipeBoardOf({ home }),
-    directory: stateHomePaths({ home }).live.recipe.definitionsDir,
-  });
-  if (!roster.definitions.some((definition) => definition.recipeId === recipeId)) {
+  const roster = await loadRecipeDefinitions({ board: recipeBoardOf({ home }), definitions, home });
+  if (roster.isErr()) {
+    return err(RecipeCommandErrors.repairRefused({ recipeId, row, why: roster.error.message }));
+  }
+  if (!roster.value.definitions.some((definition) => definition.recipeId === recipeId)) {
     return err(RecipeCommandErrors.repairRefused({ recipeId, row, why: "no recipe definition carries that id" }));
   }
   const live = repairRowLiveness({ home, slug: row });
@@ -140,16 +150,16 @@ function admitTake({ options }: { options: RecipeRepairOptions }): Result<void, 
  * Run the verb.
  *
  * @param argv the whole process argv, as the CLI received it
- * @param deps the injected edges; omitted takes the production ones
+ * @param deps the injected edges, the recipe registers among them
  * @returns the process exit code
  */
-export function runRecipeRepair({
+export async function runRecipeRepair({
   argv,
-  deps = productionRecipeRepairDeps(),
+  deps,
 }: {
   readonly argv: readonly string[];
-  readonly deps?: RecipeRepairDeps;
-}): number {
+  readonly deps: RecipeRepairDeps;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   // Every line a value reaches is folded, a refusal or a failed write included, so an id, row or home carrying a newline
   // or control byte never prints raw. Only the fixed usage text spans lines.
@@ -165,14 +175,14 @@ export function runRecipeRepair({
     deps.writeDiagnostic(RECIPE_REPAIR_USAGE);
     return EXIT_USAGE;
   }
-  const admitted = admitTake({ options: options.value });
+  const admitted = await admitTake({ definitions: deps.recipe.definitions, options: options.value });
   if (admitted.isErr()) {
     deps.writeDiagnostic(printableOneLine({ text: admitted.error.message }));
     return EXIT_ERROR;
   }
   const { home, recipeId, row } = options.value;
   const take: RepairTake = { recipeId, row, takenIso: deps.now() };
-  const written = appendRepairTake({ home, take });
+  const written = await appendRepairTake({ home, repairs: deps.recipe.repairs, take });
   if (written.isErr()) {
     recipeErrorLines({ error: written.error }).forEach((line) => {
       deps.writeDiagnostic(`automation repair · ${printableOneLine({ text: line })}`);
@@ -184,7 +194,7 @@ export function runRecipeRepair({
     deps.writeOut(
       `automation repair · ${printableOneLine({ text: recipeId })} · taken by ${printableOneLine({ text: row })} — the owner sees a note, not a card, until that row is done`,
     );
-    failurePickupLines({ home, recipeId, row }).forEach((line) => {
+    (await failurePickupLines({ home, recipe: deps.recipe, recipeId, row })).forEach((line) => {
       deps.writeOut(line);
     });
   } catch (error: unknown) {
@@ -210,24 +220,26 @@ export function runRecipeRepair({
  *
  * @returns the lines to print
  */
-function failurePickupLines({
+async function failurePickupLines({
   home,
   recipeId,
   row,
+  recipe,
 }: {
   home: string;
   recipeId: string;
   row: string;
-}): readonly string[] {
+  recipe: RecipeStorePorts;
+}): Promise<readonly string[]> {
   const unread = ({ what }: { what: string }): readonly string[] => [
     `automation repair · ${printableOneLine({ text: recipeId })} · ${printableOneLine({ text: what })}, so no failure is named here — read it and explain the one that broke`,
   ];
   try {
-    const ledger = readAllAttempts({ home, issues: [] });
+    const ledger = await readAllAttempts({ home, issues: [], slotAttempts: recipe.slotAttempts });
     if (ledger.gap !== null) {
       return unread({ what: ledger.gap });
     }
-    const register = readFailureExplanations({ home });
+    const register = await readFailureExplanations({ failureExplanations: recipe.failureExplanations, home });
     if (register.isErr()) {
       return unread({ what: register.error.message });
     }
@@ -250,4 +262,6 @@ function failurePickupLines({
 }
 
 /** `slopweaver automation repair`. */
-export const recipeRepairCommand = defineCommand({ run: (argv) => runRecipeRepair({ argv }) });
+export const recipeRepairCommand = defineCommand({
+  run: (argv) => runRecipeRepair({ argv, deps: productionRecipeRepairDeps() }),
+});

@@ -6,7 +6,8 @@
  */
 import { logger } from "#lib/logger.js";
 import { foldWitnessJournal, witnessesNewestFirst } from "../../../live/witness/journal.js";
-import { readWitnessJournal } from "../../../live/witness/journalStore.js";
+import { slopweaverHome } from "../../../config.js";
+import { witnessJournalPort } from "../../../live/witness/journalStore.js";
 import type { WitnessCurrent, WitnessThreadStoodDownEvent } from "../../../live/witness/types.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -44,7 +45,7 @@ export function witnessListRow({ record }: { record: WitnessCurrent }): string {
  * @param argv the full process argv
  * @returns the process exit code
  */
-export function runWitnessList(argv: readonly string[]): number {
+export async function runWitnessList(argv: readonly string[]): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: WITNESS_LIST_USAGE });
@@ -59,7 +60,7 @@ export function runWitnessList(argv: readonly string[]): number {
     return EXIT_USAGE;
   }
   const { home, json } = parsed.value;
-  const events = readWitnessJournal(home === undefined ? {} : { home });
+  const events = await witnessJournalPort().read({ home: home === undefined ? slopweaverHome() : home });
   if (events.isErr()) {
     logger.error({ msg: `witness list: ${events.error.message}` });
     return EXIT_ERROR;

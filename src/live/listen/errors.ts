@@ -505,12 +505,26 @@ export interface SweepStateWriteFailedError {
   readonly cause?: unknown;
 }
 
+/** The `slack-recovery-sweep` register could not be selected, reached or queried. */
+export interface SweepStateStoreUnavailableError {
+  readonly code: "SWEEP_STATE_STORE_UNAVAILABLE";
+  readonly message: string;
+}
+
+/** Another writer moved the cadence row first; the write was refused and is not retried. */
+export interface SweepStateRevisionConflictError {
+  readonly code: "SWEEP_STATE_REVISION_CONFLICT";
+  readonly message: string;
+  readonly expectedRevision: number;
+}
+
 /**
  * Every failure {@link ../listen/recoverSchedule.parseRecoverySweepState} and
- * {@link ../listen/recoverScheduleStore.readRecoverySweepState}/{@link ../listen/recoverScheduleStore.writeRecoverySweepState}
- * can produce.
+ * {@link ../listen/recoverScheduleStore.recoverySweepPort}'s read and write can produce.
  */
 export type RecoverySweepStateError =
+  | SweepStateStoreUnavailableError
+  | SweepStateRevisionConflictError
   | SweepStateNotAnObjectError
   | SweepStateUnsupportedVersionError
   | SweepStateInvalidNextDueAtError
@@ -562,6 +576,21 @@ export const RecoverySweepStateErrors = {
     message: `recovery sweep state at ${path} could not be read (${String(cause)})`,
     path,
     ...(cause === undefined ? {} : { cause }),
+  }),
+
+  /** @returns a {@link SweepStateRevisionConflictError} for a write whose pinned revision was no longer current */
+  revisionConflict: ({ expectedRevision }: { expectedRevision: number }): SweepStateRevisionConflictError => ({
+    code: "SWEEP_STATE_REVISION_CONFLICT",
+    expectedRevision,
+    message:
+      `the recovery sweep's cadence row moved past revision ${String(expectedRevision)} while this sweep ran, ` +
+      "so its write was refused rather than overwriting the other sweep's",
+  }),
+
+  /** @returns a {@link SweepStateStoreUnavailableError} for a store that could not be reached */
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): SweepStateStoreUnavailableError => ({
+    code: "SWEEP_STATE_STORE_UNAVAILABLE",
+    message: `the recovery sweep's store could not ${doing}: ${reason}`,
   }),
 
   /** @returns a {@link SweepStateUnsupportedVersionError} carrying the rejected version */

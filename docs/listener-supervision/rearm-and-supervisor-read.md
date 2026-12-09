@@ -138,5 +138,5 @@ The steer also asked for an `events` category the supervisor's sweep can subscri
 stream. That stream is **cmux's**, carrying cmux's own hook events, and Slopweaver reads it
 (`src/cmux/events.ts`) rather than publishing into it — there is no Slopweaver-side emitter for it to use. So
 the category is a stream Slopweaver owns ([docs/supervisor-events.md](../supervisor-events.md)): the listener
-publishes onto it and `slopweaver events tail --follow` subscribes. `live/listener/arms.jsonl` stays the
+publishes onto it and `slopweaver events tail --follow` subscribes. the `listener-arms` ledger stays the
 durable record of every arm, death and escalation, which a sweep can also tail directly.

@@ -84,7 +84,7 @@ export const RESYNC_SIGNED_OUT: MonitorDefinition = {
   resolves:
     "the row's newest resync attempt no longer stops at that sign-in page; a card the owner pressed Done on is held until then",
   source:
-    "$SLOPWEAVER_HOME/live/recipe/resync-state/ (each attempt's sign-in wall), the hand register, and $SLOPWEAVER_HOME/chrome-pin.sh",
+    "the store's `recipe-resync-state` register (each attempt's sign-in wall), the hand register, and $SLOPWEAVER_HOME/chrome-pin.sh",
   unblocks: ({ subject }) =>
     fitLine({
       cap: UNBLOCKS_CAP,

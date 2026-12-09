@@ -33,7 +33,7 @@
  * ## The merge hold runs FIRST, before the token and before the network
  *
  * A standing hold refuses this verb exactly as it refuses `github merge`, and it is read before the token so
- * a session told to wait learns that from one local file read rather than after three GitHub round-trips.
+ * a session told to wait learns that from one local store read rather than after three GitHub round-trips.
  * `outbound/github/mergeHold.ts`'s header carries the measurement that made this caller necessary: with the
  * gate on `merge` alone, every hold placed after the queue landed stood on a base where nobody merges.
  *
@@ -71,14 +71,16 @@ const VERB_ARG_OFFSET = 4;
  *
  * The same read `github merge` performs, so the two landing verbs can never disagree about who owns the
  * queue, and it is also the observation that publishes a stale hold's warning — see `./holdDeps.ts`'s header
- * for why nothing polls.
+ * for why nothing polls. It FAILS CLOSED exactly as `github merge` does: a hold register the store cannot read,
+ * or one that will not decode, refuses the enqueue, since a hold that could not be read cannot be shown not to
+ * stand.
  *
  * @param args this invocation's parsed arguments
  * @param deps the injectable edges
- * @param home the state home holding the document
- * @returns whether the enqueue is refused by a standing hold
+ * @param home the state home holding the register
+ * @returns whether the enqueue is refused, by a standing hold or by a hold that could not be read
  */
-function refusedByHold({
+async function refusedByHold({
   args,
   deps,
   home,
@@ -86,13 +88,17 @@ function refusedByHold({
   args: GithubEnqueueArgs;
   deps: GithubEnqueueDeps;
   home: string;
-}): boolean {
+}): Promise<boolean> {
   if (args.dequeue) {
     return false;
   }
-  const holds = noteStaleHolds({ deps: deps.hold, holds: deps.hold.readHolds({ home }), home });
+  const holds = await noteStaleHolds({ deps: deps.hold, home });
+  if (holds.isErr()) {
+    deps.writeDiagnostic(`refused: ${holds.error.message}`);
+    return true;
+  }
   const gate = mergeHoldGate({
-    hold: holdFor({ holds, repo: `${args.owner}/${args.repo}` }),
+    hold: holdFor({ holds: holds.value, repo: `${args.owner}/${args.repo}` }),
     nowIso: deps.hold.nowIso(),
     number: args.number,
   });
@@ -411,7 +417,7 @@ export async function runGithubEnqueue({
   }
   const args = parsed.value;
   const home = stateHomeOf({ args, deps });
-  if (refusedByHold({ args, deps, home })) {
+  if (await refusedByHold({ args, deps, home })) {
     return EXIT_ERROR;
   }
   const token = deps.token({ home });

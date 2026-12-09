@@ -1,9 +1,10 @@
 /**
  * Lazy manifest for the `events` noun — the SUPERVISOR STREAM.
  *
- * `local-state` rather than `none`: a named `--cursor` is a file under `$SLOPWEAVER_HOME` that this verb
- * writes. Without one the verb is a pure read, and declaring the wider of the two shapes is the safe
- * direction — the unsafe one is a verb that writes while claiming to read.
+ * `local-state` rather than `none`: a named `--cursor` is a row of the local store this verb writes, and its
+ * first read imports the retired stream file once. Without a cursor the verb is otherwise a pure read, and
+ * declaring the wider of the two shapes is the safe direction — the unsafe one is a verb that writes while
+ * claiming to read.
  *
  * `diagnostic` because an `alert` on the stream exits 3: the verb ran perfectly and FOUND something, the
  * same reasoning `listen status` and `doctor` carry.

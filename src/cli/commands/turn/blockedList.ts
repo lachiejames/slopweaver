@@ -15,10 +15,11 @@
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
+import { slackAskLedgers } from "../../../live/ask/ports.js";
 import { readAskLifecycleText } from "../../../live/ask/store.js";
 import { type BlockedAsk, blockedAsks, slackPermalinkToken } from "../../../live/turn/blockedOnHuman.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { TURN_BLOCKED_USAGE } from "./blockUsage.js";
 import { cardEditHome, refuseWith } from "./cardGates.js";
@@ -87,7 +88,7 @@ export function blockedRowLine({ row }: { row: BlockedAsk }): string {
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export function runTurnBlocked(argv: readonly string[]): number {
+export async function runTurnBlocked(argv: readonly string[]): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_BLOCKED_USAGE });
@@ -98,7 +99,12 @@ export function runTurnBlocked(argv: readonly string[]): number {
     return refuseWith({ code: EXIT_USAGE, errors: parsed.error, usage: TURN_BLOCKED_USAGE });
   }
   const home = cardEditHome({ values: parsed.value.values });
-  const { events } = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
+  // The composition root: this verb reads only the ask ledger.
+  const text = await readAskLifecycleText({ asks: slackAskLedgers().asks, home });
+  if (text.isErr()) {
+    return refuseWith({ code: EXIT_ERROR, errors: [text.error.message] });
+  }
+  const { events } = parseAskLifecycleLog({ text: text.value });
   const rows = blockedAsks({ folded: foldAskLifecycle({ events }) });
   if (parsed.value.values["json"] === true) {
     logger.out({

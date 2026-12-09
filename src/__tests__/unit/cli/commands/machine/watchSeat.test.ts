@@ -50,7 +50,7 @@ describe("seatRegisterArgv", () => {
       "anomalous machine load: HOLD on cpu — no single process or session is an outlier",
       "--finding",
       "--evidence",
-      "/state/live/machine/dispatches.jsonl#a65fd1c1-1fe4-4e15-bc73-6c53358f1d53",
+      "store:machine-dispatches#a65fd1c1-1fe4-4e15-bc73-6c53358f1d53",
       "--priority",
       "p1",
       "--slug",
@@ -126,8 +126,12 @@ describe("openSeat", () => {
     const order: string[] = [];
     return {
       order,
-      record: ({ slug }: { slug: string }) => {
+      // The record is a store write: it yields before it commits, so a spawn that did not await it would land
+      // between the two entries.
+      record: async ({ slug }: { slug: string }): Promise<void> => {
         order.push(`record ${slug}`);
+        await Promise.resolve();
+        order.push("recorded");
       },
       register: ({ argv }: { argv: readonly string[] }) => {
         registered.push(argv);
@@ -164,7 +168,7 @@ describe("openSeat", () => {
     expect(step.registered[0]!).toContain("/checkouts/slopweaver");
     // The dispatch row is recorded AFTER the board row exists and BEFORE the slow spawn — the order that
     // leaves the id a board row cites in the register when a timeout kills the watch mid-spawn.
-    expect(step.order).toStrictEqual(["register", "record machine-load-hold-on-cpu-a65fd1c1", "spawn"]);
+    expect(step.order).toStrictEqual(["register", "record machine-load-hold-on-cpu-a65fd1c1", "recorded", "spawn"]);
     expect(step.spawned[0]![0]!).toBe("machine-load-hold-on-cpu-a65fd1c1");
   });
 

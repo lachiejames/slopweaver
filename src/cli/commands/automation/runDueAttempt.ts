@@ -17,7 +17,7 @@ import type { RecipeDueVerdict } from "../../../live/automation/definitionDue.js
 import { type RecipeDefinitionRun, readRecipeDefinitionRuns } from "../../../live/automation/definitionRunStore.js";
 import { runShapeForDefinition } from "../../../live/automation/definitionShape.js";
 import type { RecipeSlotAttempt } from "../../../live/automation/slotAttempt.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import type { RecipeSlotAttemptPort } from "../../../live/automation/slotAttemptPort.js";
 import { type RecipeRunDueDeps, type RowOutcome, runOneRow } from "./rowRunners.js";
 import { limitOutcome } from "./runDueLimit.js";
 import { rulingHeldOutcome } from "./runDueRulingGate.js";
@@ -344,12 +344,21 @@ const UNREADABLE_PRIOR_RUN: RecipeDefinitionRun = { exitCode: 0, lastRunAtIso: "
  * opens with its day-one intro, and re-introducing a post to a channel that has had it for weeks is the worse
  * mistake. The tick itself already refused to start on an unreadable store, so this is the narrow race after.
  *
+ * @param deps the tick's edges, carrying the runs register's port
  * @param home the state home this tick is running over
  * @param recipeId the row being run
  * @returns the row's record, or undefined when no firing of it has ever settled
  */
-function priorRunOf({ home, recipeId }: { home: string; recipeId: string }): RecipeDefinitionRun | undefined {
-  const runs = readRecipeDefinitionRuns({ path: stateHomePaths({ home }).live.recipe.definitionRunsJson });
+async function priorRunOf({
+  deps,
+  home,
+  recipeId,
+}: {
+  deps: RecipeRunDueDeps;
+  home: string;
+  recipeId: string;
+}): Promise<RecipeDefinitionRun | undefined> {
+  const runs = await readRecipeDefinitionRuns({ definitionRuns: deps.recipe.definitionRuns, home });
   if (runs.isErr()) {
     return UNREADABLE_PRIOR_RUN;
   }
@@ -386,7 +395,7 @@ export async function runOneRowSafely({
   slotIso: string;
 }): Promise<RowOutcome> {
   try {
-    const priorRun = priorRunOf({ home, recipeId: definition.recipeId });
+    const priorRun = await priorRunOf({ deps, home, recipeId: definition.recipeId });
     return await runOneRow({ definition, deps, dryRun, home, media, priorRun, slotIso });
   } catch (error: unknown) {
     return {
@@ -415,12 +424,13 @@ export async function runOneRowSafely({
  * @param verdicts one verdict per row, in the same order
  * @returns one outcome per firing given back or left alone
  */
-export function seatGiveBacks({
+export async function seatGiveBacks({
   claimId,
   definitions,
   dryRun,
   home,
   nowIso,
+  slotAttempts,
   verdicts,
 }: {
   claimId: string | null;
@@ -428,18 +438,23 @@ export function seatGiveBacks({
   dryRun: boolean;
   home: string;
   nowIso: string;
+  slotAttempts: RecipeSlotAttemptPort;
   verdicts: readonly RecipeDueVerdict[];
-}): readonly RowOutcome[] {
+}): Promise<readonly RowOutcome[]> {
   if (claimId === null || dryRun) {
     return [];
   }
-  return definitions.flatMap((definition, index) => {
+  const outcomes: RowOutcome[] = [];
+  for (const [index, definition] of definitions.entries()) {
     const verdict = verdicts[index]!;
     const liveButNotDue = !verdict.due && verdict.offReason === undefined;
     if (!liveButNotDue || runShapeForDefinition({ definition }) !== "spawn") {
-      return [];
+      continue;
     }
-    const outcome = giveBackSeatNotDue({ claimId, definition, home, nowIso });
-    return outcome === null ? [] : [outcome];
-  });
+    const outcome = await giveBackSeatNotDue({ claimId, definition, home, nowIso, slotAttempts });
+    if (outcome !== null) {
+      outcomes.push(outcome);
+    }
+  }
+  return outcomes;
 }

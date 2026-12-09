@@ -24,7 +24,6 @@
  * still pick it up — but nothing is writing for it, so keeping the pen would freeze the parent's progress and
  * block its cleanup. A later `dispatched` or `redispatched` takes the pen back. Recovery reads none of this.
  */
-import { readJsonlLines } from "../../corpus/corpusStore.js";
 import { logger } from "../../lib/logger.js";
 import type { StartedChecklist } from "./checklist.js";
 import type { AskIdentity } from "./identity.js";
@@ -35,7 +34,7 @@ import {
   parseAskLifecycleLog,
   terminalAskEventsByKey,
 } from "./lifecycle.js";
-import { askLifecyclePath } from "./store.js";
+import type { AskLifecyclePort } from "./ports.js";
 
 /** The event kinds that end one ATTEMPT without ending the ask — nobody is writing for it while one is latest. */
 const RELEASING_ATTEMPT_KINDS: ReadonlySet<AskLifecycleEvent["kind"]> = new Set([
@@ -161,26 +160,29 @@ export function mayWriteCard({
 }
 
 /**
- * {@link mayWriteCard} over the lifecycle log on disk, logging a skip. It FAILS CLOSED on a log it cannot read
- *: `readAskLifecycleText` (`./store.ts`) reads any read error as an empty log, which here would mean
- * "no holders" and let an older holder repaint a card the last-attached one is writing. An absent log is still
- * empty — a home that never captured an ask has no holders — but any other error skips this tick's write.
+ * {@link mayWriteCard} over the `slack-asks` ledger, logging a skip. It FAILS CLOSED on a ledger it cannot read: an
+ * outage read as an empty log would mean "no holders" and let an older holder repaint a card the last-attached one is
+ * writing. An empty ledger is still empty — a home that never captured an ask has no holders — but any refusal
+ * skips this tick's write.
  *
+ * @param asks the ask lifecycle port
  * @param home the state home holding the log
  * @param askIdentity the ask about to write, whose channel is the card's
  * @param workingTs the card's own ts
  * @returns whether the write may go ahead; a refusal is logged, since it is a skip and never a failed write
  */
-export function mayWriteCardOnDisk({
+export async function mayWriteCardOnDisk({
+  asks,
   home,
   askIdentity,
   workingTs,
 }: {
+  asks: AskLifecyclePort;
   home: string;
   askIdentity: AskIdentity;
   workingTs: string;
-}): boolean {
-  const events = lifecycleEventsOrUnreadable({ home });
+}): Promise<boolean> {
+  const events = await lifecycleEventsOrUnreadable({ asks, home });
   if (events === undefined) {
     logger.warn({ msg: `the ask lifecycle log is unreadable, so this tick leaves card ${workingTs} alone` });
     return false;
@@ -198,23 +200,18 @@ export function mayWriteCardOnDisk({
  * @param home the state home holding the log
  * @returns the log's events, none when there is no log yet, or `undefined` when it exists and cannot be read
  */
-function lifecycleEventsOrUnreadable({ home }: { home: string }): readonly AskLifecycleEvent[] | undefined {
-  const events: AskLifecycleEvent[] = [];
-  try {
-    readJsonlLines({
-      onLine: ({ line }) => {
-        events.push(...parseAskLifecycleLog({ text: line }).events);
-      },
-      path: askLifecyclePath({ home }),
-    });
-    return events;
-  } catch (error: unknown) {
-    const absent = error instanceof Error && "code" in error && error.code === "ENOENT";
-    if (absent) {
-      return [];
-    }
+async function lifecycleEventsOrUnreadable({
+  asks,
+  home,
+}: {
+  asks: AskLifecyclePort;
+  home: string;
+}): Promise<readonly AskLifecycleEvent[] | undefined> {
+  const text = await asks.readAll({ home });
+  if (text.isErr()) {
     return undefined;
   }
+  return parseAskLifecycleLog({ text: text.value }).events;
 }
 
 /**
@@ -226,16 +223,18 @@ function lifecycleEventsOrUnreadable({ home }: { home: string }): readonly AskLi
  * @returns the open asks still holding the card; empty when this ask holds it alone, `undefined` when the log
  *   exists and cannot be read
  */
-function cardHoldersOnDisk({
+async function cardHoldersOnDisk({
+  asks,
   home,
   askIdentity,
   workingTs,
 }: {
+  asks: AskLifecyclePort;
   home: string;
   askIdentity: AskIdentity;
   workingTs: string;
-}): readonly AskIdentity[] | undefined {
-  const events = lifecycleEventsOrUnreadable({ home });
+}): Promise<readonly AskIdentity[] | undefined> {
+  const events = await lifecycleEventsOrUnreadable({ asks, home });
   if (events === undefined) {
     return undefined;
   }
@@ -297,16 +296,18 @@ export function parentCardFor({
  * @param parentMessageTs the brief's `ridesOn`
  * @returns ride with the parent's card, or post with the reason riding was not possible
  */
-export function parentCardOnDisk({
+export async function parentCardOnDisk({
+  asks,
   home,
   askIdentity,
   parentMessageTs,
 }: {
+  asks: AskLifecyclePort;
   home: string;
   askIdentity: AskIdentity;
   parentMessageTs: string;
-}): ParentCard {
-  const events = lifecycleEventsOrUnreadable({ home });
+}): Promise<ParentCard> {
+  const events = await lifecycleEventsOrUnreadable({ asks, home });
   if (events === undefined) {
     return { kind: "post", reason: "the ask lifecycle log could not be read" };
   }
@@ -329,18 +330,20 @@ export function parentCardOnDisk({
  * @param what which settle is standing down, for the log line
  * @returns true when the card must be left for another holder
  */
-export function cardStaysForAnotherAsk({
+export async function cardStaysForAnotherAsk({
+  asks,
   home,
   askIdentity,
   workingTs,
   what,
 }: {
+  asks: AskLifecyclePort;
   home: string;
   askIdentity: AskIdentity;
   workingTs: string;
   what: string;
-}): boolean {
-  const holders = cardHoldersOnDisk({ askIdentity, home, workingTs });
+}): Promise<boolean> {
+  const holders = await cardHoldersOnDisk({ asks, askIdentity, home, workingTs });
   if (holders === undefined) {
     logger.warn({
       msg: `the ask lifecycle log is unreadable, so this ask's ${what} leaves card ${workingTs} standing`,

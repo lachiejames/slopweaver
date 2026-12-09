@@ -51,10 +51,8 @@ import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { detectLiveIncidents, incidentChannelsOf } from "../../../incident/detect.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
-import { currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
-import { foldAskLifecycle, parseAskLifecycleLog, terminalAskEventsByKey } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
+import { readAskContext } from "../../../live/ask/askContext.js";
+import { foldAskLifecycle, terminalAskEventsByKey } from "../../../live/ask/lifecycle.js";
 import { discoverRecoveryChannels } from "../../../live/listen/recoverDiscovery.js";
 import type { RecoveryScanTarget } from "../../../live/listen/recoverScan.js";
 import { responderHatchOpenNow } from "../../../live/listen/responderHatch.js";
@@ -72,6 +70,7 @@ import { DEFAULT_LOOKBACK_DAYS, LISTEN_RECOVER_USAGE } from "./listenUsage.js";
 import { resolveSelfIdentity } from "./liveListenDeps.js";
 import { discoveryFailureOutput, manualRecoverExitCode, renderCoverage } from "./manualRecoverReport.js";
 import { sweep } from "./manualSweep.js";
+import { type RecoverPorts, recoverPorts } from "./recoverPorts.js";
 import { runScheduledRecover } from "./scheduledRecover.js";
 
 /** Where a resolution failure is narrated — matches this file's existing `logger.error` narration style. */
@@ -255,7 +254,15 @@ export function recoverOptions({
  * @param options the resolved verb options (bootstrap `--since`, `--channels`, `--deadline-ms`, …)
  * @returns the process exit code
  */
-async function dispatchScheduled({ home, options }: { home: string; options: RecoverOptions }): Promise<number> {
+async function dispatchScheduled({
+  home,
+  options,
+  ports,
+}: {
+  home: string;
+  options: RecoverOptions;
+  ports: RecoverPorts;
+}): Promise<number> {
   const botToken = slackBotToken({ home });
   if (botToken === undefined) {
     logger.error({ msg: "--scheduled requires a Slack bot token — run `slopweaver connect slack` first" });
@@ -276,6 +283,7 @@ async function dispatchScheduled({ home, options }: { home: string; options: Rec
         nowMs,
       }),
     nowMs: () => Date.now(),
+    ports,
     responderHatchOpen: () => responderHatchOpenNow({ home }),
     responderWhitelist: () => loadResponderWhitelist({ home }),
     selfBotId,
@@ -306,15 +314,21 @@ export async function runListenRecover(argv: readonly string[]): Promise<number>
     return refuse({ errors: listenErrorLines({ error: options.error }), usage: true });
   }
   const home = resolveHome({ named: str({ key: "home", values: parsed.value.values }) });
+  const ports = recoverPorts();
   if (options.value.scheduled) {
-    return dispatchScheduled({ home, options: options.value });
+    return dispatchScheduled({ home, options: options.value, ports });
   }
   const token = slackBotToken({ home });
   if (token === undefined) {
     logger.error({ msg: "no Slack bot token — run `slopweaver connect slack` first" });
     return EXIT_ERROR;
   }
-  const events = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events;
+  const askContext = await readAskContext({ askLedgers: ports.askLedgers, home });
+  if (askContext.isErr()) {
+    logger.error({ msg: `listen recover: ${askContext.error.message}` });
+    return EXIT_ERROR;
+  }
+  const { events, ignoredAsks, ignoredConversations } = askContext.value;
   const lifecycles = foldAskLifecycle({ events });
   const terminalByAsk = terminalAskEventsByKey({ events });
   const selfBotId = (
@@ -336,8 +350,8 @@ export async function runListenRecover(argv: readonly string[]): Promise<number>
     error: (args) => {
       logger.error(args);
     },
-    ignored: currentlyIgnoredAsks({ home }),
-    ignoredConversations: currentlyIgnoredConversations({ home }),
+    ignored: ignoredAsks,
+    ignoredConversations,
     lifecycles,
     out: (args) => {
       logger.out(args);

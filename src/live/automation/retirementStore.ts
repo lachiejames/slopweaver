@@ -1,14 +1,17 @@
 /**
- * WHICH standing and managed resync rows this install has retired — `$SLOPWEAVER_HOME/live/recipe/retirements.json`.
+ * WHICH standing and managed resync rows this install has retired — the `recipe-retirements` row of
+ * `singleton_register`, read through {@link RetirementPort} (`./retirementPort.ts`). The retired
+ * `$SLOPWEAVER_HOME/live/recipe/retirements.json` is imported ONCE when no row exists (`./retirementHomeImport.ts`)
+ * and never read again.
  *
- * ## Why retirement is a registry, not a deleted file
+ * ## Why retirement is a registry, not a deleted definition
  *
- * A standing row is declared by this build (`./standingRows.ts`), so deleting its definition file alone is the
- * defect `automation due` exists to shout about: it prints `DECLARED … ABSENT` first and `register-standing` writes
- * it back. Retirement is the owner deciding a declared row does not belong on THIS install — an employer's automations
- * can be turned off on one machine while the same build on another machine may want them. So
- * the decision is install state beside the team repository registry (`./teamRepositoryStore.ts`), never a change
- * to the generic declaration, and `./declaredStandingRows.ts` subtracts it.
+ * A standing row is declared by this build (`./standingRows.ts`), so deleting its definition alone is the defect
+ * `automation due` exists to shout about: it prints `DECLARED … ABSENT` first and `register-standing` writes it back.
+ * Retirement is the owner deciding a declared row does not belong on THIS install — an employer's automations can be
+ * turned off on one machine while the same build on another machine may want them. So the decision is install state
+ * beside the team repository registry (`./teamRepositoryStore.ts`), never a change to the generic declaration, and
+ * `./declaredStandingRows.ts` subtracts it.
  *
  * ## Each entry carries ORIGIN, not authority
  *
@@ -17,19 +20,20 @@
  *
  * ## Absent is valid; unreadable never reads as absent
  *
- * A fresh home has no file, which retires nothing. A file that will not read, is not JSON, fails the strict schema
- * or names a recipe twice is a typed error: a reader that took a broken file as "nothing retired" would let
- * `register-standing` resurrect every retired row, which is the act this registry exists to refuse.
+ * A fresh home has no row and no file, which retires nothing. A document that fails the strict schema or names a
+ * recipe twice is a typed error, and so is a store that cannot be reached: a reader that took either as "nothing
+ * retired" would let `register-standing` resurrect every retired row, which is the act this registry exists to refuse.
+ *
+ * ## A write is one compare-and-set
+ *
+ * A writer replaces the registry at the revision it read; another writer landing first is
+ * `RETIREMENTS_REVISION_CONFLICT`, refused and never retried.
  */
-import { lstatSync, readFileSync, statSync } from "node:fs";
-
 import { z } from "zod";
 
 import { errorMessage } from "../../lib/errorMessage.js";
 import { err, ok, type Result } from "../../lib/result.js";
-import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
-import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
+import type { RecipeDocumentPort } from "./recipeDocumentPort.js";
 
 /** One retired standing row, and the word that retired it. */
 export interface AutomationRetirement {
@@ -44,12 +48,22 @@ export interface AutomationRetirement {
   readonly retiredAtIso: string;
 }
 
-/** What a read found: no file at all, or a valid registry (which may itself be empty). */
-export type AutomationRetirementRead =
-  | { readonly kind: "absent"; readonly retirements: readonly [] }
-  | { readonly kind: "present"; readonly retirements: readonly AutomationRetirement[] };
+/** The registry's stored document. */
+export interface AutomationRetirementDocument {
+  readonly schemaVersion: 1;
+  readonly retirements: readonly AutomationRetirement[];
+}
 
-/** The file is there and could not be read. */
+/** What a read found — no registry at all, or a valid one (which may itself be empty) — with the revision it is at. */
+export type AutomationRetirementRead =
+  | { readonly kind: "absent"; readonly retirements: readonly []; readonly revision: undefined }
+  | {
+      readonly kind: "present";
+      readonly retirements: readonly AutomationRetirement[];
+      readonly revision: number | undefined;
+    };
+
+/** The retired file is there and could not be read. */
 export interface RetirementsUnreadableError {
   readonly code: "RETIREMENTS_UNREADABLE";
   readonly message: string;
@@ -57,7 +71,7 @@ export interface RetirementsUnreadableError {
   readonly cause: unknown;
 }
 
-/** The file read, and is not a registry this build accepts. */
+/** The retired file, or the stored row, is not a registry this build accepts. */
 export interface RetirementsMalformedError {
   readonly code: "RETIREMENTS_MALFORMED";
   readonly message: string;
@@ -65,17 +79,29 @@ export interface RetirementsMalformedError {
   readonly issues: readonly string[];
 }
 
-/** The registry could not be written. */
-export interface RetirementsWriteFailedError {
-  readonly code: "RETIREMENTS_WRITE_FAILED";
+/** The store holding the registry could not be opened or queried; the retired file was not read instead. */
+export interface RetirementsStoreUnavailableError {
+  readonly code: "RETIREMENTS_STORE_UNAVAILABLE";
   readonly message: string;
-  readonly path: string;
-  readonly cause: unknown;
+  readonly reason: string;
+}
+
+/** Another writer replaced the registry first; nothing was written and nothing is retried. */
+export interface RetirementsRevisionConflictError {
+  readonly code: "RETIREMENTS_REVISION_CONFLICT";
+  readonly message: string;
+  readonly expectedRevision: number;
 }
 
 /** Every way reading or writing the retirement registry can fail. */
 export type AutomationRetirementStoreError =
-  RetirementsUnreadableError | RetirementsMalformedError | RetirementsWriteFailedError;
+  | RetirementsUnreadableError
+  | RetirementsMalformedError
+  | RetirementsStoreUnavailableError
+  | RetirementsRevisionConflictError;
+
+/** Where a stored row's refusal says it came from, in place of a file path. */
+export const RETIREMENTS_STORE_SOURCE = "the store's recipe-retirements row";
 
 /** Build one {@link AutomationRetirementStoreError}. Tests construct fixtures through these. */
 export const AutomationRetirementStoreErrors = {
@@ -85,21 +111,32 @@ export const AutomationRetirementStoreErrors = {
     message: `the automation retirement registry at ${path} is malformed: ${issues.join("; ")}`,
     path,
   }),
+  revisionConflict: ({ expectedRevision }: { expectedRevision: number }): RetirementsRevisionConflictError => ({
+    code: "RETIREMENTS_REVISION_CONFLICT",
+    expectedRevision,
+    message:
+      `the automation retirement registry moved under this write (expected revision ${String(expectedRevision)}); ` +
+      "nothing was written — run the verb again to re-read it",
+  }),
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): RetirementsStoreUnavailableError => ({
+    code: "RETIREMENTS_STORE_UNAVAILABLE",
+    message:
+      `the store could not ${doing} for the automation retirement registry: ${reason} — nothing was read from or ` +
+      "written to the retired file; run `slopweaver store status`",
+    reason,
+  }),
   unreadable: ({ path, cause }: { path: string; cause: unknown }): RetirementsUnreadableError => ({
     cause,
     code: "RETIREMENTS_UNREADABLE",
     message: `cannot read the automation retirement registry at ${path}: ${errorMessage({ error: cause })}`,
     path,
   }),
-  writeFailed: ({ path, cause }: { path: string; cause: unknown }): RetirementsWriteFailedError => ({
-    cause,
-    code: "RETIREMENTS_WRITE_FAILED",
-    message: `cannot write the automation retirement registry at ${path}: ${errorMessage({ error: cause })}`,
-    path,
-  }),
 } as const;
 
-/** A recipe id as the definition store names its files: lower-case words joined by single dashes. */
+/** The port the registry is read and replaced through (`./retirementPort.ts` builds it). */
+export type RetirementPort = RecipeDocumentPort<AutomationRetirementDocument, AutomationRetirementStoreError>;
+
+/** A recipe id as the definition store names its rows: lower-case words joined by single dashes. */
 const RECIPE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 /** A field a reader must be able to go and check: at least one non-whitespace character. */
@@ -113,82 +150,64 @@ const retirementSchema = z.strictObject({
   words: filledSchema,
 });
 
-const fileSchema = z.strictObject({
+const documentSchema = z.strictObject({
   retirements: z.array(retirementSchema),
   schemaVersion: z.literal(1),
 });
 
-/** Whether anything, a dangling symlink included, sits at the path itself. */
-function pathEntryExists({ path }: { readonly path: string }): boolean {
-  try {
-    lstatSync(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** The registry's file bytes, `null` for a definite absence, or why it could not be read. */
-function readRegistryBytes({ path }: { readonly path: string }): Result<Buffer | null, AutomationRetirementStoreError> {
-  try {
-    // A FIFO or a device would block or stream forever under readFileSync, so only a regular file is read.
-    const entry = statSync(path, { throwIfNoEntry: false });
-    if (entry !== undefined && !entry.isFile()) {
-      return err(AutomationRetirementStoreErrors.unreadable({ cause: new Error("not a regular file"), path }));
-    }
-    return ok(readFileSync(path));
-  } catch (cause) {
-    // A dangling symlink also reads as ENOENT, but its path exists: that is a registry that cannot be read.
-    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT" && !pathEntryExists({ path })) {
-      return ok(null);
-    }
-    return err(AutomationRetirementStoreErrors.unreadable({ cause, path }));
-  }
-}
-
 /**
- * Read the retirement registry under one home.
+ * Decode one registry document — the retired file's parsed JSON or a stored row. A recipe retired twice is refused.
  *
- * Only a definite `ENOENT` is absence; every other read failure, a non-UTF-8 or non-JSON body, a schema failure and
- * a recipe retired twice are each refused.
- *
- * @param home the state home to resolve it under
- * @returns the registry as read, or why it could not be
+ * @param source where the value came from, named in a refusal
+ * @param value the parsed JSON
+ * @returns the document, or why it is not a registry this build accepts
  */
-export function readAutomationRetirements({
-  home,
+export function decodeAutomationRetirementDocument({
+  source,
+  value,
 }: {
-  readonly home: string;
-}): Result<AutomationRetirementRead, AutomationRetirementStoreError> {
-  const path = stateHomePaths({ home }).live.recipe.retirementsJson;
-  const bytes = readRegistryBytes({ path });
-  if (bytes.isErr()) {
-    return err(bytes.error);
-  }
-  if (bytes.value === null) {
-    return ok({ kind: "absent", retirements: [] });
-  }
-  let decoded: unknown;
-  try {
-    // A fatal decoder refuses bytes that are not UTF-8, where a lossy one would turn them into U+FFFD and pass.
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.value);
-    decoded = safeJsonParse({ label: "automation retirements", text });
-  } catch (cause) {
-    return err(AutomationRetirementStoreErrors.malformed({ issues: [errorMessage({ error: cause })], path }));
-  }
-  const parsed = fileSchema.safeParse(decoded);
+  source: string;
+  value: unknown;
+}): Result<AutomationRetirementDocument, AutomationRetirementStoreError> {
+  const parsed = documentSchema.safeParse(value);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((issue) => `${issue.path.map(String).join(".")}: ${issue.message}`);
-    return err(AutomationRetirementStoreErrors.malformed({ issues, path }));
+    return err(AutomationRetirementStoreErrors.malformed({ issues, path: source }));
   }
   const retirements = parsed.data.retirements;
   const repeated = retirements.find(
     (entry, index) => retirements.findIndex((other) => other.recipeId === entry.recipeId) !== index,
   );
   if (repeated !== undefined) {
-    return err(AutomationRetirementStoreErrors.malformed({ issues: [`${repeated.recipeId} is retired twice`], path }));
+    return err(
+      AutomationRetirementStoreErrors.malformed({ issues: [`${repeated.recipeId} is retired twice`], path: source }),
+    );
   }
-  return ok({ kind: "present", retirements });
+  return ok({ retirements, schemaVersion: 1 });
+}
+
+/**
+ * Read the retirement registry under one home.
+ *
+ * @param home the state home whose store row is read
+ * @param retirements the registry's port
+ * @returns the registry as read with its revision, or why it could not be
+ */
+export async function readAutomationRetirements({
+  home,
+  retirements,
+}: {
+  readonly home: string;
+  readonly retirements: RetirementPort;
+}): Promise<Result<AutomationRetirementRead, AutomationRetirementStoreError>> {
+  const read = await retirements.read({ home });
+  if (read.isErr()) {
+    return err(read.error);
+  }
+  if (read.value.document === undefined) {
+    return ok({ kind: "absent", retirements: [], revision: undefined });
+  }
+  return ok({ kind: "present", retirements: read.value.document.retirements, revision: read.value.revision });
 }
 
 /**
@@ -249,34 +268,35 @@ export function removeAutomationRetirement({
 }
 
 /**
- * Replace the registry under one home atomically: stable two-space JSON, keys in a fixed order, one trailing newline.
+ * Replace the registry under one home: ONE compare-and-set at the revision the caller read, never retried. Each entry
+ * keeps the fixed key order a reader has always seen.
  *
- * @param home the state home to write it under
- * @param retirements the whole registry
- * @returns nothing on success, or why the write failed
+ * @param home the state home whose store row is written
+ * @param entries the whole registry
+ * @param expectedRevision the revision the caller read; undefined when it read no registry at all
+ * @param retirements the registry's port
+ * @returns nothing on success, or why the write was refused
  */
 export function writeAutomationRetirements({
   home,
+  entries,
+  expectedRevision,
   retirements,
 }: {
   readonly home: string;
-  readonly retirements: readonly AutomationRetirement[];
-}): Result<void, AutomationRetirementStoreError> {
-  const path = stateHomePaths({ home }).live.recipe.retirementsJson;
-  const value = {
-    schemaVersion: 1,
-    retirements: retirements.map((entry) => ({
-      recipeId: entry.recipeId,
+  readonly entries: readonly AutomationRetirement[];
+  readonly expectedRevision: number | undefined;
+  readonly retirements: RetirementPort;
+}): Promise<Result<void, AutomationRetirementStoreError>> {
+  const document: AutomationRetirementDocument = {
+    retirements: entries.map((entry) => ({
       anchor: entry.anchor,
-      words: entry.words,
-      why: entry.why,
+      recipeId: entry.recipeId,
       retiredAtIso: entry.retiredAtIso,
+      why: entry.why,
+      words: entry.words,
     })),
+    schemaVersion: 1,
   };
-  try {
-    writeFileAtomic({ contents: `${safeJsonStringify({ label: "automation retirements", space: 2, value })}\n`, path });
-  } catch (cause) {
-    return err(AutomationRetirementStoreErrors.writeFailed({ cause, path }));
-  }
-  return ok(undefined);
+  return retirements.replace({ document, expectedRevision, home });
 }

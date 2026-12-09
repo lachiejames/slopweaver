@@ -4,7 +4,7 @@
  *
  * Its own module rather than a helper inside the capacity verb because TWO shells need exactly this fold —
  * `machine capacity` publishes it, `machine watch` decides against it — and two copies of a fold over the
- * same register is how two readers of one file end up disagreeing about what it says.
+ * same register is how two readers of one register end up disagreeing about what it says.
  *
  * ## Two counts, because an open row is not an investigation
  *
@@ -13,19 +13,28 @@
  * failed seat leaves an alert standing, so counting it as coverage silenced the gate on exactly the
  * reading that most needed it (review pass r2 `gate-cannot-be-satisfied-by-assertion`).
  *
- * A register that cannot be read reports **zero open and no backoff**, and that is a deliberate direction
- * rather than an oversight: an unreadable register means the gate refuses the next tick (nothing is covering
- * the hold) and the watcher is free to seat an investigation. Both are the safe way to be wrong. The
- * opposite default — inventing an open row nobody can see — would silence the gate on exactly the reading
- * that most needs it.
+ * ## A register that cannot be read is a refusal, never zeros
+ *
+ * A store refusal is returned as itself. `machine capacity --json` then prints no document at all, so the tick's
+ * capacity capture is unreadable and the gate BLOCKS the tick (`../../supervisor/loadDispatchGate.ts`'s "a gate
+ * that cannot see refuses too") — fail closed, and the refusal names the store rather than an empty register.
  */
+import type { Result } from "#lib/result.js";
+
 import { DISK_UNRELIEVED_SIGNATURE } from "./anomaly.js";
 import { backoffFor } from "./backoff.js";
 import { type DispatchBlock, type DispatchInvestigation, INVESTIGATIONS_SHOWN } from "./capacityRender.js";
+import type { MachineDispatchStoreError } from "./dispatchErrors.js";
 import type { DispatchRow } from "./dispatchRow.js";
-import { coveringDispatches, openDispatches, readDispatchRows, rowsForSignature } from "./dispatchStore.js";
+import {
+  coveringDispatches,
+  type MachineDispatchPort,
+  openDispatches,
+  readDispatchRows,
+  rowsForSignature,
+} from "./dispatchStore.js";
 
-/** What an unreadable or empty register reports. See this module's header for why the zeros lean this way. */
+/** What an empty register — or one with nothing open — reports. */
 const NOTHING_OPEN: DispatchBlock = {
   backoffSeconds: 0,
   covering: 0,
@@ -64,24 +73,40 @@ function investigationsOf({ covering }: { covering: readonly DispatchRow[] }): {
 }
 
 /**
- * Fold the register into the block a capacity document carries.
+ * Read the register and fold it into the block a capacity document carries.
  *
+ * @param dispatches the register's port
  * @param home the Slopweaver home the register lives under
+ * @param nowIso the instant the backoff window is measured against
+ * @returns the block, or the refusal — never zeros in its place (this module's header says why)
+ */
+export async function dispatchBlockFor({
+  dispatches,
+  home,
+  nowIso,
+}: {
+  dispatches: MachineDispatchPort;
+  home: string;
+  nowIso: string;
+}): Promise<Result<DispatchBlock, MachineDispatchStoreError>> {
+  return (await readDispatchRows({ dispatches, home })).map((rows) => dispatchBlockOf({ nowIso, rows }));
+}
+
+/**
+ * Fold the register's rows into the block a capacity document carries.
+ *
+ * @param rows every row in the register, newest observation first
  * @param nowIso the instant the backoff window is measured against
  * @returns the open and covering counts, the newest open subject, and the seconds until that signature may
  *   be re-seated
  */
-export function dispatchBlockFor({ home, nowIso }: { home: string; nowIso: string }): DispatchBlock {
-  const rows = readDispatchRows({ home });
-  if (rows.isErr()) {
-    return NOTHING_OPEN;
-  }
-  const open = openDispatches({ rows: rows.value });
+export function dispatchBlockOf({ rows, nowIso }: { rows: readonly DispatchRow[]; nowIso: string }): DispatchBlock {
+  const open = openDispatches({ rows });
   const newest = open[0];
   if (newest === undefined) {
     return NOTHING_OPEN;
   }
-  const backoff = backoffFor({ nowIso, rows: rowsForSignature({ rows: rows.value, signature: newest.signature }) });
+  const backoff = backoffFor({ nowIso, rows: rowsForSignature({ rows, signature: newest.signature }) });
   let backoffSeconds = 0;
   if (!backoff.maySeat && backoff.nextSeatIso !== undefined) {
     const remainingMs = Date.parse(backoff.nextSeatIso) - Date.parse(nowIso);
@@ -89,11 +114,11 @@ export function dispatchBlockFor({ home, nowIso }: { home: string; nowIso: strin
       backoffSeconds = Math.round(remainingMs / 1000);
     }
   }
-  const covering = coveringDispatches({ rows: rows.value });
+  const covering = coveringDispatches({ rows });
   return {
     backoffSeconds,
     covering: covering.length,
-    // Both the signature AND the triggers must name the disk: the register is a file anything can append to, and
+    // Both the signature AND the triggers must name the disk: the register is a ledger anything can append to, and
     // a row whose signature alone says disk while its triggers say CPU is not an investigation of the disk.
     diskUnrelievedCovering: covering.filter(
       (row) => row.signature === DISK_UNRELIEVED_SIGNATURE && row.triggers.includes("disk-unrelieved"),

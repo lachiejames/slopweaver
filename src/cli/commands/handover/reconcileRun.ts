@@ -60,6 +60,7 @@ import { type Reconciliation, reconcile, type WorkedItem } from "../../../handov
 import { type ReleasedRowsRead, releasedRowsOf } from "../../../handover/releasedRows.js";
 import { scanBoard } from "../../../handover/store.js";
 import { logger } from "../../../lib/logger.js";
+import { slackAskLedgers } from "../../../live/ask/ports.js";
 import { standingDeferrals } from "../../../queueDefer/cardDeferral.js";
 import { readCardDeferrals } from "../../../queueDefer/cardDeferralStore.js";
 import type { PrintedReadingAppend } from "../../../readings/printedReading.js";
@@ -84,6 +85,7 @@ import {
   boardHolds,
   ledgerSessions,
   rankedRows,
+  readTagRows,
   workedFromCmux,
   workedFromOpenRuns,
 } from "./reconcileRows.js";
@@ -277,12 +279,14 @@ async function reconcileBoard({
   handoverDir,
   home,
   nowIso,
+  tags,
   workstreams,
 }: {
   docs: readonly HandoverDoc[];
   handoverDir: string;
   home: string;
   nowIso: string;
+  tags: readonly BoardRow[];
   workstreams: readonly WorkstreamAggregate[] | null;
 }): Promise<{
   readonly result: Reconciliation;
@@ -306,11 +310,11 @@ async function reconcileBoard({
   const ranked = rankedRows({
     deferred: reconcileDeferred({ home }),
     disconnected: new Set(holds.disconnected.held.keys()),
-    home,
     models,
     nowIso,
     priorities: workstreams === null ? [] : queuePriorities({ workstreams }),
     supersession: holds.supersession,
+    tags,
     trunkMoved: new Set(holds.trunkMoved.held.keys()),
   });
   // A bare shell left on a recipe failure finding seats nothing: `./recipeFailureSeats.ts`.
@@ -398,11 +402,17 @@ export async function runHandoverReconcile(argv: readonly string[]): Promise<num
     logger.error({ msg: read.refused });
     return EXIT_ERROR;
   }
+  const tags = await readTagRows({ askLedgers: slackAskLedgers(), home, nowIso });
+  if (tags.isErr()) {
+    logger.error({ msg: `handover reconcile: ${tags.error.message}` });
+    return EXIT_ERROR;
+  }
   const { coverage, holds, journals, ranked, result, source } = await reconcileBoard({
     docs,
     handoverDir,
     home,
     nowIso,
+    tags: tags.value,
     workstreams: read.workstreams,
   });
   const sinceIso = new Date(Date.parse(nowIso) - INTAKE_SWEEP_WINDOW_MS).toISOString();

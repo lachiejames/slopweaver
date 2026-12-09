@@ -13,7 +13,6 @@ import { EXIT_ERROR, EXIT_EXPECTED_EMPTY } from "../../../../../../cli/exitCodes
 import type { SlackApi } from "../../../../../../corpus/slack/fetch.js";
 import { writeThreadCursors } from "../../../../../../corpus/slack/threadCursors.js";
 import { unwrap } from "../../../../../../lib/result.js";
-import { readRecoverySweepState, writeRecoverySweepState } from "../../../../../../live/listen/recoverScheduleStore.js";
 import { BASE_OPTIONS, fakeTransport, listOnlyC1 } from "../scheduledRecoverFakes.js";
 import { emptyApi } from "./harness.js";
 
@@ -27,7 +26,8 @@ describe("runScheduledRecover", () => {
   });
 
   it("refuses --since once a durable watermark already exists", async () => {
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: { completedThroughTs: "1786500000.000000", nextDueAtIso: "2026-08-13T11:55:00.000Z", version: 1 },
     });
@@ -52,7 +52,7 @@ describe("runScheduledRecover", () => {
     });
 
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
-    const state = unwrap(readRecoverySweepState({ home }));
+    const state = unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state;
     expect(state).toEqual({
       completedThroughTs: "1786622400.000000",
       nextDueAtIso: "2026-08-13T12:05:00.000Z",
@@ -62,7 +62,8 @@ describe("runScheduledRecover", () => {
   });
 
   it("a V1 watermark is ignored during migration — the whole bootstrap --since window is read, not just its tail", async () => {
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: { completedThroughTs: "1786600000.000000", nextDueAtIso: "2026-08-13T11:55:00.000Z", version: 1 },
     });
@@ -95,12 +96,13 @@ describe("runScheduledRecover", () => {
     const code = await runScheduledRecover({ ...BASE_OPTIONS, api, home, transport: fakeTransport({ calls: [] }) });
 
     expect(code).toBe(EXIT_ERROR);
-    const state = unwrap(readRecoverySweepState({ home }));
+    const state = unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state;
     expect(state).toEqual({ nextDueAtIso: "2026-08-13T12:05:00.000Z", version: 1 });
   });
 
   it("a partial migration sweep with an EXISTING V1 state preserves it completely unchanged, including its own nextDueAtIso", async () => {
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: { completedThroughTs: "1786500000.000000", nextDueAtIso: "2026-08-13T11:55:00.000Z", version: 1 },
     });
@@ -115,7 +117,7 @@ describe("runScheduledRecover", () => {
     const code = await runScheduledRecover({ ...BASE_OPTIONS, api, home, transport: fakeTransport({ calls: [] }) });
 
     expect(code).toBe(EXIT_ERROR);
-    const state = unwrap(readRecoverySweepState({ home }));
+    const state = unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state;
     expect(state).toEqual({
       completedThroughTs: "1786500000.000000",
       nextDueAtIso: "2026-08-13T11:55:00.000Z",
@@ -134,7 +136,7 @@ describe("runScheduledRecover", () => {
     });
 
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
-    const state = unwrap(readRecoverySweepState({ home }));
+    const state = unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state;
     // The bootstrap's own lower window bound (1786320000.000000), never the corpus's real cursor value
     // (1786500000.000000) — copying that value could skip a reply the corpus ingested but recovery never
     // classified. The freshly-seeded thread is also due (no `lastCheckedAtIso` yet) on an otherwise-empty

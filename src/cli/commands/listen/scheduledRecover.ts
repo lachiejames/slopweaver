@@ -47,16 +47,18 @@ import type { SlackApi } from "../../../corpus/slack/fetch.js";
 import type { SlackWriteTransport } from "../../../corpus/slack/writeTransport.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
+import type { SlackAskLedgers } from "../../../live/ask/ports.js";
 import { capturedMentionHandler } from "../../../live/listen/capture.js";
 import type { RecoverySweepStateError } from "../../../live/listen/errors.js";
 import { type EmittedMention, emittedMention } from "../../../live/listen/handoff.js";
 import type { RecoveryVerdict } from "../../../live/listen/recover.js";
 import { nextRecoveryDue, type RecoverySweepState, recoveryWindow } from "../../../live/listen/recoverSchedule.js";
-import { readRecoverySweepState } from "../../../live/listen/recoverScheduleStore.js";
+
 import { admitResponder, type ResponderWhitelist } from "../../../live/listen/whitelist.js";
 import type { SupervisorSession } from "../../../supervisor/session.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { ownerUserIdFromProfile } from "../slack/wiring.js";
+import type { RecoverPorts } from "./recoverPorts.js";
 import { liveCaptureDeps } from "./liveCapture.js";
 import { responderRefusalHandler } from "./responderRefusal.js";
 import { classifyWorkspace } from "./scheduledClassify.js";
@@ -84,6 +86,7 @@ import { realBuilderSighting, scanStrandedAsks } from "./strandedSurvivors.js";
  * @returns every survivor that was admitted and captured, in the handoff shape
  */
 async function captureSurvivors({
+  askLedgers,
   doorLedger,
   home,
   responderHatchOpen,
@@ -92,6 +95,7 @@ async function captureSurvivors({
   transport,
   verdicts,
 }: {
+  askLedgers: SlackAskLedgers;
   doorLedger: DoorLedgerPort;
   home: string;
   responderHatchOpen: () => boolean;
@@ -115,7 +119,7 @@ async function captureSurvivors({
   const recovered: EmittedMention[] = [];
   const handler = capturedMentionHandler({
     checklist,
-    lifecycle: { home, log },
+    lifecycle: { askLedgers, home, log },
     reaction,
     sink: async (mention) => {
       recovered.push(emittedMention({ mention }));
@@ -166,9 +170,11 @@ async function sweepNow({
   botUserId,
   channels,
   doorLedger,
+  expectedRevision,
   home,
   incidents,
   now,
+  ports,
   previous,
   responderHatchOpen,
   responderWhitelist,
@@ -181,9 +187,11 @@ async function sweepNow({
   botUserId: string;
   channels: readonly string[];
   doorLedger: DoorLedgerPort;
+  expectedRevision: number | undefined;
   home: string;
   incidents: ScheduledIncidentDetect;
   now: number;
+  ports: RecoverPorts;
   previous: RecoverySweepState | undefined;
   responderHatchOpen: () => boolean;
   responderWhitelist: () => ResponderWhitelist;
@@ -202,8 +210,15 @@ async function sweepNow({
     logger.error({ msg: window.error.message });
     return EXIT_ERROR;
   }
-  const threadCheckpoints = startingCheckpoints({ home, migrating, previous, window: window.value });
-  const { classification, report, scan } = await classifyWorkspace({
+  const threadCheckpoints = await startingCheckpoints({
+    home,
+    migrating,
+    placements: ports.placements,
+    previous,
+    window: window.value,
+  });
+  const classified = await classifyWorkspace({
+    askLedgers: ports.askLedgers,
     api,
     botUserId,
     channels,
@@ -214,11 +229,17 @@ async function sweepNow({
     threadCheckpoints,
     window: window.value,
   });
+  if (classified.isErr()) {
+    logger.error({ msg: `listen recover: ${classified.error.message}` });
+    return EXIT_ERROR;
+  }
+  const { classification, report, scan } = classified.value;
   // The stranded lane reads its OWN threads by exact identity, so it neither depends on the workspace scan's
   // completeness nor is invalidated by it — an ask this install already knows about does not stop being
   // stranded because a channel it is not in refused a page. See `./strandedSurvivors.ts`.
   const nowIso = new Date(now).toISOString();
   const strandedVerdicts = await pickUpStrandedAsks({
+    asks: ports.askLedgers.asks,
     doorLedger,
     home,
     log,
@@ -230,13 +251,15 @@ async function sweepNow({
       home,
       nowIso,
       selfBotId,
-      sightBuilder: realBuilderSighting({ home }),
+      sightBuilder: realBuilderSighting({ home, turnRecords: ports.turnRecords }),
+      turnRecords: ports.turnRecords,
     }),
     sendGates: DEFAULT_GATES,
   });
   // A partial scan captures nothing FROM THE SCAN — see this module's own header for why even a channel that
   // individually completed must not be captured when the WHOLE workspace scan did not.
   const recovered = await captureSurvivors({
+    askLedgers: ports.askLedgers,
     doorLedger,
     home,
     responderHatchOpen,
@@ -248,11 +271,14 @@ async function sweepNow({
   // Incident detection already ran inside the scan, on the whole discovery: it writes a board row, never a reply,
   // so none of the partial-capture reasoning above applies to it.
   return finishSweep({
+    events: ports.events,
+    expectedRevision,
     home,
     incidents: scan.incidents,
     migrating,
     nowMs: now,
     previous,
+    recoverySweep: ports.recoverySweep,
     recovered,
     report,
     scan,
@@ -298,6 +324,7 @@ function refuseBeforeSweeping({
  * @param home the Slopweaver home
  * @param incidents the live-incident seam each sweep hands its discovered channels to
  * @param nowMs the clock — injected so the whole cycle is unit-testable without a real wall-clock wait
+ * @param ports the store ports the sweep reads and writes
  * @param responderHatchOpen asks, per address, whether the journalled `responder-allow-open` grant is open
  * @param responderWhitelist reads the responder whitelist, once per address, as the socket listener does — a
  *   snapshot taken before the due wait would still admit a responder removed during it
@@ -319,6 +346,7 @@ export async function runScheduledRecover({
   home,
   incidents,
   nowMs,
+  ports,
   responderHatchOpen,
   responderWhitelist,
   sinceExplicit,
@@ -335,6 +363,7 @@ export async function runScheduledRecover({
   home: string;
   incidents: ScheduledIncidentDetect;
   nowMs: () => number;
+  ports: RecoverPorts;
   responderHatchOpen: () => boolean;
   responderWhitelist: () => ResponderWhitelist;
   sinceExplicit: boolean;
@@ -343,13 +372,14 @@ export async function runScheduledRecover({
   transport: SlackWriteTransport;
   selfBotId: string | undefined;
 }): Promise<number> {
-  const stored = readRecoverySweepState({ home });
-  const refusal = refuseBeforeSweeping({ sinceExplicit, stored });
+  const storedRead = await ports.recoverySweep.read({ home });
+  const refusal = refuseBeforeSweeping({ sinceExplicit, stored: storedRead.map((read) => read.state) });
   if (refusal !== undefined) {
     logger.error({ msg: refusal });
     return EXIT_ERROR;
   }
-  const previous = stored.isOk() ? stored.value : undefined;
+  const previous = storedRead.isOk() ? storedRead.value.state : undefined;
+  const expectedRevision = storedRead.isOk() ? storedRead.value.revision : undefined;
   const dueAtMs = nextRecoveryDue({ nowMs: nowMs(), state: previous });
   if (dueAtMs > nowMs()) {
     const waited = await waitUntilDueOrDeadline({ deadlineMs, dueAtMs, nowMs });
@@ -366,9 +396,11 @@ export async function runScheduledRecover({
     botUserId,
     channels,
     doorLedger,
+    expectedRevision,
     home,
     incidents,
     now: nowMs(),
+    ports,
     previous,
     responderHatchOpen,
     responderWhitelist,

@@ -1,245 +1,328 @@
 /**
- * Durable I/O for the supervisor stream — one append-only JSONL file, and offset-resumable reads of it.
+ * The supervisor stream in the store — the `supervisor-events` ledger (`ledger_line`, one row per event line, in `seq`
+ * order) and its named cursors (keyed register `supervisor-event-cursors`).
  *
- * Every decision a caller makes about an event is made by a pure function in `./event.ts`; this module only
- * appends bytes and hands back what it read, plus the offset to resume from.
+ * Every decision a caller makes about an event is made by a pure function in `./event.ts`; this module only appends
+ * lines and hands back what it read, plus the `seq` to resume from.
  *
- * ## Only whole lines are ever consumed
+ * ## The position is a seq
  *
- * A reader stops at the last newline it can see and reports THAT offset, never the end of file. The tail of
- * a file can be a record another process is still writing, and a cursor advanced past a half-written line
- * resumes inside a record — the one way an append-only stream can lose an event permanently. Leaving the
- * partial line unconsumed costs one extra poll and cannot lose anything.
+ * A reader resumes after the last `seq` it consumed. A seq is handed out by the insert that commits the line, so there
+ * is no half-written record to stop short of. A requested position PAST the ledger's highest seq means the store
+ * under the reader was reset: the read restarts from the beginning and says so (`gap`), rather than waiting forever
+ * for a seq that will never come.
+ *
+ * ## Imported once, ledger first
+ *
+ * The retired `live/events/stream.jsonl` and its byte-offset cursors are imported by the ledger's first operation, in
+ * ONE transaction that also turns each cursor's offset into a seq (`./supervisorEventHomeImport.ts`). So every cursor
+ * operation here touches the ledger before the cursor register: the cursor register never imports anything itself.
+ *
+ * ## A store outage is a refusal, never the file
+ *
+ * Every failure is a {@link SupervisorEventStoreError}; nothing reads the retired files after the import.
  */
-import { closeSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { err, ok, type Result } from "#lib/result.js";
 
-import { slopweaverHome } from "../config.js";
-import { appendLines } from "../lib/appendSeparator.js";
-import { err, ok, type Result } from "../lib/result.js";
-import { stateHomePaths } from "../stateHome.js";
+import { type KeyedRegisterOperations, keyedRegister, productionKeyedRegisterSeams } from "../store/keyedRegister.js";
+import {
+  type LedgerErrorFactories,
+  type LedgerOperations,
+  ledgerLineText,
+  ledgerRegister,
+  productionLedgerSeams,
+  type StoredLedgerLine,
+} from "../store/ledgerRegister.js";
+import { decodeSupervisorEventCursor, type SupervisorEventCursorDocument, usableCursorName } from "./cursor.js";
+import { type SupervisorEventStoreError, SupervisorEventStoreErrors } from "./errors.js";
 import { parseSupervisorEvent, type SupervisorEvent, supervisorEventLine } from "./event.js";
+import {
+  readRetiredSupervisorCursors,
+  refuseCursorImportOutsideStream,
+  supervisorEventImportFiles,
+} from "./supervisorEventHomeImport.js";
 
-/** Owner-only, matching the rest of `live/` — this stream names pids and carries a dying process's output. */
-const DIR_MODE = 0o700;
+/** The stream is one ledger stream. */
+const STREAM = "";
+
+/** How many of the newest lines {@link SupervisorEventPort.readTail} callers ask for: the last handful of events. */
+export const SUPERVISOR_TAIL_LINES = 200;
+
+/** One decoded event, and the seq a reader that consumed it resumes after. */
+export interface SupervisorStreamEntry {
+  readonly seq: number;
+  readonly event: SupervisorEvent;
+}
+
+/** What one read found. */
+export interface SupervisorStreamRead {
+  /** Every decodable event read, in seq order. */
+  readonly entries: readonly SupervisorStreamEntry[];
+  /** How many lines read would not decode. Dropped, per `./event.ts`, but counted. */
+  readonly unreadable: number;
+  /** True when the requested position was past the ledger's end, so the read restarted from the beginning. */
+  readonly gap: boolean;
+  /** The seq to resume after: the last line read, decodable or not; the start position when none was read. */
+  readonly lastSeq: number;
+}
+
+/** A named cursor as stored: its position, and the revision a writer pins to. */
+export interface SupervisorCursorPosition {
+  readonly afterSeq: number;
+  readonly revision: number;
+}
+
+/** The one door every publisher and reader of the supervisor stream goes through. */
+export interface SupervisorEventPort {
+  readonly append: (request: {
+    readonly home: string;
+    readonly event: SupervisorEvent;
+  }) => Promise<Result<{ readonly seq: number }, SupervisorEventStoreError>>;
+  readonly readAfter: (request: {
+    readonly home: string;
+    readonly afterSeq: number;
+    readonly limit: number;
+  }) => Promise<Result<SupervisorStreamRead, SupervisorEventStoreError>>;
+  /** The newest `limit` lines, oldest first. */
+  readonly readTail: (request: {
+    readonly home: string;
+    readonly limit: number;
+  }) => Promise<Result<SupervisorStreamRead, SupervisorEventStoreError>>;
+  readonly readCursor: (request: {
+    readonly home: string;
+    readonly name: string;
+  }) => Promise<Result<SupervisorCursorPosition | undefined, SupervisorEventStoreError>>;
+  /**
+   * Record a position: an insert when `expectedRevision` is undefined, a compare-and-set otherwise; never retried.
+   * Answers the revision now stored, which a `--follow` run pins its next write to.
+   */
+  readonly advanceCursor: (request: {
+    readonly home: string;
+    readonly name: string;
+    readonly afterSeq: number;
+    readonly expectedRevision: number | undefined;
+  }) => Promise<Result<{ readonly revision: number }, SupervisorEventStoreError>>;
+}
+
+/** The ledger's failure factories, in this domain's union. */
+export const SUPERVISOR_EVENT_LEDGER_ERRORS: LedgerErrorFactories<SupervisorEventStoreError> = {
+  alreadyAppended: ({ uniqueKey }) => SupervisorEventStoreErrors.lineRefused({ detail: `key ${uniqueKey} is taken` }),
+  importUnreadable: SupervisorEventStoreErrors.importUnreadable,
+  lineInvalid: SupervisorEventStoreErrors.lineRefused,
+  storeUnavailable: SupervisorEventStoreErrors.storeUnavailable,
+};
+
+/** The cursor register's failure factories, in this domain's union. */
+export const SUPERVISOR_CURSOR_ERRORS = {
+  alreadyExists: ({ key }: { key: string }): SupervisorEventStoreError =>
+    SupervisorEventStoreErrors.cursorRevisionConflict({ name: key }),
+  importUnreadable: SupervisorEventStoreErrors.importUnreadable,
+  invalid: ({ key, detail }: { key: string; detail: string }): SupervisorEventStoreError =>
+    SupervisorEventStoreErrors.cursorInvalid({ detail, name: key }),
+  revisionConflict: ({ key }: { key: string }): SupervisorEventStoreError =>
+    SupervisorEventStoreErrors.cursorRevisionConflict({ name: key }),
+  storeUnavailable: SupervisorEventStoreErrors.storeUnavailable,
+} as const;
 
 /**
- * Where the stream lives.
+ * Decode read lines into events, counting the ones that will not.
  *
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns the absolute path to the stream file
+ * @param lines the stored lines, in seq order
+ * @param gap whether the read restarted from the beginning
+ * @param startSeq the position the read started after
+ * @returns the read
  */
-export function supervisorStreamPath({ home = slopweaverHome() }: { home?: string } = {}): string {
-  return stateHomePaths({ home }).live.events.streamJsonl;
+export function decodeSupervisorLines({
+  lines,
+  gap,
+  startSeq,
+}: {
+  lines: readonly StoredLedgerLine[];
+  gap: boolean;
+  startSeq: number;
+}): SupervisorStreamRead {
+  const entries: SupervisorStreamEntry[] = [];
+  let unreadable = 0;
+  for (const stored of lines) {
+    const text = ledgerLineText({ line: stored.line });
+    const event = text === undefined ? undefined : parseSupervisorEvent({ line: text });
+    if (event === undefined) {
+      unreadable += 1;
+    } else {
+      entries.push({ event, seq: stored.seq });
+    }
+  }
+  const last = lines.at(-1);
+  return { entries, gap, lastSeq: last === undefined ? startSeq : last.seq, unreadable };
 }
 
 /**
- * Append one event, fsync'd.
+ * The two cursor operations, each touching the ledger FIRST so its import (which carries the cursors) has run before
+ * the cursor register is opened.
  *
- * fsync'd for the same reason the arm journal is: the events worth having are the ones written moments
- * before something takes the whole process tree down, and a buffered last line is the line that never
- * survives.
- *
- * @param event the event to publish
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns ok, or the one-line reason the append failed
+ * @param ledger the `supervisor-events` ledger
+ * @param cursors the `supervisor-event-cursors` register
+ * @param now the clock a recorded cursor is stamped with
+ * @returns `readCursor` and `advanceCursor`
  */
-export function appendSupervisorEvent({
-  event,
-  home = slopweaverHome(),
+function cursorOperations({
+  ledger,
+  cursors,
+  now,
 }: {
-  event: SupervisorEvent;
-  home?: string;
-}): Result<void> {
-  const path = supervisorStreamPath({ home });
-  try {
-    mkdirSync(dirname(path), { mode: DIR_MODE, recursive: true });
-    appendLines({ durable: true, path, text: `${supervisorEventLine({ event })}\n` });
-  } catch (error: unknown) {
-    return err([`could not append to the supervisor stream at ${path}: ${String(error)}`]);
-  }
-  return ok(undefined);
+  ledger: LedgerOperations<SupervisorEventStoreError>;
+  cursors: KeyedRegisterOperations<SupervisorEventCursorDocument, SupervisorEventStoreError>;
+  now: () => Date;
+}): Pick<SupervisorEventPort, "advanceCursor" | "readCursor"> {
+  const importedThen = async <Answer>({
+    home,
+    name,
+    run,
+  }: {
+    home: string;
+    name: string;
+    run: () => Promise<Result<Answer, SupervisorEventStoreError>>;
+  }): Promise<Result<Answer, SupervisorEventStoreError>> => {
+    const usable = usableCursorName({ name });
+    if (usable.isErr()) {
+      return err(usable.error);
+    }
+    const imported = await ledger.maxSeq({ home });
+    return imported.isErr() ? err(imported.error) : run();
+  };
+  return {
+    advanceCursor: ({ home, name, afterSeq, expectedRevision }) =>
+      importedThen({
+        home,
+        name,
+        run: async () => {
+          const document = { afterSeq, recordedAtIso: now().toISOString() };
+          const written =
+            expectedRevision === undefined
+              ? await cursors.insertIfAbsent({ document, home, key: name })
+              : await cursors.compareAndSet({ document, expectedRevision, home, key: name });
+          return written.map((row) => ({ revision: row.revision }));
+        },
+      }),
+    readCursor: ({ home, name }) =>
+      importedThen({
+        home,
+        name,
+        run: async () =>
+          (await cursors.get({ home, key: name })).map((row) =>
+            row === undefined ? undefined : { afterSeq: row.document.afterSeq, revision: row.revision },
+          ),
+      }),
+  };
+}
+
+/**
+ * The port over whichever ledger and cursor register it is handed — production's or a unit test's in-memory ones.
+ *
+ * @param ledger the `supervisor-events` ledger
+ * @param cursors the `supervisor-event-cursors` register
+ * @param now the clock a recorded cursor is stamped with
+ * @returns the port
+ */
+export function supervisorEventPortOver({
+  ledger,
+  cursors,
+  now,
+}: {
+  ledger: LedgerOperations<SupervisorEventStoreError>;
+  cursors: KeyedRegisterOperations<SupervisorEventCursorDocument, SupervisorEventStoreError>;
+  now: () => Date;
+}): SupervisorEventPort {
+  return {
+    ...cursorOperations({ cursors, ledger, now }),
+    append: ({ home, event }) =>
+      ledger.append({ home, line: supervisorEventLine({ event }), stream: STREAM, uniqueKey: undefined }),
+    readAfter: async ({ home, afterSeq, limit }) => {
+      const max = await ledger.maxSeq({ home });
+      if (max.isErr()) {
+        return err(max.error);
+      }
+      const gap = afterSeq > max.value;
+      const startSeq = gap ? 0 : afterSeq;
+      const lines = await ledger.readAfter({ afterSeq: startSeq, home, limit, stream: STREAM });
+      return lines.map((read) => decodeSupervisorLines({ gap, lines: read, startSeq }));
+    },
+    readTail: async ({ home, limit }) =>
+      (await ledger.readTail({ home, limit, stream: STREAM })).map((lines) =>
+        decodeSupervisorLines({ gap: false, lines, startSeq: 0 }),
+      ),
+  };
+}
+
+/**
+ * The production port: the store the home selects.
+ *
+ * @returns the port every publisher and `events tail` is handed
+ */
+export function supervisorEventPort(): SupervisorEventPort {
+  return supervisorEventPortOver({
+    cursors: keyedRegister({
+      seams: productionKeyedRegisterSeams({
+        decodeStored: decodeSupervisorEventCursor,
+        errors: SUPERVISOR_CURSOR_ERRORS,
+        readImport: refuseCursorImportOutsideStream,
+        register: "supervisor-event-cursors",
+      }),
+    }),
+    ledger: ledgerRegister({
+      seams: productionLedgerSeams({
+        companion: { readCursors: readRetiredSupervisorCursors, register: "supervisor-event-cursors" },
+        errors: SUPERVISOR_EVENT_LEDGER_ERRORS,
+        importFiles: supervisorEventImportFiles,
+        ledger: "supervisor-events",
+      }),
+    }),
+    now: () => new Date(),
+  });
 }
 
 /**
  * Publish an event WITHOUT letting a failure sink the caller.
  *
- * The stream is an observability surface bolted beside real work: a listener death-watch tick that refused to
- * journal a death because a notification file was unwritable would be strictly worse than one that carried
- * on. So a failure is narrated to the caller as a string and the caller decides — and every caller in this
- * repository decides to keep going.
+ * The stream is an observability surface bolted beside real work: a listener death-watch tick that refused to journal
+ * a death because the store was down would be strictly worse than one that carried on. So a failure is narrated to the
+ * caller as a sentence and the caller decides — and every caller in this repository decides to keep going. That is
+ * write tolerance, not a read fallback: nothing is written anywhere else instead.
  *
+ * @param events the stream's port
  * @param event the event to publish
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
+ * @param home the Slopweaver home
  * @returns the failure sentence, or `undefined` when the append succeeded
  */
-export function publishSupervisorEvent({
+export async function publishSupervisorEvent({
+  events,
   event,
-  home = slopweaverHome(),
+  home,
 }: {
+  events: SupervisorEventPort;
   event: SupervisorEvent;
-  home?: string;
-}): string | undefined {
-  const appended = appendSupervisorEvent({ event, home });
-  return appended.isErr() ? appended.error.join("; ") : undefined;
-}
-
-/** One decoded event, and where a reader that has consumed it resumes. */
-export interface SupervisorStreamEntry {
-  readonly event: SupervisorEvent;
-  /**
-   * The byte offset just past this event's own line.
-   *
-   * Carried from the read rather than recomputed by a caller, because it CANNOT be recomputed: parsing
-   * rebuilds an event from the fields this repository knows about, so re-encoding it need not reproduce the
-   * bytes it came from. A `--limit` drain that measured its own re-encoding would drift its cursor by
-   * exactly the fields it dropped.
-   */
-  readonly endOffset: number;
-}
-
-/** What one offset-resumable read found. */
-export interface SupervisorStreamRead {
-  /** Every decodable event between the requested offset and the last complete line, in file order. */
-  readonly entries: readonly SupervisorStreamEntry[];
-  /** The byte offset to resume from — the end of the last COMPLETE line, never the end of file. */
-  readonly offset: number;
-  /**
-   * True when the file was SHORTER than the requested offset, so it was truncated or replaced and events
-   * between the reader's last position and the new start were missed. The read restarts from zero and says
-   * so, rather than resuming at a byte that now means something else.
-   */
-  readonly gap: boolean;
-  /** How many lines in the consumed range would not decode. Dropped, per `./event.ts`, but counted. */
-  readonly unreadable: number;
-}
-
-/** Read a byte range out of an already-opened file descriptor. */
-function readRange({ fd, from, to }: { fd: number; from: number; to: number }): string {
-  const buffer = Buffer.allocUnsafe(to - from);
-  let filled = 0;
-  while (filled < buffer.length) {
-    const read = readSync(fd, buffer, filled, buffer.length - filled, from + filled);
-    if (read === 0) {
-      break;
-    }
-    filled += read;
-  }
-  return buffer.subarray(0, filled).toString("utf8");
+  home: string;
+}): Promise<string | undefined> {
+  const appended = await events.append({ event, home });
+  return appended.isErr() ? appended.error.message : undefined;
 }
 
 /**
- * Read every complete event after a byte offset.
+ * The newest events on the stream, for a caller that only needs to know what it just said — the listener's
+ * death-watch tick, the standing-output edge detector. Bounded to {@link SUPERVISOR_TAIL_LINES} lines so a per-tick
+ * cost does not grow with a stream that only ever grows.
  *
- * @param fromOffset the byte offset to resume from; 0 (or omitted) reads the whole stream
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns what was read and the offset to resume from, or the one-line reason the file could not be read
+ * @param events the stream's port
+ * @param home the Slopweaver home
+ * @returns the decodable events among the newest lines, oldest first, or the refusal
  */
-export function readSupervisorEventsFrom({
-  fromOffset = 0,
-  home = slopweaverHome(),
+export async function readSupervisorEventsTail({
+  events,
+  home,
 }: {
-  fromOffset?: number;
-  home?: string;
-} = {}): Result<SupervisorStreamRead> {
-  const path = supervisorStreamPath({ home });
-  let size: number;
-  try {
-    size = statSync(path).size;
-  } catch (error: unknown) {
-    const code = error !== null && typeof error === "object" && "code" in error ? error["code"] : undefined;
-    if (code === "ENOENT") {
-      // A home whose surfaces have never published is not a fault — it is the ordinary starting state, and
-      // an offset of 0 is exactly where the first publisher will begin.
-      return ok({ entries: [], gap: false, offset: 0, unreadable: 0 });
-    }
-    return err([`could not read the supervisor stream at ${path}: ${String(error)}`]);
-  }
-  const gap = fromOffset > size;
-  const start = gap ? 0 : fromOffset;
-  if (start === size) {
-    return ok({ entries: [], gap, offset: size, unreadable: 0 });
-  }
-  let text: string;
-  try {
-    const fd = openSync(path, "r");
-    try {
-      text = readRange({ fd, from: start, to: size });
-    } finally {
-      closeSync(fd);
-    }
-  } catch (error: unknown) {
-    return err([`could not read the supervisor stream at ${path}: ${String(error)}`]);
-  }
-  return ok(decodeRange({ gap, start, text }));
-}
-
-/** Decode a byte range's complete lines, discarding any trailing partial one. */
-function decodeRange({ gap, start, text }: { gap: boolean; start: number; text: string }): SupervisorStreamRead {
-  const lastNewline = text.lastIndexOf("\n");
-  if (lastNewline < 0) {
-    return { entries: [], gap, offset: start, unreadable: 0 };
-  }
-  const complete = text.slice(0, lastNewline + 1);
-  const entries: SupervisorStreamEntry[] = [];
-  let unreadable = 0;
-  let cursor = start;
-  for (const line of complete.split("\n").slice(0, -1)) {
-    cursor += Buffer.byteLength(`${line}\n`, "utf8");
-    if (line.trim().length === 0) {
-      continue;
-    }
-    const event = parseSupervisorEvent({ line });
-    if (event === undefined) {
-      unreadable += 1;
-    } else {
-      entries.push({ endOffset: cursor, event });
-    }
-  }
-  return { entries, gap, offset: cursor, unreadable };
-}
-
-/**
- * How much of the stream's tail {@link readSupervisorEventsTail} reads — enough to hold the last handful of
- * events, bounded so a tick's cost does not grow with the stream's length.
- */
-const TAIL_BYTES = 16_000;
-
-/**
- * The newest events on the stream, for a caller that only needs to know what it just said.
- *
- * Bounded on purpose: the listener's death-watch tick runs every fifteen seconds and only wants the newest
- * listener event, so reading the whole file would make a per-tick cost grow forever with a file that only
- * ever grows. Reads from a byte boundary that is probably mid-line and discards that first partial line
- * rather than parsing it — dropping one event off the far end of a tail is harmless, and mis-decoding one is
- * not.
- *
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @param maxBytes how far back to read (defaults to {@link TAIL_BYTES})
- * @returns the events in that range, or the one-line reason the file could not be read
- */
-export function readSupervisorEventsTail({
-  home = slopweaverHome(),
-  maxBytes = TAIL_BYTES,
-}: {
-  home?: string;
-  maxBytes?: number;
-} = {}): Result<readonly SupervisorEvent[]> {
-  const path = supervisorStreamPath({ home });
-  let size: number;
-  try {
-    size = statSync(path).size;
-  } catch (error: unknown) {
-    const code = error !== null && typeof error === "object" && "code" in error ? error["code"] : undefined;
-    if (code === "ENOENT") {
-      return ok([]);
-    }
-    return err([`could not read the supervisor stream at ${path}: ${String(error)}`]);
-  }
-  const start = Math.max(0, size - maxBytes);
-  return readSupervisorEventsFrom({ fromOffset: start, home }).map((read) =>
-    // A non-zero start lands mid-line, and `readSupervisorEventsFrom` will have parsed that fragment as one
-    // unreadable line and dropped it already — which is exactly the wanted behaviour, so nothing else to do.
-    read.entries.map((entry) => entry.event),
-  );
+  events: SupervisorEventPort;
+  home: string;
+}): Promise<Result<readonly SupervisorEvent[], SupervisorEventStoreError>> {
+  const read = await events.readTail({ home, limit: SUPERVISOR_TAIL_LINES });
+  return read.isErr() ? err(read.error) : ok(read.value.entries.map((entry) => entry.event));
 }

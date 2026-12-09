@@ -37,6 +37,7 @@ import { writeFileAtomic } from "#lib/writeAtomic.js";
 import { handRegisterPort } from "../../../hand/registerStore.js";
 import { handStatePorts } from "../../../hand/statePorts.js";
 import { slopweaverHome } from "../../../homeDir.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
 import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
 import { monitorStatePorts } from "../../../monitor/statePorts.js";
 import { productionPublishPage } from "../../../pages/productionPublish.js";
@@ -207,7 +208,7 @@ async function runOpen({ args, deps }: { args: TickOpenArgs; deps: SupervisorTic
     return refuse({ deps, lines: tickWorkflowErrorLines({ error: seat.error }) });
   }
   const { tick = nextTickNumber({ names: readdirSync(dir) }), bin = deps.scratch.defaultBin() } = args;
-  const open = confinedOpen({ deps, home: args.home, seat: seat.value });
+  const open = await confinedOpen({ deps, home: args.home, seat: seat.value });
   const { confinement, env } = open;
   const captured = await captureTick({
     bin,
@@ -368,6 +369,7 @@ export function productionSupervisorTickDeps(): SupervisorTickDeps {
     },
     contractPath: sweepContractPath,
     defaultHome: slopweaverHome,
+    recipe: recipeStorePorts(),
     gate: ({ argv, commit }) =>
       gateChairThenRun({
         argv,

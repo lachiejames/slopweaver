@@ -15,7 +15,8 @@ Every worktree runs its own build against the ONE shared `$SLOPWEAVER_HOME`, so 
 by every build a seat may be running. These are spelled `recipe`, and a renamed one would make an older seat's
 build refuse a row it ran yesterday:
 
-- the store directory, `$SLOPWEAVER_HOME/live/recipe/` (definitions, runs, slot attempts, resync state);
+- the store's `recipe-*` register ids (definitions, runs, slot attempts, resync state), and the retired
+  `$SLOPWEAVER_HOME/live/recipe/` directory their one-time import reads;
 - `recipeId` and every other persisted field name in a definition or a run record;
 - the `--recipe <id>` flag, which names a row rather than the noun;
 - the `recipe:<id>` card keys, the `recipe-failing-*` finding slugs, the `recipe-seat` session kind and the

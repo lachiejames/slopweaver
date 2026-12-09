@@ -32,6 +32,8 @@ import { slopweaverHome } from "../../../homeDir.js";
 import { declaredStandingRows } from "../../../live/automation/declaredStandingRows.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../live/automation/failureHoldStore.js";
 import { clearFindingDebt, readFindingDebts } from "../../../live/automation/findingDebt.js";
+import type { FindingDebtPort } from "../../../live/automation/findingDebtPort.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import {
   AutomationRetirementRuleErrors,
   declaredForRetirement,
@@ -66,6 +68,8 @@ export interface RetireDeps {
   readonly writeDiagnostic: (line: string) => void;
   /** The owner's record's whole text at one anchor, or why it could not be read. */
   readonly readRecord: (options: { readonly anchor: string; readonly home: string }) => Result<string, string>;
+  /** Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -98,6 +102,7 @@ export function productionRetireDeps(): RetireDeps {
       resolveRawWords({ anchor, home, projectsDir: join(claudeHomeDir(), "projects") })
         .mapErr((error) => error.message)
         .andThen((raw) => wholeRecordText({ raw })),
+    recipe: recipeStorePorts(),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
     writeOut: (line) => {
       logger.out({ line });
@@ -106,27 +111,43 @@ export function productionRetireDeps(): RetireDeps {
 }
 
 /** Clear every owed finding debt of one recipe, answering the lines a reader should see for what did not clear. */
-function clearDebtsOf({ home, recipeId }: { readonly home: string; readonly recipeId: string }): readonly string[] {
-  return readFindingDebts({ home })
-    .debts.filter((debt) => debt.recipeId === recipeId)
-    .flatMap((debt) => {
-      const cleared = clearFindingDebt({ finding: debt.finding, home });
-      return cleared.isErr() ? [`owed finding ${debt.finding} did not clear: ${cleared.error.message}`] : [];
-    });
+async function clearDebtsOf({
+  home,
+  recipeId,
+  findingDebts,
+}: {
+  readonly home: string;
+  readonly recipeId: string;
+  readonly findingDebts: FindingDebtPort;
+}): Promise<readonly string[]> {
+  const owed = await readFindingDebts({ findingDebts, home });
+  if (owed.isErr()) {
+    return [`the owed findings did not read, so none cleared: ${owed.error.message}`];
+  }
+  const lines: string[] = [];
+  for (const debt of owed.value.debts.filter((each) => each.recipeId === recipeId)) {
+    const cleared = await clearFindingDebt({ finding: debt.finding, findingDebts, home });
+    if (cleared.isErr()) {
+      lines.push(`owed finding ${debt.finding} did not clear: ${cleared.error.message}`);
+    }
+  }
+  return lines;
 }
 
 /**
  * Every standing row the home declares, retired ones included, and every managed resync id the roster derives — what a
  * retirement may name.
  */
-function retirableUniverse({
+async function retirableUniverse({
   home,
   managedResyncIds,
+  recipe,
 }: {
   readonly home: string;
   readonly managedResyncIds: readonly string[];
-}): Result<readonly string[], string> {
-  return declaredStandingRows({ home })
+  readonly recipe: RecipeStorePorts;
+}): Promise<Result<readonly string[], string>> {
+  return (await declaredStandingRows({ home, recipe }))
     .map((declared) => [...new Set([...declared.universe.map((row) => row.definition.recipeId), ...managedResyncIds])])
     .mapErr((error) => error.message);
 }
@@ -160,7 +181,7 @@ function composeRetirement({
 }
 
 /** The retirement, the lock held. */
-function retireLocked({
+async function retireLocked({
   deps,
   options,
   entry,
@@ -168,28 +189,48 @@ function retireLocked({
   readonly deps: RetireDeps;
   readonly options: Extract<RetireOptions, { kind: "retire" }>;
   readonly entry: AutomationRetirement;
-}): number {
+}): Promise<number> {
   const fail = ({ line }: { readonly line: string }): number => {
     deps.writeDiagnostic(`automation retire · ${line}`);
     return EXIT_ERROR;
   };
-  const current = readAutomationRetirements({ home: options.home });
+  const retirements = deps.recipe.retirements;
+  const current = await readAutomationRetirements({ home: options.home, retirements });
   if (current.isErr()) {
     return fail({ line: current.error.message });
   }
-  const target = definitionTarget({ home: options.home, recipeId: options.recipeId });
+  const target = await definitionTarget({
+    definitions: deps.recipe.definitions,
+    home: options.home,
+    recipeId: options.recipeId,
+  });
   if (target.isErr()) {
     return fail({ line: target.error });
   }
   const added = addAutomationRetirement({ current: current.value.retirements, retirement: entry });
   if (added.added) {
-    const written = writeAutomationRetirements({ home: options.home, retirements: added.retirements });
+    const written = await writeAutomationRetirements({
+      entries: added.retirements,
+      expectedRevision: current.value.revision,
+      home: options.home,
+      retirements,
+    });
     if (written.isErr()) {
       return fail({ line: `${written.error.message} — nothing retired` });
     }
   }
-  const debtLines = clearDebtsOf({ home: options.home, recipeId: options.recipeId });
-  const settled = settleDefinition({ home: options.home, recipeId: options.recipeId, standingFile: target.value });
+  const debtLines = await clearDebtsOf({
+    findingDebts: deps.recipe.findingDebts,
+    home: options.home,
+    recipeId: options.recipeId,
+  });
+  const settled = await settleDefinition({
+    definitions: deps.recipe.definitions,
+    home: options.home,
+    recipeId: options.recipeId,
+    resyncOwned: deps.recipe.resyncOwned,
+    standing: target.value,
+  });
   const standing = added.retirements.find((retirement) => retirement.recipeId === options.recipeId)!;
   const head = added.added ? "RETIRED" : "ALREADY RETIRED";
   deps.writeOut(
@@ -199,7 +240,7 @@ function retireLocked({
     return fail({
       line:
         `${options.recipeId} is retired, but its definition did not remove (${settled.error}) ` +
-        "— every firing reader rejects it as retired; run this again to remove the file",
+        "— every firing reader rejects it as retired; run this again to remove the row",
     });
   }
   deps.writeOut(`automation retire · ${settled.value}`);
@@ -210,18 +251,19 @@ function retireLocked({
 }
 
 /** The undo, the lock held. */
-function undoLocked({
+async function undoLocked({
   deps,
   options,
 }: {
   readonly deps: RetireDeps;
   readonly options: Extract<RetireOptions, { kind: "undo" }>;
-}): number {
+}): Promise<number> {
   const fail = ({ line }: { readonly line: string }): number => {
     deps.writeDiagnostic(`automation retire --undo · ${line}`);
     return EXIT_ERROR;
   };
-  const current = readAutomationRetirements({ home: options.home });
+  const retirements = deps.recipe.retirements;
+  const current = await readAutomationRetirements({ home: options.home, retirements });
   if (current.isErr()) {
     return fail({ line: current.error.message });
   }
@@ -230,11 +272,20 @@ function undoLocked({
     return fail({ line: AutomationRetirementRuleErrors.notRetired({ recipeId: options.recipeId }).message });
   }
   // Cleared BEFORE the entry goes, so an old failure cannot come back as fresh finding debt the moment it does.
-  const debtLines = clearDebtsOf({ home: options.home, recipeId: options.recipeId });
+  const debtLines = await clearDebtsOf({
+    findingDebts: deps.recipe.findingDebts,
+    home: options.home,
+    recipeId: options.recipeId,
+  });
   if (debtLines.length > 0) {
     return fail({ line: `${debtLines.join("; ")} — still retired` });
   }
-  const written = writeAutomationRetirements({ home: options.home, retirements: removed.retirements });
+  const written = await writeAutomationRetirements({
+    entries: removed.retirements,
+    expectedRevision: current.value.revision,
+    home: options.home,
+    retirements,
+  });
   if (written.isErr()) {
     return fail({ line: `${written.error.message} — still retired` });
   }
@@ -258,7 +309,7 @@ function undoLocked({
  * @param options the resolved invocation
  * @returns the process exit code
  */
-export function retireAutomation({
+export async function retireAutomation({
   deps,
   managedResyncIds,
   options,
@@ -266,13 +317,13 @@ export function retireAutomation({
   readonly deps: RetireDeps;
   readonly managedResyncIds: readonly string[];
   readonly options: RetireOptions;
-}): number {
+}): Promise<number> {
   const escape = recipeTreeEscape({ home: options.home });
   if (escape !== null) {
     deps.writeDiagnostic(`automation retire · ${escape}`);
     return EXIT_ERROR;
   }
-  const universe = retirableUniverse({ home: options.home, managedResyncIds });
+  const universe = await retirableUniverse({ home: options.home, managedResyncIds, recipe: deps.recipe });
   if (universe.isErr()) {
     deps.writeDiagnostic(`automation retire · ${universe.error}`);
     return EXIT_ERROR;
@@ -301,9 +352,9 @@ export function retireAutomation({
   }
   try {
     if (options.kind === "undo") {
-      return undoLocked({ deps, options });
+      return await undoLocked({ deps, options });
     }
-    return retireLocked({ deps, entry: entry!, options });
+    return await retireLocked({ deps, entry: entry!, options });
   } finally {
     lock.value.release();
   }

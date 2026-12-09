@@ -52,13 +52,45 @@ export interface ListenerStateRuntimeUnavailableError {
   readonly message: string;
 }
 
+/** The store could not be selected, reached or queried for the arm journal or the connection reading. */
+export interface ListenerStateStoreUnavailableError {
+  readonly code: "LISTENER_STATE_STORE_UNAVAILABLE";
+  readonly message: string;
+  readonly reason: string;
+}
+
+/** A retired listener file, or the listing of them, would not read; it was never imported. */
+export interface ListenerStateImportUnreadableError {
+  readonly code: "LISTENER_STATE_IMPORT_UNREADABLE";
+  readonly message: string;
+  readonly source: string;
+}
+
+/** Another listener moved the connection reading between this one's read and its write. */
+export interface ListenerStateRevisionConflictError {
+  readonly code: "LISTENER_STATE_REVISION_CONFLICT";
+  readonly message: string;
+  readonly expectedRevision: number;
+}
+
+/** The store could not take a captured tag; the capture handler narrates it and carries on. */
+export interface ListenerCaptureStoreUnavailableError {
+  readonly code: "LISTENER_CAPTURE_STORE_UNAVAILABLE";
+  readonly message: string;
+  readonly reason: string;
+}
+
 /** Every failure the supervision state store can produce. */
 export type ListenerStateError =
   | ListenerStateRuntimeUnavailableError
   | ListenerStateUnreadableError
   | ListenerStateMalformedJsonError
   | ListenerStateInvalidError
-  | ListenerStateWriteFailedError;
+  | ListenerStateWriteFailedError
+  | ListenerStateStoreUnavailableError
+  | ListenerStateImportUnreadableError
+  | ListenerStateRevisionConflictError
+  | ListenerCaptureStoreUnavailableError;
 
 /** Factories for every {@link ListenerStateError} variant. */
 export const ListenerStateErrors = {
@@ -73,6 +105,30 @@ export const ListenerStateErrors = {
     code: "LISTENER_STATE_MALFORMED_JSON",
     message: `listener supervision state at ${path} is not parseable JSON; refusing rather than treating it as unarmed`,
     path,
+  }),
+  /** @returns a {@link ListenerCaptureStoreUnavailableError} for a captured tag the store would not take */
+  captureStoreUnavailable: ({ reason }: { reason: string }): ListenerCaptureStoreUnavailableError => ({
+    code: "LISTENER_CAPTURE_STORE_UNAVAILABLE",
+    message: `the listener's captured-tag ledger could not take the line: ${reason}`,
+    reason,
+  }),
+  /** @returns a {@link ListenerStateImportUnreadableError} naming the retired file that would not read */
+  importUnreadable: ({ source, detail }: { source: string; detail: string }): ListenerStateImportUnreadableError => ({
+    code: "LISTENER_STATE_IMPORT_UNREADABLE",
+    message: `the retired listener file ${source} would not read, so it was not imported: ${detail}`,
+    source,
+  }),
+  /** @returns a {@link ListenerStateRevisionConflictError}: another listener wrote the reading first */
+  revisionConflict: ({ expectedRevision }: { expectedRevision: number }): ListenerStateRevisionConflictError => ({
+    code: "LISTENER_STATE_REVISION_CONFLICT",
+    expectedRevision,
+    message: `the connection reading moved from revision ${String(expectedRevision)}: another listener wrote it first`,
+  }),
+  /** @returns a {@link ListenerStateStoreUnavailableError} for the arm journal or the connection reading */
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): ListenerStateStoreUnavailableError => ({
+    code: "LISTENER_STATE_STORE_UNAVAILABLE",
+    message: `the store could not ${doing} (listener supervision state): ${reason}`,
+    reason,
   }),
   /** @returns a {@link ListenerStateRuntimeUnavailableError} carrying why the runtime directory could not be used */
   runtimeUnavailable: ({ message }: { message: string }): ListenerStateRuntimeUnavailableError => ({

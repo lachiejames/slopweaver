@@ -14,6 +14,7 @@ import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../.
 import { placeFailureHold } from "../../../live/automation/failureHoldStore.js";
 import { failureHolds } from "../../../monitor/fleetHealthSource.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { memoryRecipeStorePorts } from "../../recipeStorePortsFake.js";
 
 const RECIPE = "resync-corpus-linear";
 const FINDING = "recipe-failing-resync-corpus-linear-a1";
@@ -31,16 +32,18 @@ const DEFINITION: RecipeDefinition = {
 };
 
 let home = "";
+let recipe = memoryRecipeStorePorts();
 
-beforeEach(() => {
+beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "fleet-holds-"));
+  recipe = memoryRecipeStorePorts();
   const paths = stateHomePaths({ home });
-  mkdirSync(paths.live.recipe.definitionsDir, { recursive: true });
   mkdirSync(paths.handovers, { recursive: true });
   mkdirSync(paths.runs, { recursive: true });
-  writeFileSync(join(paths.live.recipe.definitionsDir, `${RECIPE}.json`), `${JSON.stringify(DEFINITION)}\n`, "utf8");
+  unwrap(await recipe.definitions.create({ document: DEFINITION, home, recipeId: RECIPE }));
   unwrap(
-    placeFailureHold({
+    await placeFailureHold({
+      definitions: recipe.definitions,
       finding: FINDING,
       home,
       nowIso: "2026-10-05T05:40:00.000Z",
@@ -84,15 +87,15 @@ function findingRow({ settlement }: { settlement: "answered" | null }): void {
 }
 
 describe("failureHolds", () => {
-  it("names the row and its finding while the finding is unsettled", () => {
+  it("names the row and its finding while the finding is unsettled", async () => {
     findingRow({ settlement: null });
 
-    expect([...failureHolds({ home })]).toEqual([[RECIPE, FINDING]]);
+    expect([...(await failureHolds({ home, recipe }))]).toEqual([[RECIPE, FINDING]]);
   });
 
-  it("pauses nothing once the finding is settled answered, though the hold is still on the file", () => {
+  it("pauses nothing once the finding is settled answered, though the hold is still on the row", async () => {
     findingRow({ settlement: "answered" });
 
-    expect([...failureHolds({ home })]).toEqual([]);
+    expect([...(await failureHolds({ home, recipe }))]).toEqual([]);
   });
 });

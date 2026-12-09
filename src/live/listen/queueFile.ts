@@ -1,8 +1,7 @@
 /**
- * The `--queue` durability path. `slopweaver listen --queue <path>` appends one JSONL line per captured tag
- * here, independent of whatever `--json`/`--follow` decided to print on stdout. If the consuming session
- * dies mid-turn, the tags it never got to are still sitting on disk rather than lost with the socket that
- * carried them.
+ * The fsync'd JSONL append edge. The listener's `--queue` captures no longer use it: they are recorded in the store's
+ * capture ledger (`src/live/listen/supervise/ports.ts`'s `ListenerCapturePort`). What still appends here is the
+ * witness journal, until that moves into the store too.
  *
  * fsync'd per line (`appendLines`, durable) rather than buffered: the whole point is surviving a crash, and a
  * write the OS still holds in its page cache is exactly what a crash loses. A line a crash cut short is then

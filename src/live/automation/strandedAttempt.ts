@@ -42,8 +42,12 @@
  */
 import { CronExpressionParser } from "cron-parser";
 
+import { err, ok, type Result } from "#lib/result.js";
+
 import { holderAliveFor, type ProcessAlive } from "./holderLiveness.js";
 import { judgeSlotAttempt, type RecipeSlotVerdict } from "./slotAttempt.js";
+import type { RecipeSlotAttemptError } from "./slotAttemptErrors.js";
+import type { RecipeSlotAttemptPort } from "./slotAttemptPort.js";
 import { readSlotAttempt } from "./slotLedger.js";
 
 /**
@@ -105,11 +109,16 @@ export interface StrandedAttempt {
  * The newest earlier firing of this row whose attempt STARTED its run and was abandoned with nothing settled.
  *
  * An attempt that never started is not stranded — nothing ran under it, and the take ahead of it covers the
- * world anyway — and neither is one whose holder still runs. A row that cannot be read is passed over: the
- * take's own slot is still judged by the ledger, and refusing a take on an old unreadable file would turn one
- * corrupt row into a row that never runs.
+ * world anyway — and neither is one whose holder still runs. A row that will not decode is passed over: the
+ * take's own slot is still judged by the ledger, and refusing a take on an old unreadable row would turn one
+ * corrupt row into a row that never runs. A store that cannot be reached is NOT passed over — reading an outage as
+ * "nothing stranded" would answer for rows nobody read — so it refuses.
  *
- * @param home the state home the ledger lives under
+ * The walk reads one row per instant, each its own small read; a scan of the whole ledger would cost more, and
+ * grows with time, where the walk is bounded by twice {@link STRANDED_LOOKBACK}.
+ *
+ * @param slotAttempts the slot ledger's port
+ * @param home the state home the ledger belongs to
  * @param recipeId the row being taken
  * @param cadence the row's cron expression, to walk its firings backwards
  * @param slotIso the firing being taken, exclusive
@@ -117,9 +126,10 @@ export interface StrandedAttempt {
  * @param processAlive probes a stored attempt's holder pid
  * @param coveredBeforeIso when the row's lifted failure hold was placed — an attempt taken before it is that
  *   hold's, already answered by its fix or the owner's `clearedBy`; `null` when the row carries no lifted failure hold
- * @returns the stranded attempt, or `null` when none stands behind this slot
+ * @returns the stranded attempt, `null` when none stands behind this slot, or why the ledger could not be read
  */
-export function findStrandedAttempt({
+export async function findStrandedAttempt({
+  slotAttempts,
   home,
   recipeId,
   cadence,
@@ -128,6 +138,7 @@ export function findStrandedAttempt({
   processAlive,
   coveredBeforeIso,
 }: {
+  readonly slotAttempts: RecipeSlotAttemptPort;
   readonly home: string;
   readonly recipeId: string;
   readonly cadence: string;
@@ -135,13 +146,16 @@ export function findStrandedAttempt({
   readonly nowIso: string;
   readonly processAlive: ProcessAlive;
   readonly coveredBeforeIso: string | null;
-}): StrandedAttempt | null {
+}): Promise<Result<StrandedAttempt | null, RecipeSlotAttemptError>> {
   const slots = walkedSlots({ cadence, slotIso });
   if (slots === null) {
-    return null;
+    return ok(null);
   }
   for (const firingIso of slots) {
-    const stored = readSlotAttempt({ home, recipeId, slotIso: firingIso });
+    const stored = await readSlotAttempt({ home, recipeId, slotAttempts, slotIso: firingIso });
+    if (stored.isErr() && stored.error.code !== "SLOT_UNREADABLE") {
+      return err(stored.error);
+    }
     if (stored.isErr() || stored.value === null) {
       continue;
     }
@@ -157,8 +171,8 @@ export function findStrandedAttempt({
     }
     const verdict = judgeSlotAttempt({ holderAlive, nowIso, stored: stored.value });
     if (verdict.kind === "abandoned" && verdict.ran) {
-      return { slotIso: firingIso, verdict };
+      return ok({ slotIso: firingIso, verdict });
     }
   }
-  return null;
+  return ok(null);
 }

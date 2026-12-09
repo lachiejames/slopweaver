@@ -15,18 +15,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { parseTurnSatisfiedArgs, runTurnSatisfied } from "../../../../../cli/commands/turn/satisfied.js";
+import {
+  parseTurnSatisfiedArgs,
+  runTurnSatisfied,
+  runTurnSatisfiedWith,
+} from "../../../../../cli/commands/turn/satisfied.js";
 import {
   satisfiedArgsFrom,
   satisfiedElsewherePlan,
   satisfiedReasonFor,
 } from "../../../../../cli/commands/turn/satisfiedCore.js";
 import { TURN_SATISFIED_FLAG_SPEC, TURN_SATISFIED_USAGE } from "../../../../../cli/commands/turn/satisfiedUsage.js";
-import { EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
+import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { turnManifest } from "../../../../../cli/manifests/turn.js";
 import { type AskLifecycle, foldAskLifecycle } from "../../../../../live/ask/lifecycle.js";
 import type { AskLifecycleEvent } from "../../../../../live/ask/lifecycleEvents.js";
 import type { PostedRef } from "../../../../../live/turn/runContract.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 /** The incident ask's own identity, from the incident this verb was written for. */
 const BASE = {
@@ -47,6 +52,26 @@ const CAPTURED: AskLifecycleEvent = { ...BASE, kind: "captured", surface: "chann
 /** The folded entry for {@link BASE}, built from the events a real home would hold. */
 function foldedAsk({ events }: { events: readonly AskLifecycleEvent[] }): AskLifecycle {
   return foldAskLifecycle({ events: [CAPTURED, ...events] }).get(JSON.stringify([BASE.channel, BASE.messageTs]))!;
+}
+
+/** The full argv of one well-formed satisfied run against `home`. */
+function satisfiedArgv({ home }: { home: string }): readonly string[] {
+  return [
+    "node",
+    "slopweaver",
+    "turn",
+    "satisfied",
+    "--channel",
+    BASE.channel,
+    "--message-ts",
+    BASE.messageTs,
+    "--answered-by-ts",
+    ANSWERED_BY,
+    "--reason",
+    "covered above",
+    "--home",
+    home,
+  ];
 }
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
@@ -243,26 +268,23 @@ describe("the satisfied verb's surface", () => {
     ).resolves.toBe(EXIT_USAGE);
   });
 
-  it("exits expected-empty over a home holding no capture for the ask, writing nothing", async () => {
+  it("exits expected-empty over a store holding no capture for the ask, writing nothing", async () => {
     const home = tempHome();
+    const { stores, fakes } = inMemoryTurnStores({ now: () => new Date("2026-09-21T03:00:00.000Z") });
     await expect(
-      runTurnSatisfied([
-        "node",
-        "slopweaver",
-        "turn",
-        "satisfied",
-        "--channel",
-        BASE.channel,
-        "--message-ts",
-        BASE.messageTs,
-        "--answered-by-ts",
-        ANSWERED_BY,
-        "--reason",
-        "covered above",
-        "--home",
-        home,
-      ]),
+      runTurnSatisfiedWith({ argv: satisfiedArgv({ home }), asks: stores.askLedgers.asks }),
     ).resolves.toBe(EXIT_EXPECTED_EMPTY);
+    expect(fakes.asks.store.lines).toEqual([]);
+  });
+
+  it("refuses, writing nothing, when the ask ledger's store cannot be reached", async () => {
+    const home = tempHome();
+    const { stores, fakes } = inMemoryTurnStores({ now: () => new Date("2026-09-21T03:00:00.000Z") });
+    fakes.asks.failNext({ code: "storeUnavailable" });
+    await expect(runTurnSatisfiedWith({ argv: satisfiedArgv({ home }), asks: stores.askLedgers.asks })).resolves.toBe(
+      EXIT_ERROR,
+    );
+    expect(fakes.asks.store.lines).toEqual([]);
   });
 
   it("is declared in the turn manifest as a door-routed external write that creates no work item", () => {

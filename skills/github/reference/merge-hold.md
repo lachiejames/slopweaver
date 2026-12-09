@@ -25,7 +25,7 @@ on the queued base, four for four, while the gate was on `merge` alone. One hold
 Read both back:
 
 ```bash
-grep github-hold "$SLOPWEAVER_HOME/live/events/stream.jsonl"
+slopweaver events tail --since 0 --source github-hold   # exits 3 if it printed an alert
 grep <UTC date and hour prefix> "$SLOPWEAVER_HOME/ledgers/door.jsonl"
 ```
 
@@ -66,13 +66,26 @@ Five things the verb's own help does not say:
   nothing else — the hold keeps refusing, because a hold that expired itself would be a hold that is safer to
   reach for, and `enqueue` is the lane.
 
+## Where it lives, and why an unreadable hold refuses
+
+The hold is one row in the local store (singleton `github-merge-holds`), replaced whole by compare-and-set: a
+hold, a release or a stale marking that another one beat is refused with "re-run", never retried. A retired
+`$SLOPWEAVER_HOME/live/github/merge-hold.json` is imported into it ONCE, by the first read, and is read by
+nothing afterwards — an edit to that file changes nothing.
+
+**`github merge`, `github enqueue` and `github lap` fail closed.** A store that cannot be reached, a row that will
+not decode, or a retired file whose import would not read refuses the landing, because a hold that could not be
+read cannot be shown not to stand. Before the move an undecodable document read as "nothing held" and waved every
+landing through. `github push` is not a landing verb: an unreadable hold there only warns, and its `base-moved`
+remedy names the queue lane.
+
 ## The journal — `github hold --history`
 
-`merge-hold.json` is REPLACED on every write, so on its own a released hold leaves nothing. Every transition
-also appends one row to
-`$SLOPWEAVER_HOME/live/github/hold-ledger.jsonl` — `held`, `released` or `stale`, each carrying the
-repository, the pull request, the holding session, the instant, the holder's stated reason, the threshold it
-was placed with and how long it had stood.
+The hold row is REPLACED on every write, so on its own a released hold leaves nothing. Every transition
+also appends one row to the `github-hold-ledger` ledger in the local store (a retired
+`$SLOPWEAVER_HOME/live/github/hold-ledger.jsonl` is imported once, line for line) — `held`, `released` or
+`stale`, each carrying the repository, the pull request, the holding session, the instant, the holder's stated
+reason, the threshold it was placed with and how long it had stood.
 
 ```bash
 github hold --history            # the last 20 rows, oldest first
@@ -81,7 +94,8 @@ github hold --history --json     # the rows verbatim
 ```
 
 Two things it is not. It is not a second source of truth for what is held NOW — that is `--status`, reading
-the document. And it does not make holding easier: nothing in it refuses less, holds longer, or gives a hold
+the hold row. `--history` reads the journal's newest `--limit` lines, so a line that will not decode in that
+window prints one row fewer rather than reaching further back. And it does not make holding easier: nothing in it refuses less, holds longer, or gives a hold
 any power it did not have. It exists so a shift that took a hold can be measured after the fact, the way
 the lane's idle time once had to be measured by hand.
 

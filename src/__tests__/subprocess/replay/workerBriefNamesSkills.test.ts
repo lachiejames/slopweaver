@@ -36,6 +36,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -53,11 +54,16 @@ let workspace: string;
 let home: string;
 let dispatchId: string;
 
-beforeEach(() => {
+const lane = replayStoreLane({ prefix: "worker_brief_skills" });
+
+beforeEach(async () => {
   workspace = mkdtempSync(join(tmpdir(), "slop-replay-worker-brief-skills-"));
   home = join(workspace, "home");
   const manifest = materialiseFixture({ into: home, slug: SLUG });
   dispatchId = JSON.stringify([manifest.ask.channel, manifest.ask.messageTs, manifest.ask.threadTs]);
+  if (!replayStoreAbsent()) {
+    await lane.select({ home });
+  }
 });
 
 afterEach(() => {
@@ -102,7 +108,7 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   }
 }
 
-describe("the monitor incident's own worker brief, replayed through the shipped binary", () => {
+describe.skipIf(replayStoreAbsent())("the monitor incident's own worker brief, replayed through the shipped binary", () => {
   it("now names the skill candidates for the question's subject, where it named none", () => {
     withQuestion({ question: MONITOR_ASK });
 

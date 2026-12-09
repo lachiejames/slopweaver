@@ -22,6 +22,7 @@ import { readSupervisorEventsTail } from "../../../../../events/store.js";
 import { unwrap } from "../../../../../lib/result.js";
 import type { StandingInspectDeps } from "../../../../../live/standing/inspect.js";
 import { readPendingLoopRespawn, writePendingLoopRespawn } from "../../../../../live/standing/respawnStore.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -54,7 +55,11 @@ const NOTHING_RUNNING: StandingInspectDeps = { git: () => undefined, processes: 
 
 /** The verb over {@link NOTHING_RUNNING}, for every case that reaches the freshness gate. */
 function respawnOver({ rest }: { rest: readonly string[] }): Promise<number> {
-  return runSessionRespawnOver({ argv: argv({ rest }), inspect: NOTHING_RUNNING });
+  return runSessionRespawnOver({
+    argv: argv({ rest }),
+    askLedgers: inMemoryAskLedgers().ledgers,
+    inspect: NOTHING_RUNNING,
+  });
 }
 
 describe("runSessionRespawn", () => {

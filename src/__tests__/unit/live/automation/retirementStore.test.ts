@@ -1,6 +1,7 @@
 /**
- * The retirement registry over a throwaway home: absence retires nothing, a round trip reads back exactly what was
- * written, and every way the file can be broken is a typed error rather than "nothing retired".
+ * The retirement registry over the store: absence retires nothing, a round trip reads back exactly what was written,
+ * the retired file is imported once and every way it can be broken is a typed error rather than "nothing retired", an
+ * outage never reads the file, and a write is one compare-and-set refused, not retried, when another writer won.
  */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,9 +9,10 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { unwrap } from "../../../../lib/result.js";
+import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import {
   type AutomationRetirement,
+  AutomationRetirementStoreErrors,
   addAutomationRetirement,
   readAutomationRetirements,
   removeAutomationRetirement,
@@ -18,6 +20,8 @@ import {
   writeAutomationRetirements,
 } from "../../../../live/automation/retirementStore.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { memoryRetirementPort, unavailableRetirementPort } from "../../../recipeStore/retirementFake.js";
+import { FIXTURE_OUTAGE_REASON, memorySingletonStore } from "../../../singletonRegisterFixture.js";
 
 let home = "";
 
@@ -48,57 +52,100 @@ function registryPath(): string {
   return path;
 }
 
+/** Read the registry through a fresh in-memory port, importing whatever the retired file holds. */
+function readFresh(): ReturnType<typeof readAutomationRetirements> {
+  return readAutomationRetirements({ home, retirements: memoryRetirementPort() });
+}
+
 describe("readAutomationRetirements", () => {
-  it("reads a home with no file as absent, retiring nothing", () => {
-    expect(unwrap(readAutomationRetirements({ home }))).toEqual({ kind: "absent", retirements: [] });
+  it("reads a home with no row and no file as absent, retiring nothing", async () => {
+    expect(unwrap(await readFresh())).toEqual({ kind: "absent", retirements: [], revision: undefined });
   });
 
-  it("reads back exactly what was written", () => {
+  it("reads back exactly what was written, at the revision the write made", async () => {
+    const retirements = memoryRetirementPort();
     const written = [entry(), entry({ recipeId: "thread-chase-daily" })];
-    unwrap(writeAutomationRetirements({ home, retirements: written }));
-    expect(unwrap(readAutomationRetirements({ home }))).toEqual({ kind: "present", retirements: written });
+    unwrap(await writeAutomationRetirements({ entries: written, expectedRevision: undefined, home, retirements }));
+    expect(unwrap(await readAutomationRetirements({ home, retirements }))).toEqual({
+      kind: "present",
+      retirements: written,
+      revision: 1,
+    });
   });
 
-  it("refuses a body that is not JSON", () => {
+  it("imports the retired file once, and never reads it again", async () => {
+    writeFileSync(registryPath(), JSON.stringify({ retirements: [entry()], schemaVersion: 1 }), "utf8");
+    const retirements = memoryRetirementPort();
+    expect(unwrap(await readAutomationRetirements({ home, retirements })).retirements).toEqual([entry()]);
     writeFileSync(registryPath(), "{not json", "utf8");
-    expect(readAutomationRetirements({ home })._unsafeUnwrapErr().code).toBe("RETIREMENTS_MALFORMED");
+    expect(unwrap(await readAutomationRetirements({ home, retirements })).retirements).toEqual([entry()]);
   });
 
-  it("refuses bytes that are not UTF-8 rather than reading them lossily", () => {
+  it("refuses with the outage on a store that is down, never reading the retired file", async () => {
+    writeFileSync(registryPath(), "{not json", "utf8");
+    expect(unwrapErr(await readAutomationRetirements({ home, retirements: unavailableRetirementPort() }))).toEqual(
+      AutomationRetirementStoreErrors.storeUnavailable({ doing: "be opened", reason: FIXTURE_OUTAGE_REASON }),
+    );
+  });
+
+  it("refuses to import a body that is not JSON", async () => {
+    writeFileSync(registryPath(), "{not json", "utf8");
+    expect(unwrapErr(await readFresh()).code).toBe("RETIREMENTS_MALFORMED");
+  });
+
+  it("refuses to import bytes that are not UTF-8 rather than reading them lossily", async () => {
     writeFileSync(registryPath(), Buffer.from([0x7b, 0xff, 0x7d]));
-    expect(readAutomationRetirements({ home })._unsafeUnwrapErr().code).toBe("RETIREMENTS_MALFORMED");
+    expect(unwrapErr(await readFresh()).code).toBe("RETIREMENTS_MALFORMED");
   });
 
-  it("refuses a recipe retired twice", () => {
-    const body = { retirements: [entry(), entry()], schemaVersion: 1 };
-    writeFileSync(registryPath(), JSON.stringify(body), "utf8");
-    const error = readAutomationRetirements({ home })._unsafeUnwrapErr();
+  it("refuses to import a recipe retired twice", async () => {
+    writeFileSync(registryPath(), JSON.stringify({ retirements: [entry(), entry()], schemaVersion: 1 }), "utf8");
+    const error = unwrapErr(await readFresh());
     expect(error.code).toBe("RETIREMENTS_MALFORMED");
     expect(error.message).toContain("inbox-triage-daily is retired twice");
   });
 
-  it("refuses an entry with a blank why", () => {
-    const body = { retirements: [entry({ why: "  " })], schemaVersion: 1 };
-    writeFileSync(registryPath(), JSON.stringify(body), "utf8");
-    expect(readAutomationRetirements({ home })._unsafeUnwrapErr().message).toContain(
-      "retirements.0.why: must carry a non-whitespace character",
-    );
+  it("refuses to import an entry with a blank why", async () => {
+    writeFileSync(registryPath(), JSON.stringify({ retirements: [entry({ why: "  " })], schemaVersion: 1 }), "utf8");
+    expect(unwrapErr(await readFresh()).message).toContain("retirements.0.why: must carry a non-whitespace character");
   });
 
-  it("refuses an unknown key, since the schema is strict", () => {
-    const body = { extra: true, retirements: [], schemaVersion: 1 };
-    writeFileSync(registryPath(), JSON.stringify(body), "utf8");
-    expect(readAutomationRetirements({ home })._unsafeUnwrapErr().code).toBe("RETIREMENTS_MALFORMED");
+  it("refuses to import an unknown key, since the schema is strict", async () => {
+    writeFileSync(registryPath(), JSON.stringify({ extra: true, retirements: [], schemaVersion: 1 }), "utf8");
+    expect(unwrapErr(await readFresh()).code).toBe("RETIREMENTS_MALFORMED");
   });
 
-  it("refuses a directory where the file should be", () => {
+  it("refuses a directory where the retired file should be", async () => {
     mkdirSync(registryPath());
-    expect(readAutomationRetirements({ home })._unsafeUnwrapErr().code).toBe("RETIREMENTS_UNREADABLE");
+    expect(unwrapErr(await readFresh()).code).toBe("RETIREMENTS_UNREADABLE");
   });
 
-  it("refuses a dangling symlink rather than reading it as absent", () => {
+  it("refuses a dangling symlink rather than reading it as absent", async () => {
     symlinkSync(join(home, "nowhere.json"), registryPath());
-    expect(readAutomationRetirements({ home })._unsafeUnwrapErr().code).toBe("RETIREMENTS_UNREADABLE");
+    expect(unwrapErr(await readFresh()).code).toBe("RETIREMENTS_UNREADABLE");
+  });
+});
+
+describe("writeAutomationRetirements", () => {
+  it("refuses a write pinned to a revision another writer moved, once, leaving that writer's registry standing", async () => {
+    const store = memorySingletonStore();
+    const retirements = memoryRetirementPort({ store });
+    unwrap(await writeAutomationRetirements({ entries: [entry()], expectedRevision: undefined, home, retirements }));
+    unwrap(await writeAutomationRetirements({ entries: [], expectedRevision: 1, home, retirements }));
+    const opened = store.opened;
+    expect(
+      unwrapErr(await writeAutomationRetirements({ entries: [entry()], expectedRevision: 1, home, retirements })),
+    ).toEqual(AutomationRetirementStoreErrors.revisionConflict({ expectedRevision: 1 }));
+    expect(store.opened).toBe(opened + 1);
+    expect(store.rows.get(home)).toEqual({ document: { retirements: [], schemaVersion: 1 }, revision: 2 });
+  });
+
+  it("refuses to create a registry another writer already created", async () => {
+    const retirements = memoryRetirementPort();
+    unwrap(await writeAutomationRetirements({ entries: [], expectedRevision: undefined, home, retirements }));
+    expect(
+      unwrapErr(await writeAutomationRetirements({ entries: [entry()], expectedRevision: undefined, home, retirements })),
+    ).toEqual(AutomationRetirementStoreErrors.revisionConflict({ expectedRevision: 0 }));
   });
 });
 

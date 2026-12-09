@@ -1,21 +1,21 @@
 /**
- * Failed syncs started by the console, read back for the monitor sweep. The console writes both ledgers itself
+ * Failed syncs started by the console, read back for the monitor sweep. The console writes both records itself
  * (`site/lib/consoleSyncFailureAppend.ts`), because the failure it records can be a verb that would not start; the
  * row shapes below are the ones that writer restates.
  *
- * Two ledgers: `live/console-sync-failures.jsonl` holds each failure, and the home-root fallback holds a failure that
- * ledger REFUSED, with the error it refused with — so a ledger path turned into a directory, or a `live/` the console
- * cannot write to, still leaves the failed run where the monitor reads.
+ * Two records: the store's `console-sync-failures` ledger (`ledger_line`, one row per failure, in `seq` order) holds
+ * each failure, and a file at the home root holds a failure the store REFUSED, with the error it refused with — so a
+ * store that is not selected, or not answering, still leaves the failed run where the monitor reads. That file is the
+ * record of a refusal, never a read fallback for the ledger: a ledger the store will not read is this reader's
+ * {@link ConsoleSyncFailureStoreError}, and the file is read the same either way.
  *
- * A file's generation is the SHA-256 of its first line, read from at most its first {@link GENERATION_READ_BYTES} bytes.
- * The writer opens every new or emptied file on a header, `{"generation":"<uuid>"}`, written with its first row in
- * one write, so that first line is unique to the file: a file deleted or emptied by hand comes back under a new
- * generation. A row records the OTHER file's size and generation as it was written, and that size orders the two
- * files only while the file still has that generation. A file written before the header existed is identified by its
- * own first row, and so is one whose first write tore, so neither can pass for the other.
+ * ## Imported once
+ *
+ * The retired `live/console-sync-failures.jsonl` is imported by the ledger's first read
+ * (`./consoleSyncFailureHomeImport.ts`) and never read again. Its `{"generation":…}` header line imports verbatim and is skipped here as it always was; so is
+ * one on the first line of the fallback file, which no longer gains one.
  */
-import { createHash } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, openSync, readSync } from "node:fs";
+import { existsSync } from "node:fs";
 
 import { errorMessage } from "#lib/errorMessage.js";
 import { err, ok, type Result } from "#lib/result.js";
@@ -23,6 +23,16 @@ import { err, ok, type Result } from "#lib/result.js";
 import { readJsonlLines } from "../corpus/corpusStore.js";
 import { isRecord } from "../lib/parsers.js";
 import { stateHomePaths } from "../stateHome.js";
+import {
+  forEachLedgerPage,
+  type LedgerErrorFactories,
+  type LedgerOperations,
+  ledgerLineText,
+  ledgerRegister,
+  productionLedgerSeams,
+} from "../store/ledgerRegister.js";
+import { type ConsoleSyncFailureStoreError, ConsoleSyncFailureStoreErrors } from "./consoleSyncFailureErrors.js";
+import { consoleSyncFailureImportFiles } from "./consoleSyncFailureHomeImport.js";
 
 /** One failed run as the console observed it. */
 export interface ConsoleSyncFailure {
@@ -32,158 +42,175 @@ export interface ConsoleSyncFailure {
   readonly startedAtIso: string;
   readonly tookMs: number;
   readonly why: string;
-  /**
-   * On a ledger row, the fallback's size in bytes just before this row was appended, so every fallback row starting
-   * below it arrived first. Absent when unmeasured, and on every row written before the fallback existed.
-   */
-  readonly fallbackBytes?: number;
-  /**
-   * On a ledger row, the fallback's generation when {@link fallbackBytes} was measured. Absent when the fallback was
-   * absent or empty, and on every row written before the field existed — whose size then applies only when it is 0.
-   */
-  readonly fallbackGeneration?: string;
 }
 
-/** A failed run the ledger refused, as its fallback holds it. */
+/** A failed run the store refused, as its fallback file holds it. */
 export interface ConsoleSyncAppendFailure {
   readonly failure: ConsoleSyncFailure;
-  /** What the filesystem said when the ledger refused the row. */
+  /** What the store said when it refused the row. */
   readonly appendError: string;
-  /** The ledger's size in bytes when it refused this row, the mirror of `fallbackBytes`; absent when unmeasured. */
-  readonly ledgerBytes?: number;
-  /** The ledger's generation when {@link ledgerBytes} was measured, the mirror of `fallbackGeneration`. */
-  readonly ledgerGeneration?: string;
 }
 
-/** A ledger as read: every row that decoded, in the order written, and how many lines did not. */
-interface ReadLedger<Row> {
-  readonly failures: readonly Row[];
-  /** Where each of {@link failures}' lines starts in the file, index for index — what the other file's sizes compare to. */
-  readonly byteOffsets: readonly number[];
+/** The console sync failure ledger as read: every row that decoded, in `seq` order, and how many did not. */
+export interface ConsoleSyncLedger {
+  readonly failures: readonly ConsoleSyncFailure[];
   /** Lines that did not decode — counted, never fatal, so one damaged line cannot hide every later failure. */
   readonly damaged: number;
-  /** The file's generation, or `undefined` when it is absent or empty — a size recorded for it applies only under it. */
-  readonly generation: string | undefined;
+}
+
+/** The fallback file as read: each failure the store refused, in the order written, and the file it was read from. */
+export interface ConsoleSyncAppendFailureLedger {
+  readonly failures: readonly ConsoleSyncAppendFailure[];
+  readonly damaged: number;
   readonly path: string;
 }
 
-/** The console sync failure ledger as read. */
-export type ConsoleSyncLedger = ReadLedger<ConsoleSyncFailure>;
+/** The one door every reader of the console sync failure ledger goes through. */
+export interface ConsoleSyncFailurePort {
+  readonly read: (request: {
+    readonly home: string;
+  }) => Promise<Result<ConsoleSyncLedger, ConsoleSyncFailureStoreError>>;
+}
 
-/** The fallback ledger as read: each failure the console sync failure ledger refused. */
-export type ConsoleSyncAppendFailureLedger = ReadLedger<ConsoleSyncAppendFailure>;
+/** The ledger's failure factories, in this domain's union. */
+export const CONSOLE_SYNC_FAILURE_LEDGER_ERRORS: LedgerErrorFactories<ConsoleSyncFailureStoreError> = {
+  alreadyAppended: ({ uniqueKey }) =>
+    ConsoleSyncFailureStoreErrors.lineRefused({ detail: `key ${uniqueKey} is taken` }),
+  importUnreadable: ConsoleSyncFailureStoreErrors.importUnreadable,
+  lineInvalid: ConsoleSyncFailureStoreErrors.lineRefused,
+  storeUnavailable: ConsoleSyncFailureStoreErrors.storeUnavailable,
+};
+
+/** The ledger is one stream: the console inserts into the column's default, the import into `''` too. */
+const STREAM = "";
+
+/** Lines per page the ledger is read in. */
+const PAGE_LINES = 1000;
 
 /**
- * Read every console sync failure in the order written. An absent ledger is no failures. A line that does not
- * decode is COUNTED rather than failing the read: nothing trims this ledger, so a read that one bad line could fail
- * would stay failed for good and keep every later failure off a card. Only a ledger that cannot be read at all fails.
+ * The port over whichever ledger it is handed — production's or a unit test's in-memory one.
  *
- * @returns the decoded rows with the damaged count, or why the ledger could not be read
+ * @param ledger the `console-sync-failures` ledger
+ * @returns the port
  */
-export function readConsoleSyncFailures({ home }: { home: string }): Result<ConsoleSyncLedger> {
-  return readLedger({
-    decode: decodeFailure,
-    name: "the console sync failure ledger",
-    path: stateHomePaths({ home }).live.consoleSyncFailuresJsonl,
+export function consoleSyncFailurePortOver({
+  ledger,
+}: {
+  ledger: LedgerOperations<ConsoleSyncFailureStoreError>;
+}): ConsoleSyncFailurePort {
+  return {
+    read: async ({ home }) => {
+      const failures: ConsoleSyncFailure[] = [];
+      let damaged = 0;
+      const read = await forEachLedgerPage({
+        home,
+        ledger,
+        pageSize: PAGE_LINES,
+        stream: STREAM,
+        visit: (page) => {
+          for (const stored of page) {
+            const text = ledgerLineText({ line: stored.line });
+            const value = text === undefined ? undefined : parsedOrUndefined({ line: text });
+            // Only a retired file's first line can be the header; one anywhere else is a damaged row.
+            if (stored.importLineNumber === 1 && isHeader({ value })) {
+              continue;
+            }
+            const row = decodeFailure({ value });
+            if (row === undefined) {
+              damaged += 1;
+            } else {
+              failures.push(row);
+            }
+          }
+        },
+      });
+      return read.map(() => ({ damaged, failures }));
+    },
+  };
+}
+
+/**
+ * The production port: the store the home selects.
+ *
+ * @returns the port the monitor pass is handed
+ */
+export function consoleSyncFailurePort(): ConsoleSyncFailurePort {
+  return consoleSyncFailurePortOver({
+    ledger: ledgerRegister({
+      seams: productionLedgerSeams({
+        errors: CONSOLE_SYNC_FAILURE_LEDGER_ERRORS,
+        importFiles: consoleSyncFailureImportFiles,
+        ledger: "console-sync-failures",
+      }),
+    }),
   });
 }
 
 /**
- * Read every failure the console sync failure ledger refused, from its fallback at the home root, by the same
- * contract as {@link readConsoleSyncFailures}: absent is none, a damaged line is counted, an unreadable file fails.
+ * Read every console sync failure in `seq` order. An empty ledger is no failures. A line that does not decode is
+ * COUNTED rather than failing the read: nothing trims this ledger, so a read that one bad line could fail would stay
+ * failed for good and keep every later failure off a card. A store that will not answer is the refusal, never "none".
+ *
+ * @param consoleSyncFailures the ledger's port
+ * @param home the Slopweaver home
+ * @returns the decoded rows with the damaged count, or the refusal
+ */
+export async function readConsoleSyncFailures({
+  consoleSyncFailures,
+  home,
+}: {
+  consoleSyncFailures: ConsoleSyncFailurePort;
+  home: string;
+}): Promise<Result<ConsoleSyncLedger, ConsoleSyncFailureStoreError>> {
+  return consoleSyncFailures.read({ home });
+}
+
+/**
+ * Read every failure the store refused, from the fallback file at the home root, by the same contract as
+ * {@link readConsoleSyncFailures}: absent is none, a damaged line is counted, an unreadable file fails.
  *
  * @returns the decoded rows with the damaged count, or why the fallback could not be read
  */
 export function readConsoleSyncAppendFailures({ home }: { home: string }): Result<ConsoleSyncAppendFailureLedger> {
-  return readLedger({
-    decode: decodeAppendFailure,
-    name: "the console sync failure fallback ledger",
-    path: stateHomePaths({ home }).consoleSyncFailureAppendFailuresJsonl,
-  });
-}
-
-/** Read one JSON-lines ledger, decoding each line, counting the ones that do not decode. */
-function readLedger<Row>({
-  decode,
-  name,
-  path,
-}: {
-  decode: (args: { value: unknown }) => Row | undefined;
-  name: string;
-  path: string;
-}): Result<ReadLedger<Row>> {
+  const path = stateHomePaths({ home }).consoleSyncFailureAppendFailuresJsonl;
   if (!existsSync(path)) {
-    return ok({ byteOffsets: [], damaged: 0, failures: [], generation: undefined, path });
+    return ok({ damaged: 0, failures: [], path });
   }
-  const failures: Row[] = [];
-  const byteOffsets: number[] = [];
-  let undecodable = 0;
-  let generation: string | undefined;
+  const failures: ConsoleSyncAppendFailure[] = [];
+  let damaged = 0;
   try {
-    generation = generationOf({ path });
     readJsonlLines({
       onLine: ({ byteOffset, line }) => {
         if (line === "") {
           return;
         }
         const value = parsedOrUndefined({ line });
-        // Only the first line can be the header; one anywhere else is a damaged row.
+        // Only the first line can be the header an older console wrote; one anywhere else is a damaged row.
         if (byteOffset === 0 && isHeader({ value })) {
           return;
         }
-        const row = decode({ value });
+        const row = decodeAppendFailure({ value });
         if (row === undefined) {
-          undecodable += 1;
+          damaged += 1;
           return;
         }
         failures.push(row);
-        byteOffsets.push(byteOffset);
       },
       path,
       strictUtf8: true,
     });
   } catch (cause) {
-    return err([`${name} at ${path} could not be read: ${errorMessage({ error: cause })}`]);
+    return err([
+      `the console sync failure fallback ledger at ${path} could not be read: ${errorMessage({ error: cause })}`,
+    ]);
   }
-  return ok({ byteOffsets, damaged: undecodable, failures, generation, path });
+  return ok({ damaged, failures, path });
 }
 
 /**
- * The most of a file's leading bytes its generation is read from. Restated by the writer
- * (`site/lib/consoleSyncFailureAppend.ts`); the mirror test holds the two equal by what each records.
- */
-const GENERATION_READ_BYTES = 4096;
-
-/**
- * A file's generation: the SHA-256 of its first line — the bytes before the first newline inside its first
- * {@link GENERATION_READ_BYTES}, or all of those bytes when none is a newline — or `undefined` for an empty file.
- * Read from raw bytes, exactly as the writer reads it, so the two can never disagree over a line's decoding.
- */
-function generationOf({ path }: { path: string }): string | undefined {
-  // Non-blocking, so a FIFO at the path cannot hang the sweep; anything but a regular file has no generation.
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-  try {
-    if (!fstatSync(fd).isFile()) {
-      return undefined;
-    }
-    const head = Buffer.alloc(GENERATION_READ_BYTES);
-    const read = readSync(fd, head, 0, head.length, 0);
-    if (read === 0) {
-      return undefined;
-    }
-    const bytes = head.subarray(0, read);
-    const newline = bytes.indexOf(0x0a);
-    return createHash("sha256")
-      .update(newline === -1 ? bytes : bytes.subarray(0, newline))
-      .digest("hex");
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/**
- * Whether a parsed first line is the generation header: an object whose only key is `generation`, holding a lowercase
- * UUID as `crypto.randomUUID` spells it. Anything else is read as a row, and counted as damage when it is not one.
+ * Whether a parsed first line is the generation header an older console wrote: an object whose only key is
+ * `generation`, holding a lowercase UUID as `crypto.randomUUID` spells it. Anything else is read as a row, and counted
+ * as damage when it is not one.
  */
 function isHeader({ value }: { value: unknown }): boolean {
   return (
@@ -192,16 +219,6 @@ function isHeader({ value }: { value: unknown }): boolean {
     typeof value["generation"] === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value["generation"])
   );
-}
-
-/** Whether a stored value is a generation: a SHA-256 in lowercase hex. */
-function isGeneration(value: unknown): value is string {
-  return typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
-}
-
-/** Whether a stored value is absent or a generation token. */
-function isOptionalGeneration(value: unknown): value is string | undefined {
-  return value === undefined || isGeneration(value);
 }
 
 /** One line parsed as JSON, or `undefined` when it is not JSON — which no decoder accepts. */
@@ -213,31 +230,19 @@ function parsedOrUndefined({ line }: { line: string }): unknown {
   }
 }
 
-/** One fallback row, or `undefined` when it is malformed. */
+/** One fallback row, or `undefined` when it is malformed. Fields an older console recorded beside these are ignored. */
 function decodeAppendFailure({ value }: { value: unknown }): ConsoleSyncAppendFailure | undefined {
   if (!isRecord(value) || !isNonemptyString(value["appendError"])) {
     return undefined;
   }
   const failure = decodeFailure({ value: value["failure"] });
-  const ledgerBytes = value["ledgerBytes"];
-  const ledgerGeneration = value["ledgerGeneration"];
-  if (failure === undefined || !isOptionalByteCount(ledgerBytes) || !isOptionalGeneration(ledgerGeneration)) {
+  if (failure === undefined) {
     return undefined;
   }
-  return {
-    appendError: value["appendError"],
-    failure,
-    ...(ledgerBytes === undefined ? {} : { ledgerBytes }),
-    ...(ledgerGeneration === undefined ? {} : { ledgerGeneration }),
-  };
+  return { appendError: value["appendError"], failure };
 }
 
-/** Whether a stored size is absent or a whole number of bytes. */
-function isOptionalByteCount(value: unknown): value is number | undefined {
-  return value === undefined || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
-}
-
-/** One failure row, or `undefined` when it is malformed. */
+/** One failure row, or `undefined` when it is malformed. Fields an older console recorded beside these are ignored. */
 function decodeFailure({ value }: { value: unknown }): ConsoleSyncFailure | undefined {
   if (
     !isRecord(value) ||
@@ -248,14 +253,10 @@ function decodeFailure({ value }: { value: unknown }): ConsoleSyncFailure | unde
     typeof value["tookMs"] !== "number" ||
     !Number.isFinite(value["tookMs"]) ||
     value["tookMs"] < 0 ||
-    !isNonemptyString(value["why"]) ||
-    !isOptionalByteCount(value["fallbackBytes"]) ||
-    !isOptionalGeneration(value["fallbackGeneration"])
+    !isNonemptyString(value["why"])
   ) {
     return undefined;
   }
-  const fallbackBytes = value["fallbackBytes"];
-  const fallbackGeneration = value["fallbackGeneration"];
   return {
     failureId: value["failureId"],
     slug: value["slug"],
@@ -263,8 +264,6 @@ function decodeFailure({ value }: { value: unknown }): ConsoleSyncFailure | unde
     title: value["title"],
     tookMs: value["tookMs"],
     why: value["why"],
-    ...(fallbackBytes === undefined ? {} : { fallbackBytes }),
-    ...(fallbackGeneration === undefined ? {} : { fallbackGeneration }),
   };
 }
 

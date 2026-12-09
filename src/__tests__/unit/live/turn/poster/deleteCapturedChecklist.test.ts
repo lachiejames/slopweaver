@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { StartedChecklist } from "../../../../../live/ask/checklist.js";
 import { deleteCapturedChecklist } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import { DM_MENTION } from "./fixtures.js";
 import { fakeTransport, home, type Recorded, usePosterHome } from "./harness.js";
@@ -16,6 +17,7 @@ describe("deleteCapturedChecklist — the scenario-4 structural cleanup", () => 
 
     const deleted = await deleteCapturedChecklist({
       askIdentity: DM_MENTION,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home,
       started: A_CHECKLIST,
@@ -33,6 +35,7 @@ describe("deleteCapturedChecklist — the scenario-4 structural cleanup", () => 
 
     const deleted = await deleteCapturedChecklist({
       askIdentity: DM_MENTION,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home,
       started: A_CHECKLIST,

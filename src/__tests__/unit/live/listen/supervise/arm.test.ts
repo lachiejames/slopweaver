@@ -8,7 +8,7 @@ describe("listenerArgs", () => {
       listenerArgs({
         armId: "arm-7",
         home: "/tmp/home",
-        queuePath: "/tmp/queue.jsonl",
+        queue: true,
         scope: { channels: ["C111", "C222"], kind: "channels" },
         threadReplyChannels: ["C111", "C333"],
       }),
@@ -22,7 +22,6 @@ describe("listenerArgs", () => {
       "--thread-replies",
       "C111,C333",
       "--queue",
-      "/tmp/queue.jsonl",
       "--home",
       "/tmp/home",
     ]);
@@ -33,7 +32,7 @@ describe("listenerArgs", () => {
       listenerArgs({
         armId: "arm-7",
         home: undefined,
-        queuePath: undefined,
+        queue: false,
         scope: { kind: "all" },
         threadReplyChannels: [],
       }),
@@ -45,7 +44,7 @@ describe("listenerArgs", () => {
       listenerArgs({
         armId: "arm-7",
         home: undefined,
-        queuePath: undefined,
+        queue: false,
         scope: { kind: "dm-only" },
         threadReplyChannels: [],
       }),

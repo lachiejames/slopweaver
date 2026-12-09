@@ -7,17 +7,53 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { runTurnDispatchWith } from "../../../../../../cli/commands/turn/dispatch.js";
+import { unwrap } from "../../../../../../lib/result.js";
 import { type AskLifecycleEvent, parseAskLifecycleLog } from "../../../../../../live/ask/lifecycle.js";
 import { readAskLifecycleText } from "../../../../../../live/ask/store.js";
 import { buildTurnRoutingBrief } from "../../../../../../live/turn/brief.js";
 import type { RoutingJudgementInput } from "../../../../../../live/turn/judgement.js";
+import type { TurnStores } from "../../../../../../live/turn/ports.js";
 import type { RespondDecision } from "../../../../../../live/turn/tier.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
+import { inMemoryTurnStores } from "../../../../../turnStoresFake.js";
 import { ROUTING_INPUT } from "./fixtures.js";
 
+/** One set of in-memory stores per throwaway home, so every verb run and every read of one home share rows. */
+const storesByHome = new Map<string, TurnStores>();
+
 /**
- * The MOST RECENT ask-lifecycle event a real home's log holds — every case here appends a `captured` one
- * first now.
+ * The in-memory stores standing in for one home's store — minted on first use, shared by every later call.
+ *
+ * @param home the throwaway home
+ * @returns that home's stores
+ */
+export function storesFor({ home }: { home: string }): TurnStores {
+  const known = storesByHome.get(home);
+  if (known !== undefined) {
+    return known;
+  }
+  const fresh = inMemoryTurnStores({ now: () => new Date("2026-08-01T00:00:00.000Z") }).stores;
+  storesByHome.set(home, fresh);
+  return fresh;
+}
+
+/**
+ * Run `turn dispatch` over the in-memory stores of the home its own `--home` names — the verb's real body, with
+ * only the database swapped (`runTurnDispatchWith`). An argv naming no home runs over fresh stores.
+ *
+ * @param argv the full argv, as the router passes it
+ * @returns the exit code
+ */
+export function runTurnDispatch(argv: readonly string[]): Promise<number> {
+  const at = argv.indexOf("--home");
+  const home = at === -1 ? undefined : argv[at + 1];
+  const stores = home === undefined ? inMemoryTurnStores({ now: () => new Date() }).stores : storesFor({ home });
+  return runTurnDispatchWith({ argv, stores });
+}
+
+/**
+ * The MOST RECENT ask-lifecycle event a home's store holds — every case here appends a `captured` one first now.
  *
  * Generic, defaulting to the real `AskLifecycleEvent` union: most callers here only assert a couple of
  * fields common to a specific event kind, so the type parameter lets them ask for exactly that ad-hoc shape
@@ -25,8 +61,9 @@ import { ROUTING_INPUT } from "./fixtures.js";
  *
  * @returns the newest event, typed as the shape the caller names, or undefined for an empty log
  */
-export function lastLifecycleEvent<T = AskLifecycleEvent>({ home }: { home: string }): T | undefined {
-  const { events } = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
+export async function lastLifecycleEvent<T = AskLifecycleEvent>({ home }: { home: string }): Promise<T | undefined> {
+  const text = unwrap(await readAskLifecycleText({ asks: storesFor({ home }).askLedgers.asks, home }));
+  const { events } = parseAskLifecycleLog({ text });
   // `as`: the caller supplies a shape it already knows this specific test's event carries.
   // oxlint-disable-next-line no-unsafe-type-assertion
   return events.at(-1) as T | undefined;

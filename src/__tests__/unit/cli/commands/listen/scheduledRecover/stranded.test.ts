@@ -13,7 +13,6 @@ import type { SlackApi } from "../../../../../../corpus/slack/fetch.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent, readAskLifecycleText } from "../../../../../../live/ask/store.js";
-import { readRecoverySweepState, writeRecoverySweepState } from "../../../../../../live/listen/recoverScheduleStore.js";
 import { BASE_OPTIONS, BOT, fakeTransport, listOnlyC1 } from "../scheduledRecoverFakes.js";
 
 describe("runScheduledRecover", () => {
@@ -54,7 +53,8 @@ describe("runScheduledRecover", () => {
       }),
     };
     for (const messageTs of [inFlight, worked]) {
-      appendAskLifecycleEvent({
+      await appendAskLifecycleEvent({
+        asks: BASE_OPTIONS.ports.askLedgers.asks,
         event: {
           channel: "C1",
           kind: "captured",
@@ -67,7 +67,8 @@ describe("runScheduledRecover", () => {
         home,
       });
     }
-    appendAskLifecycleEvent({
+    await appendAskLifecycleEvent({
+      asks: BASE_OPTIONS.ports.askLedgers.asks,
       event: {
         channel: "C1",
         decision: {
@@ -88,7 +89,8 @@ describe("runScheduledRecover", () => {
       },
       home,
     });
-    appendAskLifecycleEvent({
+    await appendAskLifecycleEvent({
+      asks: BASE_OPTIONS.ports.askLedgers.asks,
       event: {
         channel: "C1",
         kind: "failed",
@@ -100,7 +102,8 @@ describe("runScheduledRecover", () => {
       home,
     });
     // The stale watermark that made the window nineteen hours wide rather than five minutes.
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: {
         completedThroughTs: "1787661513.653000",
@@ -125,14 +128,20 @@ describe("runScheduledRecover", () => {
     // tag came to sit queued behind an ask that had already ended. It is captured and judged now, and the
     // brief it produces names the live worker below as already in flight for that asker.
     expect(calls).toEqual(["postDripMessage", "addReaction", "postTurn", "setAssistantStatus"]);
-    const folded = foldAskLifecycle({ events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events });
+    const folded = foldAskLifecycle({
+      events: parseAskLifecycleLog({
+        text: (await readAskLifecycleText({ asks: BASE_OPTIONS.ports.askLedgers.asks, home }))._unsafeUnwrap(),
+      }).events,
+    });
     // The live worker is untouched: still `dispatched`, still visible to the dispatch sweep.
     expect(folded.get(JSON.stringify(["C1", inFlight]))!.state).toBe("dispatched");
     expect(folded.get(JSON.stringify(["C1", inFlight]))!.activeDispatch?.tier).toBe("fresh-visible-session");
     // The stranded one spent its one re-dispatch, and that record survives every event after it.
     expect(folded.get(JSON.stringify(["C1", worked]))!.redispatched?.strandedAs).toBe("failed");
     // The sweep still completed, so the watermark moved off the stale value that made the window wide.
-    expect(unwrap(readRecoverySweepState({ home }))!.completedThroughTs).toBe("1787730827.211000");
+    expect(unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state!.completedThroughTs).toBe(
+      "1787730827.211000",
+    );
 
     // A SECOND pass over the same home spends nothing and posts nothing — the bound is one.
     const second: string[] = [];
@@ -161,7 +170,8 @@ describe("runScheduledRecover", () => {
       listChannels: listOnlyC1,
       replies: async ({ ts }) => ({ messages: [{ text: `<@${BOT}> what broke staging`, ts, user: "U_ASKER" }] }),
     };
-    appendAskLifecycleEvent({
+    await appendAskLifecycleEvent({
+      asks: BASE_OPTIONS.ports.askLedgers.asks,
       event: {
         channel: "C1",
         kind: "captured",
@@ -173,7 +183,8 @@ describe("runScheduledRecover", () => {
       },
       home,
     });
-    appendAskLifecycleEvent({
+    await appendAskLifecycleEvent({
+      asks: BASE_OPTIONS.ports.askLedgers.asks,
       event: {
         channel: "C1",
         kind: "dispatch-failed",
@@ -190,7 +201,11 @@ describe("runScheduledRecover", () => {
 
     expect(code).toBe(EXIT_OK);
     expect(calls).toEqual(["postDripMessage", "addReaction", "postTurn", "setAssistantStatus"]);
-    const folded = foldAskLifecycle({ events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events });
+    const folded = foldAskLifecycle({
+      events: parseAskLifecycleLog({
+        text: (await readAskLifecycleText({ asks: BASE_OPTIONS.ports.askLedgers.asks, home }))._unsafeUnwrap(),
+      }).events,
+    });
     expect(folded.get(JSON.stringify(["C1", worked]))!.state).toBe("checklist-posted");
     expect(folded.get(JSON.stringify(["C1", worked]))!.redispatched?.strandedAs).toBe("dispatch-failed");
   });

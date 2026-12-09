@@ -29,7 +29,7 @@ such group. Two kinds exist:
   card. An invite whose meeting already happened never reaches this check when the install declares `passed-invite`:
   `gmail triage` holds it out and `--ruled` archives it ([declared rules](inbox-triage-declared-rules.md)).
 
-Record each act with `slopweaver autonomy record --kind gmail-archive --subject state:live/gmail/triage-cards/<the pin's slug>.json --steer
+Record each act with `slopweaver autonomy record --kind gmail-archive --subject state:gmail-triage-cards/<the pin's slug> --steer
 "<the gated rule's anchor>"` and the rest of its required fields (`--action-id`, `--by-session`, `--why`, `--said`,
 `--witness`), the archive's own output the witness. A rule keyed on a `From` matches an unauthenticated header, the
 residue the standing rules already name: the act is an archive, and archived mail stays searchable.

@@ -1,72 +1,118 @@
 /**
- * Durable I/O for the scheduled recovery sweep's cadence state — `recoverSchedule.ts` stays pure, this owns
- * the one file it reads and writes.
+ * Durable I/O for the scheduled recovery sweep's cadence state — `recoverSchedule.ts` stays pure, this owns the one row
+ * it reads and writes: the `slack-recovery-sweep` row of `singleton_register`.
  *
- * Three read outcomes, not two: missing (never swept — a valid bootstrap state), unreadable (an I/O fault,
- * never treated as "never swept"), and malformed (a corrupt file, refused rather than silently re-bootstrapped
- * into a full re-scan). Collapsing any of these into another is exactly the defect `readSliceManifest`
- * documents for the same reason — a caller that cannot tell "absent" from "corrupt" will happily widen a
- * five-minute delta scan back into a full workspace crawl without anyone deciding that on purpose.
+ * Three read outcomes, not two: no row (never swept — a valid bootstrap state), a store that cannot be reached (never
+ * treated as "never swept"), and a row that will not decode (refused rather than silently re-bootstrapped into a full
+ * re-scan). Collapsing any of these into another is exactly the defect `readSliceManifest` documents for the same
+ * reason — a caller that cannot tell "absent" from "corrupt" will happily widen a five-minute delta scan back into a full
+ * workspace crawl without anyone deciding that on purpose.
+ *
+ * A write is one read of the revision and one compare-and-set, never retried: a conflict means a second sweep moved the
+ * cadence first, and the loser refuses rather than overwriting it. `home` is required — the store never reaches for the
+ * ambient home.
  */
-import { readFileSync } from "node:fs";
-import { slopweaverHome } from "../../config.js";
-import { isRecord } from "../../lib/parsers.js";
 import { err, ok, type Result } from "../../lib/result.js";
-import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
+import {
+  productionSingletonRegisterSeams,
+  type SingletonRegisterOperations,
+  singletonRegister,
+} from "../../store/singletonRegister.js";
 import { type RecoverySweepStateError, RecoverySweepStateErrors } from "./errors.js";
 import { parseRecoverySweepState, type RecoverySweepState } from "./recoverSchedule.js";
+import { readRetiredRecoverySweep } from "./recoverSweepHomeImport.js";
+
+/** The cadence state as it stands, with the revision a write pins to. */
+export interface RecoverySweepRead {
+  /** `undefined` when no sweep has ever run. */
+  readonly state: RecoverySweepState | undefined;
+  /** `undefined` when no row backs the state. */
+  readonly revision: number | undefined;
+}
+
+/** The recovery sweep's cadence state: read it with its revision, replace it by one compare-and-set. */
+export interface RecoverySweepPort {
+  readonly read: (request: { readonly home: string }) => Promise<Result<RecoverySweepRead, RecoverySweepStateError>>;
+  readonly write: (request: {
+    readonly home: string;
+    readonly state: RecoverySweepState;
+    readonly expectedRevision: number | undefined;
+  }) => Promise<Result<void, RecoverySweepStateError>>;
+}
+
+/** The register operations the port is written over. */
+export type RecoverySweepRegister = SingletonRegisterOperations<RecoverySweepState, RecoverySweepStateError>;
 
 /**
- * Read the durable cadence state, distinguishing "never swept" from "unreadable" from "malformed".
+ * The port over whichever register operations it is handed.
  *
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns the state (`undefined` when no sweep has ever run), or `err` naming why it could not be trusted
+ * @param register the `slack-recovery-sweep` register's read and compare-and-set
+ * @returns the port
  */
-export function readRecoverySweepState({
-  home = slopweaverHome(),
-}: {
-  home?: string;
-} = {}): Result<RecoverySweepState | undefined, RecoverySweepStateError> {
-  const path = stateHomePaths({ home }).live.slack.recoverySweepJson;
-  let raw: string;
-  try {
-    raw = readFileSync(path, "utf8");
-  } catch (error) {
-    const code = isRecord(error) ? error["code"] : undefined;
-    if (code === "ENOENT") {
-      return ok(undefined);
-    }
-    return err(RecoverySweepStateErrors.unreadable({ cause: error, path }));
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return err(RecoverySweepStateErrors.malformedJson({ path }));
-  }
-  return parseRecoverySweepState({ raw: parsed });
+export function recoverySweepPortOver({ register }: { register: RecoverySweepRegister }): RecoverySweepPort {
+  return {
+    read: async ({ home }) => {
+      const read = await register.read({ home });
+      if (read.isErr()) {
+        return err(read.error);
+      }
+      return ok({
+        revision: read.value.revision === null ? undefined : read.value.revision,
+        state: read.value.document,
+      });
+    },
+    write: async ({ home, state, expectedRevision }) => {
+      const written = await register.compareAndSet({
+        document: state,
+        expectedRevision: expectedRevision === undefined ? null : expectedRevision,
+        home,
+      });
+      return written.isErr() ? err(written.error) : ok(undefined);
+    },
+  };
 }
 
 /**
- * Write the durable cadence state atomically and durably.
+ * The register seams every port shares bar the connection: the retired file's import, the decoder and the errors.
  *
- * @param state the cadence state to persist
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns the written path, or `err` on an I/O failure
+ * @returns the import read, decoder and error factories
  */
-export function writeRecoverySweepState({
-  state,
-  home = slopweaverHome(),
-}: {
-  state: RecoverySweepState;
-  home?: string;
-}): Result<{ path: string }, RecoverySweepStateError> {
-  const path = stateHomePaths({ home }).live.slack.recoverySweepJson;
-  try {
-    writeFileAtomic({ contents: `${JSON.stringify(state, null, 2)}\n`, path });
-  } catch (error: unknown) {
-    return err(RecoverySweepStateErrors.writeFailed({ cause: error, path }));
-  }
-  return ok({ path });
+export function recoverySweepDomainSeams(): {
+  readonly decodeStored: ({ value }: { value: unknown }) => Result<RecoverySweepState, RecoverySweepStateError>;
+  readonly errors: {
+    readonly revisionConflict: typeof RecoverySweepStateErrors.revisionConflict;
+    readonly storeUnavailable: typeof RecoverySweepStateErrors.storeUnavailable;
+  };
+  readonly readImport: ({ home }: { home: string }) => ReturnType<typeof readRetiredRecoverySweep>;
+} {
+  return {
+    decodeStored: ({ value }) => {
+      const decoded = parseRecoverySweepState({ raw: value });
+      if (decoded.isErr()) {
+        return err(decoded.error);
+      }
+      if (decoded.value === undefined) {
+        return err(RecoverySweepStateErrors.notAnObject());
+      }
+      return ok(decoded.value);
+    },
+    errors: {
+      revisionConflict: RecoverySweepStateErrors.revisionConflict,
+      storeUnavailable: RecoverySweepStateErrors.storeUnavailable,
+    },
+    readImport: readRetiredRecoverySweep,
+  };
+}
+
+/**
+ * The production port: the store the home selects, the retired file imported once.
+ *
+ * @returns the port the scheduled recovery verbs are handed
+ */
+export function recoverySweepPort(): RecoverySweepPort {
+  return recoverySweepPortOver({
+    register: singletonRegister({
+      seams: productionSingletonRegisterSeams({ ...recoverySweepDomainSeams(), id: "slack-recovery-sweep" }),
+    }),
+  });
 }

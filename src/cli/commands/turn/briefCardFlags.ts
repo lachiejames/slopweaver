@@ -5,8 +5,10 @@
  * card gate (`./ensureCard.ts`) is what acts on either.
  */
 import { logger } from "../../../lib/logger.js";
-import type { Result } from "../../../lib/result.js";
+import { err, type Result } from "../../../lib/result.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import { startedRefForAsk } from "../../../live/ask/store.js";
 import type { StartedChecklistMismatchError } from "../../../live/turn/errors.js";
 import { reconcileStartedChecklist } from "../../../live/turn/startedReconcile.js";
@@ -55,22 +57,34 @@ export function startedFromFlags({
  * moment it posts, so the ledger is ALWAYS consulted here, not just when the flags are absent — an explicit
  * pair that disagrees with it is a real mismatch worth refusing over, not a reason to skip the lookup.
  *
+ * @param asks the ask lifecycle port the recorded ref is read through
  * @param flagsStarted the started ref `startedFromFlags` parsed, when the caller passed both flags
- * @param home the resolved state home the lifecycle log lives under
+ * @param home the resolved state home the ask ledger is selected under
  * @param target the brief's target — its `channel`/`messageTs`/`threadTs` key the lookup and the flags share
- * @returns the started ref to build the brief with, or the refusal naming an explicit/ledger mismatch
+ * @returns the started ref to build the brief with, the refusal naming an explicit/ledger mismatch, or the ask
+ *   ledger's own refusal — a ledger that cannot be read cannot vouch for, or contradict, either ref
  */
-export function resolvedStarted({
+export async function resolvedStarted({
+  asks,
   flagsStarted,
   home,
   target,
 }: {
+  asks: AskLifecyclePort;
   flagsStarted: { readonly turnId: string; readonly workingTs: string } | undefined;
   home: string;
   target: AskIdentity;
-}): Result<{ readonly turnId: string; readonly workingTs: string } | undefined, StartedChecklistMismatchError> {
-  const recorded = startedRefForAsk({ askIdentity: target, home });
-  const reconciled = reconcileStartedChecklist({ explicit: flagsStarted, recorded });
+}): Promise<
+  Result<
+    { readonly turnId: string; readonly workingTs: string } | undefined,
+    StartedChecklistMismatchError | AskLedgerError
+  >
+> {
+  const recorded = await startedRefForAsk({ askIdentity: target, asks, home });
+  if (recorded.isErr()) {
+    return err(recorded.error);
+  }
+  const reconciled = reconcileStartedChecklist({ explicit: flagsStarted, recorded: recorded.value });
   if (reconciled.isErr()) {
     return reconciled;
   }

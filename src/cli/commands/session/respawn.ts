@@ -58,10 +58,12 @@ import { randomUUID } from "node:crypto";
 import { currentSessionId, runOwnership } from "../../../handover/runOwner.js";
 import { readRunJournal } from "../../../handover/runStore.js";
 import { logger } from "../../../lib/logger.js";
+import { err, ok, type Result } from "../../../lib/result.js";
+import { readAskContext } from "../../../live/ask/askContext.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { isIgnoredAsk } from "../../../live/ask/ignore.js";
-import { currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
-import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
+import { foldAskLifecycle } from "../../../live/ask/lifecycle.js";
+import { type SlackAskLedgers, slackAskLedgers } from "../../../live/ask/ports.js";
 import { readListenerArm } from "../../../live/listen/supervise/store.js";
 import { productionStandingInspectDeps, type StandingInspectDeps } from "../../../live/standing/inspect.js";
 import { asksHoldingWorkers, type RespawnVerdict, respawnVerdict } from "../../../live/standing/respawn.js";
@@ -94,15 +96,25 @@ const TARGETS: readonly string[] = [LOOP_SESSION];
  * @param home the resolved state home
  * @returns the count of non-ignored asks still holding a dispatch
  */
-function loopInFlight({ home }: { readonly home: string }): number {
-  const ignored = currentlyIgnoredAsks({ home });
-  const lifecycles = [
-    ...foldAskLifecycle({ events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events }).values(),
-  ];
-  return asksHoldingWorkers({
-    isIgnored: ({ channel, messageTs }) => isIgnoredAsk({ askIdentity: { channel, messageTs }, ignored }),
-    lifecycles,
-  });
+async function loopInFlight({
+  askLedgers,
+  home,
+}: {
+  readonly askLedgers: SlackAskLedgers;
+  readonly home: string;
+}): Promise<Result<number, AskLedgerError>> {
+  const context = await readAskContext({ askLedgers, home });
+  if (context.isErr()) {
+    return err(context.error);
+  }
+  const ignored = context.value.ignoredAsks;
+  const lifecycles = [...foldAskLifecycle({ events: context.value.events }).values()];
+  return ok(
+    asksHoldingWorkers({
+      isIgnored: ({ channel, messageTs }) => isIgnoredAsk({ askIdentity: { channel, messageTs }, ignored }),
+      lifecycles,
+    }),
+  );
 }
 
 /**
@@ -155,28 +167,34 @@ interface RespawnContext {
  * @param inspect the git and process-table reads the freshness gate measures through
  * @returns everything a verdict needs
  */
-function measureGates({
+async function measureGates({
+  askLedgers,
   home,
   inspect,
   successor,
   nowMs,
 }: {
+  readonly askLedgers: SlackAskLedgers;
   readonly home: string;
   readonly inspect: StandingInspectDeps;
   readonly successor: string | undefined;
   readonly nowMs: number;
-}): RespawnContext {
+}): Promise<Result<RespawnContext, AskLedgerError>> {
+  const inFlight = await loopInFlight({ askLedgers, home });
+  if (inFlight.isErr()) {
+    return err(inFlight.error);
+  }
   const liveness = loopLiveness({ home, nowMs });
   // The arm RECORD rather than the liveness verdict: a predecessor whose arm is recorded but already dead is
   // still the arm id a successor's must differ from, and reading it through the verdict would drop it.
   const recordedArm = readListenerArm({ home });
-  return {
+  return ok({
     fresh: loopRespawnFreshness({ deps: inspect, home, liveness, successor }),
     heldBy: successor === undefined ? undefined : heldByLiveSession({ home, slug: successor }),
-    inFlight: loopInFlight({ home }),
+    inFlight: inFlight.value,
     inFlightNoun: "ask(s)",
     predecessorArmId: recordedArm.isOk() ? recordedArm.value?.armId : liveness.armId,
-  };
+  });
 }
 
 /** Print a non-`respawn` verdict and map it to the exit code that says what it is. */
@@ -245,7 +263,7 @@ function respawnArguments({
  * @returns the process exit code
  */
 export async function runSessionRespawn(argv: readonly string[]): Promise<number> {
-  return runSessionRespawnOver({ argv, inspect: productionStandingInspectDeps() });
+  return runSessionRespawnOver({ argv, askLedgers: slackAskLedgers(), inspect: productionStandingInspectDeps() });
 }
 
 /**
@@ -253,14 +271,17 @@ export async function runSessionRespawn(argv: readonly string[]): Promise<number
  * ones read the whole process table and run git (a fetch included) over every checkout a live session names.
  *
  * @param argv the full process argv
+ * @param askLedgers the Slack ask ledgers the in-flight gate counts asks over
  * @param inspect the git and process-table reads the freshness gate measures through
  * @returns the process exit code
  */
 export async function runSessionRespawnOver({
   argv,
+  askLedgers,
   inspect,
 }: {
   readonly argv: readonly string[];
+  readonly askLedgers: SlackAskLedgers;
   readonly inspect: StandingInspectDeps;
 }): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
@@ -280,7 +301,12 @@ export async function runSessionRespawnOver({
     return confirmLoopRespawn({ home, nowMs });
   }
   const successor = stringFlag({ name: "successor", parsed });
-  const gates = measureGates({ home, inspect, nowMs, successor });
+  const measured = await measureGates({ askLedgers, home, inspect, nowMs, successor });
+  if (measured.isErr()) {
+    logger.error({ msg: `session respawn: ${measured.error.message}` });
+    return EXIT_ERROR;
+  }
+  const gates = measured.value;
   reportProblems({ prefix: "session respawn", problems: gates.fresh.problems });
   const verdict = respawnVerdict({
     request: {

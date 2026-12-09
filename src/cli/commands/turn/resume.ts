@@ -18,20 +18,24 @@
  *   refusal once caused: a fixable answer finalised the thread and told the owner to re-tag while the worker
  *   was still alive and about to fix it.
  *
+ * Every record this verb reads or writes is a store row (`../../../live/turn/ports.ts`), built once by
+ * {@link runTurnResume} and handed to {@link runTurnResumeWith}; a store that cannot be reached refuses.
+ *
  * This verb never posts to Slack. The worker itself runs `turn answer --dispatch <id> --verdict <file>` once
  * a reviewer it did not brief (`turn review`) has returned a verdict — see `../../../live/turn/dispatch.js`'s
  * header for why the marker is read live rather than trusted from any state this process could claim.
  */
 import { logger } from "../../../lib/logger.js";
-import type { Result } from "../../../lib/result.js";
+import { err, ok, type Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
 import { ignoredEntranceVerdict } from "../../../live/ask/ignoredEntrance.js";
 import { currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
+import type { FirstAnsweredEvent } from "../../../live/ask/lifecycleEvents.js";
 import { capturedAskFor } from "../../../live/ask/store.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
 import { checkpointResumeLines } from "../../../live/turn/checkpoint.js";
-import { checkpointDir, checkpointDraftBestEffort, readCheckpointSet } from "../../../live/turn/checkpointStore.js";
+import { checkpointDraftBestEffort, materialiseCheckpointSet } from "../../../live/turn/checkpointStore.js";
 import {
   askIdentityFromDispatchId,
   type FreshDispatchRecord,
@@ -39,9 +43,9 @@ import {
   TURN_READY_MARKER,
 } from "../../../live/turn/dispatch.js";
 import { currentGenerationDispatchRecord, noDispatchRecordReason } from "../../../live/turn/dispatchStore.js";
+import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { answerDigestOf } from "../../../live/turn/poster.js";
 import { firstDraftReviewLines } from "../../../live/turn/reviewObligations.js";
-import { reviewPaths } from "../../../live/turn/reviewStore.js";
 import { effectiveLeaseExpiresAt } from "../../../live/turn/tier.js";
 import { writeTurnMarker } from "../../../live/turn/turnMarkerStore.js";
 import { announceThisSession } from "../../../live/turn/workerSessionStore.js";
@@ -59,6 +63,13 @@ import { cardlessResumeRefusal, freshResumeLines, ignoredResumeRefusal } from ".
 
 /** Where this verb's own arguments start in `process.argv`: `[node, cli, turn, resume, …]`, so FOUR. */
 const VERB_ARG_OFFSET = 4;
+
+/** What every mode is handed: the dispatch token, the home and the stores. */
+interface ResumeContext {
+  readonly dispatchId: string;
+  readonly home: string;
+  readonly stores: TurnStores;
+}
 
 /**
  * Parse the verb's argv tail. Pure — no filesystem, no network, so a bad flag is refused before any effect.
@@ -88,58 +99,146 @@ function configuredOwner({ home }: { home: string }): string | undefined {
   return owner;
 }
 
+/**
+ * Whether this ask, or its conversation, is permanently ignored now — read off both ignore ledgers.
+ *
+ * @param askIdentity the ask
+ * @param home the state home
+ * @param stores the turn stores, whose ask ledgers hold the ignores
+ * @returns which ignore applies, `undefined` when none does, or the ledger's refusal message
+ */
+async function ignoredNow({
+  askIdentity,
+  home,
+  stores,
+}: {
+  askIdentity: AskIdentity;
+  home: string;
+  stores: TurnStores;
+}): Promise<Result<ReturnType<typeof ignoredEntranceVerdict>, string>> {
+  const ignoredAsks = await currentlyIgnoredAsks({ home, ignoredAsks: stores.askLedgers.ignoredAsks });
+  if (ignoredAsks.isErr()) {
+    return err(ignoredAsks.error.message);
+  }
+  const ignoredConversations = await currentlyIgnoredConversations({
+    home,
+    ignoredConversations: stores.askLedgers.ignoredConversations,
+  });
+  if (ignoredConversations.isErr()) {
+    return err(ignoredConversations.error.message);
+  }
+  return ok(
+    ignoredEntranceVerdict({
+      askIdentity,
+      ignoredAsks: ignoredAsks.value,
+      ignoredConversations: ignoredConversations.value,
+    }),
+  );
+}
+
+/**
+ * The ask's current-generation dispatch record, or the reason there is none — the one read every mode opens on.
+ *
+ * @param askIdentity the ask
+ * @param context the dispatch token, home and stores
+ * @returns the record, or the line to refuse with (an outage's own message, or the absent-record reason)
+ */
+async function currentRecordOrReason({
+  askIdentity,
+  context,
+}: {
+  askIdentity: AskIdentity;
+  context: ResumeContext;
+}): Promise<Result<FreshDispatchRecord, string>> {
+  const { home, stores } = context;
+  const record = await currentGenerationDispatchRecord({ askIdentity, home, stores });
+  if (record.isErr()) {
+    return err(record.error.message);
+  }
+  if (record.value !== undefined) {
+    return ok(record.value);
+  }
+  const reason = await noDispatchRecordReason({ askIdentity, home, turnRecords: stores.turnRecords });
+  return err(reason.isErr() ? reason.error.message : reason.value);
+}
+
+/**
+ * The first answer this ask's dispatch already posted, when one stands.
+ *
+ * @param askIdentity the ask
+ * @param context the home and stores
+ * @returns the event, `undefined`, or the ledger's refusal message
+ */
+async function firstAnswerOf({
+  askIdentity,
+  context,
+}: {
+  askIdentity: AskIdentity;
+  context: ResumeContext;
+}): Promise<Result<FirstAnsweredEvent | undefined, string>> {
+  const captured = await capturedAskFor({
+    asks: context.stores.askLedgers.asks,
+    channel: askIdentity.channel,
+    home: context.home,
+    messageTs: askIdentity.messageTs,
+  });
+  return captured.map((ask) => ask?.firstAnswer).mapErr((error) => error.message);
+}
+
 /** The `--dispatch <id>` LOAD mode: print the brief and decision this session was dispatched for. */
-function runLoad({ dispatchId, home }: { dispatchId: string; home: string }): number {
+async function runLoad({ context }: { context: ResumeContext }): Promise<number> {
+  const { dispatchId, home, stores } = context;
   const askIdentity = askIdentityFromDispatchId({ dispatchId });
   if (askIdentity === undefined) {
     return refuse({ code: EXIT_ERROR, errors: [`--dispatch "${dispatchId}" is not a token this build minted`] });
   }
-  const loadVerdict = ignoredEntranceVerdict({
-    askIdentity,
-    ignoredAsks: currentlyIgnoredAsks({ home }),
-    ignoredConversations: currentlyIgnoredConversations({ home }),
-  });
-  if (loadVerdict !== undefined) {
-    return refuse({ code: EXIT_ERROR, errors: [ignoredResumeRefusal({ dispatchId, kind: loadVerdict.kind })] });
+  const ignored = await ignoredNow({ askIdentity, home, stores });
+  if (ignored.isErr() || ignored.value !== undefined) {
+    const line = ignored.isErr() ? ignored.error : ignoredResumeRefusal({ dispatchId, kind: ignored.value!.kind });
+    return refuse({ code: EXIT_ERROR, errors: [line] });
   }
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
-  if (record === undefined) {
-    return refuse({
-      code: EXIT_ERROR,
-      errors: [`${noDispatchRecordReason({ askIdentity, home })} for --dispatch "${dispatchId}"`],
-    });
+  const record = await currentRecordOrReason({ askIdentity, context });
+  if (record.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [`${record.error} for --dispatch "${dispatchId}"`] });
   }
-  const briefResult = readBrief({ path: record.briefPath });
+  const briefResult = readBrief({ path: record.value.briefPath });
   if (briefResult.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: [briefResult.error.message] });
   }
-  const card = cardForWorker({ askIdentity, brief: briefResult.value, home });
-  if (card === undefined) {
-    return refuse({ code: EXIT_ERROR, errors: [cardlessResumeRefusal({ briefPath: record.briefPath, dispatchId })] });
+  const card = await cardForWorker({ askIdentity, asks: stores.askLedgers.asks, brief: briefResult.value, home });
+  if (card.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [card.error.message] });
+  }
+  if (card.value === undefined) {
+    const line = cardlessResumeRefusal({ briefPath: record.value.briefPath, dispatchId });
+    return refuse({ code: EXIT_ERROR, errors: [line] });
   }
   // The worker announces itself HERE because this is the one command it cannot avoid running, so the sweep
   // can render its card from its own transcript whether or not it starts the ticker below.
-  announceThisSession({ askIdentity, home });
+  await announceThisSession({ askIdentity, home, stores });
+  const firstAnswer = await firstAnswerOf({ askIdentity, context });
+  if (firstAnswer.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [firstAnswer.error] });
+  }
   for (const line of freshResumeLines({
     askedBy: briefResult.value.userId,
-    briefPath: record.briefPath,
-    card,
+    briefPath: record.value.briefPath,
+    card: card.value,
     dispatchId,
-    firstAnswer: capturedAskFor({ channel: askIdentity.channel, home, messageTs: askIdentity.messageTs })?.firstAnswer,
+    firstAnswer: firstAnswer.value,
     home,
     ownerDirectives: briefResult.value.routingInput.ownerDirectives,
     ownerUserId: configuredOwner({ home }),
     profile: briefResult.value.routingInput.profile,
     question: briefResult.value.question,
-    record,
+    record: record.value,
     stoodDown: briefResult.value.stoodDown === true,
     surface: briefResult.value.surface,
     unprompted: briefResult.value.unprompted === true,
   })) {
     logger.out({ line });
   }
-  printTrailingSections({ askIdentity, home });
-  return EXIT_OK;
+  return printTrailingSections({ askIdentity, context });
 }
 
 /**
@@ -148,22 +247,37 @@ function runLoad({ dispatchId, home }: { dispatchId: string; home: string }): nu
  *
  * Both sit after the steps rather than before them because each changes how a worker executes those steps,
  * not which steps it owns. The checkpoint block is ABSENT rather than empty when there is nothing to resume
- * from, so an ordinary first dispatch reads an identical brief.
+ * from, so an ordinary first dispatch reads an identical brief. Its draft and verdicts are materialised into the
+ * ask's drop first, so every path it names is a file the worker can open.
  *
  * @param askIdentity the exact ask
- * @param home the resolved state home
+ * @param context the home and stores
+ * @returns the exit code: OK, or the refusal when a store read failed
  */
-function printTrailingSections({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): void {
-  for (const line of workerBudgetLines({ askIdentity, home, nowIso: new Date().toISOString() })) {
+async function printTrailingSections({
+  askIdentity,
+  context,
+}: {
+  askIdentity: AskIdentity;
+  context: ResumeContext;
+}): Promise<number> {
+  const { home, stores } = context;
+  const budget = await workerBudgetLines({ askIdentity, home, nowIso: new Date().toISOString(), stores });
+  if (budget.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [budget.error.message] });
+  }
+  for (const line of budget.value) {
     logger.out({ line });
   }
-  for (const line of checkpointResumeLines({
-    checkpointDir: checkpointDir({ askIdentity, home }),
-    reviewDir: reviewPaths({ askIdentity, home }).dir,
-    set: readCheckpointSet({ askIdentity, home }),
-  })) {
+  const checkpoint = await materialiseCheckpointSet({ askIdentity, home, turnRecords: stores.turnRecords });
+  if (checkpoint.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [checkpoint.error.message] });
+  }
+  const dir = checkpoint.value.dir === undefined ? "" : checkpoint.value.dir;
+  for (const line of checkpointResumeLines({ checkpointDir: dir, reviewDir: dir, set: checkpoint.value.set })) {
     logger.out({ line });
   }
+  return EXIT_OK;
 }
 
 /**
@@ -171,19 +285,17 @@ function printTrailingSections({ askIdentity, home }: { askIdentity: AskIdentity
  * the FAILED marker (durably, then printed) so the loop's sweep finalises every indicator the ask raised —
  * the reaction, the card, the thinking state — with this reason on it. Exits OK: reporting a failure is the
  * verb doing exactly what it was asked, and a non-zero exit here would train a worker to read its own honest
- * report as the tool breaking.
+ * report as the tool breaking. A marker the store refused is not recorded, so that exits non-zero.
  */
-function runFailed({ dispatchId, home, reason }: { dispatchId: string; home: string; reason: string }): number {
+async function runFailed({ context, reason }: { context: ResumeContext; reason: string }): Promise<number> {
+  const { dispatchId, home, stores } = context;
   const askIdentity = askIdentityFromDispatchId({ dispatchId });
   if (askIdentity === undefined) {
     return refuse({ code: EXIT_ERROR, errors: [`--dispatch "${dispatchId}" is not a token this build minted`] });
   }
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
-  if (record === undefined) {
-    return refuse({
-      code: EXIT_ERROR,
-      errors: [`${noDispatchRecordReason({ askIdentity, home })} for --dispatch "${dispatchId}"`],
-    });
+  const record = await currentRecordOrReason({ askIdentity, context });
+  if (record.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [`${record.error} for --dispatch "${dispatchId}"`] });
   }
   const trimmed = reason.trim();
   if (trimmed.length === 0) {
@@ -192,11 +304,15 @@ function runFailed({ dispatchId, home, reason }: { dispatchId: string; home: str
       errors: ["--failed needs a reason — say why no answer is coming", TURN_RESUME_USAGE],
     });
   }
-  writeTurnMarker({
+  const written = await writeTurnMarker({
     askIdentity,
     home,
-    marker: { dispatchId, kind: "failed", leaseExpiresAt: record.leaseExpiresAt, reason: trimmed },
+    marker: { dispatchId, kind: "failed", leaseExpiresAt: record.value.leaseExpiresAt, reason: trimmed },
+    turnRecords: stores.turnRecords,
   });
+  if (written.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [written.error.message] });
+  }
   logger.out({ line: `${TURN_FAILED_MARKER} ${JSON.stringify({ dispatchId, reason: trimmed })}` });
   logger.out({ line: "recorded — the loop's next sweep finalises this ask's indicators with that reason" });
   return EXIT_OK;
@@ -204,83 +320,77 @@ function runFailed({ dispatchId, home, reason }: { dispatchId: string; home: str
 
 /**
  * Why a FINISH cannot even begin — the token, the ignore lists and the dispatch record, each a terminal
- * refusal printed as a `TURN_FAILED` marker line rather than a compose-time "not yet".
+ * refusal printed as a `TURN_FAILED` marker line rather than a compose-time "not yet". A store that cannot be read
+ * is printed the same way: nothing can be validated against a record that cannot be read.
  *
- * @param dispatchId the dispatch token as typed
- * @param home the resolved state home
+ * @param context the dispatch token, home and stores
  * @returns the ask and its current-generation record, or `undefined` once the marker line has been printed
  */
-function finishEntrance({
-  dispatchId,
-  home,
+async function finishEntrance({
+  context,
 }: {
-  dispatchId: string;
-  home: string;
-}): { readonly askIdentity: AskIdentity; readonly record: FreshDispatchRecord } | undefined {
+  context: ResumeContext;
+}): Promise<{ readonly askIdentity: AskIdentity; readonly record: FreshDispatchRecord } | undefined> {
+  const { dispatchId, home, stores } = context;
+  const failed = (reason: string): undefined => {
+    logger.out({ line: `${TURN_FAILED_MARKER} ${JSON.stringify({ dispatchId, reason })}` });
+    return undefined;
+  };
   const askIdentity = askIdentityFromDispatchId({ dispatchId });
   if (askIdentity === undefined) {
-    logger.out({
-      line: `${TURN_FAILED_MARKER} ${JSON.stringify({ dispatchId, reason: "not a token this build minted" })}`,
-    });
-    return undefined;
+    return failed("not a token this build minted");
   }
-  const finishVerdict = ignoredEntranceVerdict({
-    askIdentity,
-    ignoredAsks: currentlyIgnoredAsks({ home }),
-    ignoredConversations: currentlyIgnoredConversations({ home }),
-  });
-  if (finishVerdict !== undefined) {
-    const reason =
-      finishVerdict.kind === "ask"
+  const ignored = await ignoredNow({ askIdentity, home, stores });
+  if (ignored.isErr()) {
+    return failed(ignored.error);
+  }
+  if (ignored.value !== undefined) {
+    return failed(
+      ignored.value.kind === "ask"
         ? "this exact ask is now permanently ignored"
-        : "this conversation is now permanently ignored";
-    logger.out({ line: `${TURN_FAILED_MARKER} ${JSON.stringify({ dispatchId, reason })}` });
-    return undefined;
+        : "this conversation is now permanently ignored",
+    );
   }
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
-  if (record === undefined) {
-    const reason = noDispatchRecordReason({ askIdentity, home });
-    logger.out({ line: `${TURN_FAILED_MARKER} ${JSON.stringify({ dispatchId, reason })}` });
-    return undefined;
+  const record = await currentRecordOrReason({ askIdentity, context });
+  if (record.isErr()) {
+    return failed(record.error);
   }
-  return { askIdentity, record };
+  return { askIdentity, record: record.value };
 }
 
 /** The `--dispatch <id> --answer <file>` FINISH mode: validate, print one marker line, stop. */
-function runFinish({
+async function runFinish({
   answerPath,
-  dispatchId,
+  context,
   editReason,
-  home,
 }: {
   answerPath: string;
-  dispatchId: string;
+  context: ResumeContext;
   editReason: string | undefined;
-  home: string;
-}): number {
-  const entrance = finishEntrance({ dispatchId, home });
+}): Promise<number> {
+  const { dispatchId, home, stores } = context;
+  const entrance = await finishEntrance({ context });
   if (entrance === undefined) {
     return EXIT_ERROR;
   }
   const { askIdentity, record } = entrance;
-  const leaseExpiresAt = record.leaseExpiresAt;
   const checked = validatedAnswer({ answerPath, decision: record.decision, home, path: record.briefPath });
   if (checked.isErr()) {
     return refuseComposeTime({ answerPath, dispatchId, home, reason: checked.error.message });
   }
   const { answer, answerText, question } = checked.value;
-  const firstAnswer = capturedAskFor({
-    channel: askIdentity.channel,
-    home,
-    messageTs: askIdentity.messageTs,
-  })?.firstAnswer;
-  const frozen = answerFreezeRefusal({
+  const firstAnswer = await firstAnswerOf({ askIdentity, context });
+  if (firstAnswer.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [firstAnswer.error] });
+  }
+  const frozen = await answerFreezeRefusal({
     answerDigest: answerDigestOf({ answer }),
     askIdentity,
     editReason,
     home,
-    leaseExpiresAt: effectiveLeaseExpiresAt({ activeDispatch: record, firstAnswer }),
-    postedDigest: firstAnswer?.answerDigest,
+    leaseExpiresAt: effectiveLeaseExpiresAt({ activeDispatch: record, firstAnswer: firstAnswer.value }),
+    postedDigest: firstAnswer.value?.answerDigest,
+    turnRecords: stores.turnRecords,
   });
   if (frozen !== undefined) {
     return refuse({ code: EXIT_ERROR, errors: frozen });
@@ -290,9 +400,8 @@ function runFinish({
     answerPath,
     answerText,
     askIdentity,
-    dispatchId,
-    home,
-    leaseExpiresAt,
+    context,
+    leaseExpiresAt: record.leaseExpiresAt,
     question,
   });
 }
@@ -307,25 +416,25 @@ function runFinish({
  * reviewer rounds behind it left a marker pointing at nothing. See `../../../live/turn/checkpoint.ts`.
  *
  * The checkpoint goes FIRST and cannot fail this verb — see `../../../live/turn/checkpointStore.ts`'s header
- * for why refusing a valid answer over its own insurance would cause the outcome it exists to prevent.
+ * for why refusing a valid answer over its own insurance would cause the outcome it exists to prevent. The
+ * READY marker can: a marker the store refused is not recorded, and printing the line anyway would leave the
+ * sweep with no durable completion to read.
  *
  * @param answer the parsed answer, for the digest a review round will bind to
  * @param answerPath the worker's own path, which the marker records
  * @param answerText the bytes exactly as the worker wrote them
  * @param askIdentity the exact ask
- * @param dispatchId the dispatch this session was resumed for
- * @param home the resolved state home
+ * @param context the dispatch token, home and stores
  * @param leaseExpiresAt this dispatch generation's own token
  * @param question the brief's question, which the pre-review checklist names its artifacts from
  * @returns the process exit code
  */
-function recordValidated({
+async function recordValidated({
   answer,
   answerPath,
   answerText,
   askIdentity,
-  dispatchId,
-  home,
+  context,
   leaseExpiresAt,
   question,
 }: {
@@ -333,13 +442,13 @@ function recordValidated({
   answerPath: string;
   answerText: string;
   askIdentity: AskIdentity;
-  dispatchId: string;
-  home: string;
+  context: ResumeContext;
   leaseExpiresAt: string;
   question: string;
-}): number {
+}): Promise<number> {
+  const { dispatchId, home, stores } = context;
   const acceptedAtIso = new Date().toISOString();
-  checkpointDraftBestEffort({
+  await checkpointDraftBestEffort({
     answerText,
     askIdentity,
     atIso: acceptedAtIso,
@@ -347,12 +456,17 @@ function recordValidated({
     dispatchId,
     home,
     leaseExpiresAt,
+    turnRecords: stores.turnRecords,
   });
-  writeTurnMarker({
+  const written = await writeTurnMarker({
     askIdentity,
     home,
     marker: { answerPath, dispatchId, kind: "ready", leaseExpiresAt, recordedAtIso: acceptedAtIso },
+    turnRecords: stores.turnRecords,
   });
+  if (written.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [written.error.message] });
+  }
   // The reviewer's standing checks, at the one moment the worker holds a draft and has not yet spent a round
   // on it (`../../../live/turn/reviewObligations.ts`). BEFORE the marker, so the marker stays the last line a
   // screen read finds (`../../../live/turn/dispatch.ts`'s `lastMarkerPayload`).
@@ -364,12 +478,20 @@ function recordValidated({
 }
 
 /**
- * Run the resume verb.
+ * Run the resume verb over the stores it is handed — the body {@link runTurnResume} composes, and the seam a unit
+ * test drives over the in-memory stores.
  *
- * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
+ * @param argv the FULL process argv — the tail starts at {@link VERB_ARG_OFFSET}
+ * @param stores the turn stores
  * @returns the process exit code
  */
-export function runTurnResume(argv: readonly string[]): number {
+export async function runTurnResumeWith({
+  argv,
+  stores,
+}: {
+  argv: readonly string[];
+  stores: TurnStores;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_RESUME_USAGE });
@@ -393,12 +515,23 @@ export function runTurnResume(argv: readonly string[]): number {
       errors: ["--answer and --failed are two different endings — pass one", TURN_RESUME_USAGE],
     });
   }
+  const context: ResumeContext = { dispatchId, home, stores };
   if (failedReason !== undefined) {
-    return runFailed({ dispatchId, home, reason: failedReason });
+    return runFailed({ context, reason: failedReason });
   }
   return answerPath === undefined
-    ? runLoad({ dispatchId, home })
-    : runFinish({ answerPath, dispatchId, editReason: str({ key: "edit-reason", values }), home });
+    ? runLoad({ context })
+    : runFinish({ answerPath, context, editReason: str({ key: "edit-reason", values }) });
+}
+
+/**
+ * Run the resume verb: the composition root, which builds the turn stores once.
+ *
+ * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
+ * @returns the process exit code
+ */
+export function runTurnResume(argv: readonly string[]): Promise<number> {
+  return runTurnResumeWith({ argv, stores: turnStores() });
 }
 
 export const turnResumeCommand = defineCommand({ run: runTurnResume });

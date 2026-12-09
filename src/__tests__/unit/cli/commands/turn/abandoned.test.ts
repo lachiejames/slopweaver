@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { settleUndispatched } from "../../../../../cli/commands/turn/abandoned.js";
 import type { AskLifecycle } from "../../../../../live/ask/lifecycle.js";
 import type { ReviewPosture } from "../../../../../live/turn/leaseJudgement.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const CHANNEL = "C0SYN000001";
 const MESSAGE_TS = "1789348656.323469";
@@ -114,6 +115,7 @@ async function sweep({
       counts.unrouted += 1;
     },
     review,
+    stores: inMemoryTurnStores({ now: () => new Date(nowIso) }).stores,
     writeLine: ({ line }) => {
       lines.push(line);
     },

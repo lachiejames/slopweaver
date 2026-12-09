@@ -5,7 +5,7 @@
  *
  * `register` and `writeDiagnostic` are plain functions that record what they were handed, never mocks.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,12 +17,14 @@ import { heldSinceRead, holdStranded } from "../../../../../cli/commands/automat
 import { ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../../live/automation/definition.js";
 import {
+  type RecipeDefinitionRuns,
   readRecipeDefinitionRuns,
   recordRecipeDefinitionRun,
 } from "../../../../../live/automation/definitionRunStore.js";
 import { failureFindingSlug } from "../../../../../live/automation/failureHold.js";
 import { placeFailureHold, rowHeldNow } from "../../../../../live/automation/failureHoldStore.js";
 import { readFindingDebts } from "../../../../../live/automation/findingDebt.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import {
   MAX_ATTEMPTS_PER_SLOT,
   openSlotAttempt,
@@ -30,6 +32,7 @@ import {
 } from "../../../../../live/automation/slotAttempt.js";
 import { beginSlotAttempt, readSlotAttempt, slotAttemptKey } from "../../../../../live/automation/slotLedger.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 import { writeRegisteredRow } from "../../../../registeredRowFake.js";
 
 const RECIPE = "store-backup-daily";
@@ -62,9 +65,12 @@ const HELD = openSlotAttempt({
 });
 
 let home: string;
+/** The ONE in-memory recipe store every `deps()` of a test shares, fresh for each test. */
+let store: RecipeStorePorts;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "slot-run-"));
+  store = memoryRecipeStorePorts();
 });
 
 afterEach(() => {
@@ -81,6 +87,7 @@ function deps(): SlotRunDeps & { readonly registered: (readonly string[])[]; rea
     mintId: () => "tok-minted",
     now: () => NOW,
     processAlive: () => true,
+    recipe: store,
     register: async ({ argv }) => {
       registered.push(argv);
       writeRegisteredRow({ argv });
@@ -93,16 +100,22 @@ function deps(): SlotRunDeps & { readonly registered: (readonly string[])[]; rea
   };
 }
 
-/** Put the caller's own attempt on the ledger, exactly as a take would have written it. */
+/**
+ * Put the caller's own attempt in the RETIRED slot-attempts directory, exactly as a take would have written it there —
+ * the ledger imports it once, on its first read, so a case seeds it before anything reads the ledger.
+ */
 function writeHeld({ contents = JSON.stringify(HELD) }: { contents?: string } = {}): void {
   const dir = stateHomePaths({ home }).live.recipe.slotAttemptsDir;
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${slotAttemptKey({ recipeId: RECIPE, slotIso: SLOT })}.json`), contents, "utf8");
 }
 
-const runsPath = (): string => stateHomePaths({ home }).live.recipe.definitionRunsJson;
+/** The row's run stamps, as this test's recipe store holds them. */
+async function storedRuns(): Promise<RecipeDefinitionRuns> {
+  return unwrap(await readRecipeDefinitionRuns({ definitionRuns: store.definitionRuns, home }));
+}
 
-/** Put the row's definition on disk, where a failure hold is written. */
+/** Put the row's definition in the RETIRED definitions directory, which the register imports on its first read. */
 function writeDefinition(): void {
   const dir = stateHomePaths({ home }).live.recipe.definitionsDir;
   mkdirSync(dir, { recursive: true });
@@ -138,27 +151,34 @@ function boardRow({ slug, settlement }: { slug: string; settlement: "answered" |
   );
 }
 
-/** The failure hold on disk, or `undefined` when the row carries none. */
-function holdOnDisk(): { readonly finding?: string; readonly reason: string } | undefined {
-  const path = join(stateHomePaths({ home }).live.recipe.definitionsDir, `${RECIPE}.json`);
-  return (JSON.parse(readFileSync(path, "utf8")) as { hold?: { finding?: string; reason: string } }).hold;
+/** The failure hold the stored row carries, or `undefined` when it carries none. */
+async function holdOnDisk(): Promise<{ readonly finding?: string; readonly reason: string } | undefined> {
+  const row = unwrap(await store.definitions.get({ home, recipeId: RECIPE }))!;
+  return (row.document as { hold?: { finding?: string; reason: string } }).hold;
+}
+
+/** Why the row is held right now, as the store reads it, or `null`. */
+function heldNow(): ReturnType<typeof rowHeldNow> {
+  return rowHeldNow({ definitions: store.definitions, home, recipeId: RECIPE, retirements: store.retirements });
 }
 
 /** The finding the attempt-`n` failure of SLOT files under. */
 const findingOf = ({ attempt }: { attempt: number }): string =>
   failureFindingSlug({ attempt, recipeId: RECIPE, slotIso: SLOT });
 
-/** The caller's own attempt at attempt `n`, on the ledger. */
-function heldAt({ attempt }: { attempt: number }): RecipeSlotAttempt {
+/** The caller's own attempt at attempt `n`, written to the ledger over whatever row it held. */
+async function heldAt({ attempt }: { attempt: number }): Promise<RecipeSlotAttempt> {
   const held = { ...HELD, attempt };
-  writeHeld({ contents: JSON.stringify(held) });
+  const stored = unwrap(await store.slotAttempts.read({ home, recipeId: RECIPE, slotIso: SLOT }));
+  const expectedRevision = stored === undefined ? null : stored.revision;
+  unwrap(await store.slotAttempts.compareAndSet({ attempt: held, expectedRevision, home }));
   return held;
 }
 
 describe("settleSlot — a failure HOLDS the row and files one finding", () => {
   it("holds the row on its first failure and registers ONE p0 finding naming the fix that lifts it", async () => {
     writeDefinition();
-    const attempt = heldAt({ attempt: 1 });
+    const attempt = await heldAt({ attempt: 1 });
     const edges = deps();
 
     const settled = await settleSlot({
@@ -176,19 +196,19 @@ describe("settleSlot — a failure HOLDS the row and files one finding", () => {
         `recipe ${RECIPE} · slot ${SLOT} · attempt 1 of 3 failed — not stamped · HELD on finding ${findingOf({ attempt: 1 })} ` +
         "until its fix lands",
     });
-    expect(holdOnDisk()!.finding).toBe(findingOf({ attempt: 1 }));
+    expect((await holdOnDisk())!.finding).toBe(findingOf({ attempt: 1 }));
     expect(edges.registered.length).toBe(1);
     expect(edges.registered[0]).toEqual(
       expect.arrayContaining(["--finding", "--slug", findingOf({ attempt: 1 }), "--priority", "p0"]),
     );
-    expect(rowHeldNow({ home, recipeId: RECIPE })).toContain(`its finding ${findingOf({ attempt: 1 })}`);
-    expect(unwrap(readRecipeDefinitionRuns({ path: runsPath() }))).toEqual({});
+    expect(await heldNow()).toContain(`its finding ${findingOf({ attempt: 1 })}`);
+    expect(await storedRuns()).toEqual({});
   });
 
   it("files NO second finding when a held row fails again — the standing hold already names it", async () => {
     writeDefinition();
     await settleSlot({
-      attempt: heldAt({ attempt: 1 }),
+      attempt: await heldAt({ attempt: 1 }),
       definition: DEFINITION,
       deps: deps(),
       detail: "exit 1",
@@ -198,7 +218,7 @@ describe("settleSlot — a failure HOLDS the row and files one finding", () => {
     const edges = deps();
 
     const settled = await settleSlot({
-      attempt: heldAt({ attempt: 2 }),
+      attempt: await heldAt({ attempt: 2 }),
       definition: DEFINITION,
       deps: edges,
       detail: "exit 1",
@@ -208,13 +228,13 @@ describe("settleSlot — a failure HOLDS the row and files one finding", () => {
 
     expect(settled.line).toContain(`already HELD on finding ${findingOf({ attempt: 1 })} — no second finding filed`);
     expect(edges.registered).toEqual([]);
-    expect(holdOnDisk()!.finding).toBe(findingOf({ attempt: 1 }));
+    expect((await holdOnDisk())!.finding).toBe(findingOf({ attempt: 1 }));
   });
 
   it("lifts the hold once the finding is settled answered", async () => {
     writeDefinition();
     await settleSlot({
-      attempt: heldAt({ attempt: 1 }),
+      attempt: await heldAt({ attempt: 1 }),
       definition: DEFINITION,
       deps: deps(),
       detail: "exit 1",
@@ -224,13 +244,13 @@ describe("settleSlot — a failure HOLDS the row and files one finding", () => {
 
     boardRow({ settlement: "answered", slug: findingOf({ attempt: 1 }) });
 
-    expect(rowHeldNow({ home, recipeId: RECIPE })).toBe(null);
+    expect(await heldNow()).toBe(null);
   });
 
   it("keeps the hold when the finding is settled declined", async () => {
     writeDefinition();
     await settleSlot({
-      attempt: heldAt({ attempt: 1 }),
+      attempt: await heldAt({ attempt: 1 }),
       definition: DEFINITION,
       deps: deps(),
       detail: "exit 1",
@@ -240,7 +260,7 @@ describe("settleSlot — a failure HOLDS the row and files one finding", () => {
 
     boardRow({ settlement: "declined", slug: findingOf({ attempt: 1 }) });
 
-    expect(rowHeldNow({ home, recipeId: RECIPE })).toContain("settled declined");
+    expect(await heldNow()).toContain("settled declined");
   });
 
   it("keeps the hold, owes the finding and prints the by-hand argv when it could not be registered", async () => {
@@ -249,7 +269,7 @@ describe("settleSlot — a failure HOLDS the row and files one finding", () => {
     const diag: string[] = [];
 
     const settled = await settleSlot({
-      attempt: heldAt({ attempt: 1 }),
+      attempt: await heldAt({ attempt: 1 }),
       definition: DEFINITION,
       deps: { ...edges, writeDiagnostic: (line) => void diag.push(line) },
       detail: "exit 1",
@@ -261,8 +281,8 @@ describe("settleSlot — a failure HOLDS the row and files one finding", () => {
     expect(settled.line).toContain(
       `HELD on finding ${findingOf({ attempt: 1 })}, which could not be registered (handover register exited 1) — OWED`,
     );
-    expect(holdOnDisk()!.finding).toBe(findingOf({ attempt: 1 }));
-    expect(readFindingDebts({ home }).debts.map((debt) => debt.finding)).toEqual([findingOf({ attempt: 1 })]);
+    expect((await holdOnDisk())!.finding).toBe(findingOf({ attempt: 1 }));
+    expect(unwrap(await readFindingDebts({ findingDebts: store.findingDebts, home })).debts.map((debt) => debt.finding)).toEqual([findingOf({ attempt: 1 })]);
     expect(diag.length).toBe(1);
     expect(diag[0]).toContain(`register it by hand: slopweaver handover register "--ask"`);
     expect(diag[0]).toContain(`"--slug" "${findingOf({ attempt: 1 })}"`);
@@ -272,7 +292,7 @@ describe("settleSlot — a failure HOLDS the row and files one finding", () => {
     const edges = deps();
 
     const settled = await settleSlot({
-      attempt: heldAt({ attempt: 1 }),
+      attempt: await heldAt({ attempt: 1 }),
       definition: DEFINITION,
       deps: edges,
       detail: "exit 1",
@@ -293,14 +313,14 @@ describe("takeSlot — a row held since the roster was read", () => {
   it("refuses the take without failing, naming the hold, and writes nothing to the ledger", async () => {
     writeDefinition();
     await settleSlot({
-      attempt: heldAt({ attempt: 1 }),
+      attempt: await heldAt({ attempt: 1 }),
       definition: DEFINITION,
       deps: deps(),
       detail: "exit 1",
       exitCode: 1,
       home,
     });
-    const before = unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }));
+    const before = unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }));
 
     const take = await takeSlot({
       definition: DEFINITION,
@@ -317,13 +337,13 @@ describe("takeSlot — a row held since the roster was read", () => {
       kind: "refused",
       line: expect.stringContaining("HELD since the roster was read") as unknown,
     });
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))).toEqual(before);
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))).toEqual(before);
   });
 
-  it("answers null for a row with no hold, so the take goes on", () => {
+  it("answers null for a row with no hold, so the take goes on", async () => {
     writeDefinition();
 
-    expect(heldSinceRead({ definition: DEFINITION, home, slotIso: SLOT })).toBe(null);
+    expect(await heldSinceRead({ definition: DEFINITION, home, recipe: store, slotIso: SLOT })).toBe(null);
   });
 });
 
@@ -341,7 +361,7 @@ describe("holdStranded", () => {
     });
 
     expect(stranded).toBe(null);
-    expect(holdOnDisk()).toBe(undefined);
+    expect((await holdOnDisk())).toBe(undefined);
   });
 });
 
@@ -357,8 +377,11 @@ describe("takeSlot — an earlier firing's run that started and died unjudged", 
   const LATER = "2026-09-26T18:30:00.000Z";
 
   /** SLOT's first attempt: it started its run under a pid and leased the firing until NEXT. */
-  function strandedOnSlot(): void {
-    writeHeld({ contents: JSON.stringify({ ...HELD, attempt: 1, leaseExpiresIso: NEXT }) });
+  async function strandedOnSlot(): Promise<void> {
+    const attempt = { ...HELD, attempt: 1, leaseExpiresIso: NEXT };
+    const stored = unwrap(await store.slotAttempts.read({ home, recipeId: RECIPE, slotIso: SLOT }));
+    const expectedRevision = stored === undefined ? null : stored.revision;
+    unwrap(await store.slotAttempts.compareAndSet({ attempt, expectedRevision, home }));
   }
 
   /** A take of NEXT, with the stranded attempt's holder answering as given. */
@@ -375,37 +398,37 @@ describe("takeSlot — an earlier firing's run that started and died unjudged", 
 
   it("judges it HOLDER_GONE, holds the row on ITS finding, and takes nothing for the firing it was due for", async () => {
     writeDefinition();
-    strandedOnSlot();
+    await strandedOnSlot();
 
     const take = await takeNext({ alive: false });
 
     expect(take).toMatchObject({ died: true, kind: "refused" });
-    const stranded = unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!;
+    const stranded = unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!;
     expect(stranded.outcome).toMatchObject({ kind: "dead", reason: "HOLDER_GONE" });
-    expect(holdOnDisk()!.finding).toBe(findingOf({ attempt: 1 }));
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: NEXT }))).toBe(null);
+    expect((await holdOnDisk())!.finding).toBe(findingOf({ attempt: 1 }));
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: NEXT }))).toBe(null);
   });
 
   it("passes over a holder that still runs past its lease, and takes the firing it was due for", async () => {
     writeDefinition();
-    strandedOnSlot();
+    await strandedOnSlot();
 
     const take = await takeNext({ alive: true });
 
     expect(take.kind).toBe("taken");
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.outcome).toBe(null);
-    expect(holdOnDisk()).toBe(undefined);
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.outcome).toBe(null);
+    expect((await holdOnDisk())).toBe(undefined);
   });
 
   it("still finds a run that died AFTER its successor succeeded and stamped the watermark past it", async () => {
     writeDefinition();
-    strandedOnSlot();
+    await strandedOnSlot();
     // NEXT ran and succeeded while SLOT's run was still going, so the watermark stands past SLOT.
     unwrap(
-      recordRecipeDefinitionRun({
+      await recordRecipeDefinitionRun({
+        definitionRuns: store.definitionRuns,
         home,
         nowIso: LATER,
-        path: runsPath(),
         recipeId: RECIPE,
         run: { exitCode: 0, lastRunAtIso: LATER, watermarkIso: NEXT },
       }),
@@ -421,11 +444,11 @@ describe("takeSlot — an earlier firing's run that started and died unjudged", 
     });
 
     expect(take).toMatchObject({ died: true, kind: "refused" });
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.outcome).toMatchObject({
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.outcome).toMatchObject({
       kind: "dead",
       reason: "HOLDER_GONE",
     });
-    expect(holdOnDisk()!.finding).toBe(findingOf({ attempt: 1 }));
+    expect((await holdOnDisk())!.finding).toBe(findingOf({ attempt: 1 }));
   });
 
   /**
@@ -436,9 +459,10 @@ describe("takeSlot — an earlier firing's run that started and died unjudged", 
   const EARLIER_FINDING = failureFindingSlug({ attempt: 1, recipeId: RECIPE, slotIso: "2026-09-26T16:00:00.000Z" });
 
   /** The row held on an earlier firing's finding at `atIso`, and that finding settled answered. */
-  function liftedHoldPlacedAt({ atIso }: { atIso: string }): void {
+  async function liftedHoldPlacedAt({ atIso }: { atIso: string }): Promise<void> {
     unwrap(
-      placeFailureHold({
+      await placeFailureHold({
+        definitions: store.definitions,
         finding: EARLIER_FINDING,
         home,
         nowIso: atIso,
@@ -451,27 +475,27 @@ describe("takeSlot — an earlier firing's run that started and died unjudged", 
 
   it("takes the firing it was due for when the stranded run was taken BEFORE a failure hold its fix since lifted", async () => {
     writeDefinition();
-    strandedOnSlot();
+    await strandedOnSlot();
     // SLOT's run was taken first; the hold its outage earned was placed after it and has been answered.
-    liftedHoldPlacedAt({ atIso: "2026-09-26T17:30:00.000Z" });
+    await liftedHoldPlacedAt({ atIso: "2026-09-26T17:30:00.000Z" });
 
     const take = await takeNext({ alive: false });
 
     expect(take.kind).toBe("taken");
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.outcome).toBe(null);
-    expect(holdOnDisk()!.finding).toBe(EARLIER_FINDING);
-    expect(rowHeldNow({ home, recipeId: RECIPE })).toBe(null);
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.outcome).toBe(null);
+    expect((await holdOnDisk())!.finding).toBe(EARLIER_FINDING);
+    expect(await heldNow()).toBe(null);
   });
 
   it("still holds the row on a stranded run taken AFTER the lifted failure hold was placed", async () => {
     writeDefinition();
-    liftedHoldPlacedAt({ atIso: "2026-09-26T16:30:00.000Z" });
-    strandedOnSlot();
+    await liftedHoldPlacedAt({ atIso: "2026-09-26T16:30:00.000Z" });
+    await strandedOnSlot();
 
     const take = await takeNext({ alive: false });
 
     expect(take).toMatchObject({ died: true, kind: "refused" });
-    expect(holdOnDisk()!.finding).toBe(findingOf({ attempt: 1 }));
+    expect((await holdOnDisk())!.finding).toBe(findingOf({ attempt: 1 }));
   });
 
   it("takes the firing when the owner's clearedBy released a DECLINED failure hold placed after the stranded run", async () => {
@@ -487,13 +511,13 @@ describe("takeSlot — an earlier firing's run that started and died unjudged", 
     };
     writeFileSync(join(dir, `${RECIPE}.json`), JSON.stringify({ ...DEFINITION, hold }), "utf8");
     boardRow({ settlement: "declined", slug: EARLIER_FINDING });
-    strandedOnSlot();
+    await strandedOnSlot();
 
     const take = await takeNext({ alive: false });
 
     expect(take.kind).toBe("taken");
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.outcome).toBe(null);
-    expect(holdOnDisk()!.finding).toBe(EARLIER_FINDING);
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.outcome).toBe(null);
+    expect((await holdOnDisk())!.finding).toBe(EARLIER_FINDING);
   });
 });
 
@@ -518,15 +542,16 @@ describe("settleSlot — the last attempt failing", () => {
         `recipe ${RECIPE} · slot ${SLOT} · DEAD LETTER · attempt 3 of 3 failed (exit 1) · HELD on finding ` +
         `${findingOf({ attempt: 3 })} until its fix lands`,
     });
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.outcome!.kind).toBe("dead");
-    expect(unwrap(readRecipeDefinitionRuns({ path: runsPath() }))[RECIPE]!.watermarkIso).toBe(SLOT);
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.outcome!.kind).toBe("dead");
+    expect((await storedRuns())[RECIPE]!.watermarkIso).toBe(SLOT);
     expect(edges.registered.length).toBe(1);
-    expect(holdOnDisk()!.finding).toBe(findingOf({ attempt: 3 }));
+    expect((await holdOnDisk())!.finding).toBe(findingOf({ attempt: 3 }));
   });
 
   it("retires, stamps and registers NOTHING when another dispatcher has taken the firing since", async () => {
     unwrap(
-      beginSlotAttempt({
+      await beginSlotAttempt({
+        slotAttempts: store.slotAttempts,
         holder: "recipe run-due",
         holderPid: 5151,
         holderToken: "tok-b",
@@ -538,7 +563,7 @@ describe("settleSlot — the last attempt failing", () => {
         slotIso: SLOT,
       }),
     );
-    const before = unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!;
+    const before = unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!;
     const edges = deps();
 
     const settled = await settleSlot({
@@ -556,8 +581,8 @@ describe("settleSlot — the last attempt failing", () => {
         `recipe ${RECIPE} · slot ${SLOT} · attempt 3 is no longer the one on the ledger — another dispatcher ` +
         "changed it first, nothing was retired",
     });
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))).toEqual(before);
-    expect(unwrap(readRecipeDefinitionRuns({ path: runsPath() }))).toEqual({});
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))).toEqual(before);
+    expect(await storedRuns()).toEqual({});
     expect(edges.registered).toEqual([]);
     expect(edges.diag).toEqual([]);
   });
@@ -583,7 +608,7 @@ describe("settleSlot — the last attempt failing", () => {
         `recipe ${RECIPE} · slot ${SLOT} · attempt 3 could not be retired — the diagnostic above says why; ` +
         "nothing was stamped or held, and the next tick judges it again",
     });
-    expect(unwrap(readRecipeDefinitionRuns({ path: runsPath() }))).toEqual({});
+    expect(await storedRuns()).toEqual({});
     expect(edges.registered).toEqual([]);
     expect(edges.diag.length).toBe(1);
     expect(edges.diag[0]).toContain(RECIPE);

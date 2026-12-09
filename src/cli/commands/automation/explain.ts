@@ -20,6 +20,7 @@ import { readAllAttempts } from "../../../automations/readLedgers.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { recipeErrorLines } from "../../../live/automation/errors.js";
 import { appendFailureExplanation, checkExplanationWords } from "../../../live/automation/failureExplanation.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseFlags } from "../../parseFlags.js";
@@ -48,6 +49,8 @@ export interface RecipeExplainDeps {
   readonly now: () => string;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
+  /** Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. */
+  readonly recipe: RecipeStorePorts;
 }
 
 /**
@@ -59,6 +62,7 @@ export interface RecipeExplainDeps {
 export function productionRecipeExplainDeps(): RecipeExplainDeps {
   return {
     now: () => new Date().toISOString(),
+    recipe: recipeStorePorts(),
     writeDiagnostic: (line) => process.stderr.write(`${line}\n`),
     writeOut: (line) => {
       logger.out({ line });
@@ -171,13 +175,13 @@ export function firingToExplain({
  * @param deps the injected edges; omitted takes the production ones
  * @returns the process exit code
  */
-export function runRecipeExplain({
+export async function runRecipeExplain({
   argv,
   deps = productionRecipeExplainDeps(),
 }: {
   readonly argv: readonly string[];
   readonly deps?: RecipeExplainDeps;
-}): number {
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(RECIPE_EXPLAIN_USAGE);
@@ -193,7 +197,9 @@ export function runRecipeExplain({
   }
   const { attempt, home, recipeId, slotIso, why } = options.value;
   const issues: string[] = [];
-  const attempts = readAllAttempts({ home, issues }).byRecipe.get(recipeId);
+  const attempts = (await readAllAttempts({ home, issues, slotAttempts: deps.recipe.slotAttempts })).byRecipe.get(
+    recipeId,
+  );
   // A recipe with no ledger rows has fired nothing, so it has no firing to explain.
   const firings = attempts === undefined ? [] : firingViewsOf({ attempts });
   const firing = firingToExplain({ attempt, firings, recipeId, slotIso });
@@ -204,9 +210,11 @@ export function runRecipeExplain({
     });
     return EXIT_ERROR;
   }
-  const written = appendFailureExplanation({
+  const written = await appendFailureExplanation({
     explanation: { attempt, recipeId, recordedIso: deps.now(), slotIso: firing.value.slotIso, why },
+    failureExplanations: deps.recipe.failureExplanations,
     home,
+    slotAttempts: deps.recipe.slotAttempts,
   });
   if (written.isErr()) {
     recipeErrorLines({ error: written.error }).forEach((line) => {

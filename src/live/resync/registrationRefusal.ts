@@ -1,58 +1,49 @@
 /**
- * What stands at one resync row's path when the writer reaches it, and why a planned write is refused there — the
- * under-the-lock half of `./registrationStore.ts`, which reads the path and the records and acts only on what they
+ * What stands in one resync row when the writer reaches it, and why a planned write is refused there — the
+ * under-the-lock half of `./registrationStore.ts`, which reads the row and the records and acts only on what they
  * allow.
  */
-import { readFileSync } from "node:fs";
-
-import { isRecord } from "../../lib/parsers.js";
-import { safeJsonParse } from "../../lib/safeJson.js";
-import { parseRecipeDefinition, type RecipeDefinition } from "../automation/definition.js";
+import type { RecipeDefinition } from "../automation/definition.js";
+import type { StoredRecipeDefinitionRow } from "../automation/definitionPort.js";
 import type { RegistrationChange } from "./registrationPlan.js";
 import { sameDefinition } from "./sameDefinition.js";
 
 /**
- * What physically stands at one row's path, read at the moment of writing.
+ * What stands in one row's key of the definitions register, read at the moment of writing.
  *
  * ## Why the writer checks, not only the planner
  *
- * Three separate failures each showed a different way the PLANNER's view of the directory could be
- * wrong while the writer trusted it: a file the parser rejected, a valid file whose embedded recipeId did
- * not match its filename, and a directory that could be written and searched but not LISTED. Each time the
- * create path overwrote the operator's file and recorded this registrar as its owner. Patching the planner
- * per variant is how a fourth gets found, so the writer now reads the one path it is about to touch — by
- * its known name, which works even in a directory that cannot be listed — and acts only on what is there.
+ * Three separate failures each showed a different way the PLANNER's view of the store could be wrong while the
+ * writer trusted it: a row the parser rejected, a row under another row's name, and a listing that read empty.
+ * Each time the create path overwrote the operator's row and recorded this registrar as its owner. Patching the
+ * planner per variant is how a fourth gets found, so the writer reads the one row it is about to touch — by its
+ * key, under the lock — and acts only on what is there. Every write it then makes is pinned to the `revision` that
+ * read returned, so a row moved since is a refusal rather than an overwrite.
  */
 export type Occupant =
   | { readonly kind: "absent" }
-  | { readonly kind: "row"; readonly recipeId: string; readonly definition: RecipeDefinition }
-  | { readonly kind: "unreadable" };
+  | {
+      readonly kind: "row";
+      readonly recipeId: string;
+      readonly definition: RecipeDefinition;
+      readonly revision: number;
+    }
+  | { readonly kind: "unreadable"; readonly revision: number };
 
 /**
- * The occupant of one path. Any read failure other than "not there" is unreadable, never absent.
+ * The occupant one stored row is: absent, a row this build reads, or one it does not.
  *
- * @param path the row's own path in the definition store
+ * @param row the row as read under the lock, or `undefined` when the register holds none
  * @returns what stands there
  */
-export function occupantAt({ path }: { readonly path: string }): Occupant {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (cause) {
-    // Only a definite ENOENT means nothing is there. A permission or I/O error means SOMETHING may be, and
-    // reading that as absent is the exact move that let a create overwrite a file it could not see.
-    return isRecord(cause) && cause["code"] === "ENOENT" ? { kind: "absent" } : { kind: "unreadable" };
+export function occupantOf({ row }: { readonly row: StoredRecipeDefinitionRow | undefined }): Occupant {
+  if (row === undefined) {
+    return { kind: "absent" };
   }
-  let decoded: unknown;
-  try {
-    decoded = safeJsonParse({ label: `recipe definition ${path}`, text });
-  } catch {
-    return { kind: "unreadable" };
+  if (row.definition.isErr()) {
+    return { kind: "unreadable", revision: row.revision };
   }
-  const parsed = parseRecipeDefinition({ value: decoded });
-  return parsed.isOk()
-    ? { definition: parsed.value, kind: "row", recipeId: parsed.value.recipeId }
-    : { kind: "unreadable" };
+  return { definition: row.definition.value, kind: "row", recipeId: row.definition.value.recipeId, revision: row.revision };
 }
 
 /** What the pass read under the lock, every part newer than whatever the plan was decided against. */
@@ -112,7 +103,7 @@ function lockedRefusal({
 }
 
 /**
- * Why a planned write contradicts what is on disk or in the records read under the lock, or `null` when it may proceed.
+ * Why a planned write contradicts the stored row or the records read under the lock, or `null` when it may proceed.
  *
  * @param change the planned write
  * @param occupant what stands at the row's own path under the lock
@@ -135,7 +126,7 @@ export function writeRefusal({
   if (change.action === "create") {
     return occupant.kind === "absent"
       ? null
-      : "the plan saw no file here and one stands at this path, so it is not this registrar's to create over";
+      : "the plan saw no row here and one stands at this key, so it is not this registrar's to create over";
   }
   if (change.action === "delist" && occupant.kind === "absent") {
     return null;
@@ -144,6 +135,6 @@ export function writeRefusal({
     return null;
   }
   return occupant.kind === "row"
-    ? `the file at this path holds recipe \`${occupant.recipeId}\`, not \`${change.recipeId}\` — left as it is`
-    : "the file at this path could not be read as a definition, so what it holds is unknown — left as it is";
+    ? `the row at this key holds recipe \`${occupant.recipeId}\`, not \`${change.recipeId}\` — left as it is`
+    : "the row at this key could not be read as a definition, so what it holds is unknown — left as it is";
 }

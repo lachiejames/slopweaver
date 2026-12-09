@@ -9,6 +9,8 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import { logger } from "../../../lib/logger.js";
+import { err, ok, type Result } from "../../../lib/result.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
 import { ignoredEntranceVerdict } from "../../../live/ask/ignoredEntrance.js";
@@ -19,7 +21,8 @@ import {
   type RecordedRespondDecision,
   terminalAskLifecycleEvent,
 } from "../../../live/ask/lifecycle.js";
-import { capturedAskFor, readAskLifecycleText } from "../../../live/ask/store.js";
+import type { AskLifecyclePort, SlackAskLedgers } from "../../../live/ask/ports.js";
+import { capturedAskFor } from "../../../live/ask/store.js";
 import type { RespondDecision } from "../../../live/turn/tier.js";
 import { type TurnCommandError, TurnCommandErrors } from "./errors.js";
 
@@ -71,17 +74,35 @@ type DispatchGenerationCheck =
  * than real: one visible session drives one ask's dispatch history at a time.
  *
  * @param askIdentity the ask to look up
+ * @param asks the ask lifecycle port
  * @param home the resolved state home
- * @returns the classification described above
+ * @returns the classification described above, or the ask ledger's refusal
  */
-function dispatchGenerationCheck({
+async function dispatchGenerationCheck({
   askIdentity,
+  asks,
   home,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   home: string;
-}): DispatchGenerationCheck {
-  const { events } = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
+}): Promise<Result<DispatchGenerationCheck, AskLedgerError>> {
+  const text = await asks.readAll({ home });
+  if (text.isErr()) {
+    return err(text.error);
+  }
+  return ok(generationOf({ askIdentity, text: text.value }));
+}
+
+/**
+ * {@link dispatchGenerationCheck}'s pure half: classify one ask's generation from the ledger's text.
+ *
+ * @param askIdentity the ask to look up
+ * @param text the ask ledger as text
+ * @returns the classification
+ */
+function generationOf({ askIdentity, text }: { askIdentity: AskIdentity; text: string }): DispatchGenerationCheck {
+  const { events } = parseAskLifecycleLog({ text });
   const key = askLifecycleKey({ askIdentity });
   let decision: RecordedRespondDecision | undefined;
   let resolvedSince = false;
@@ -119,22 +140,28 @@ function dispatchGenerationCheck({
  * `state`: a turn that blocked, was unblocked and resumed writes stages afterwards, so a state test would
  * pass an ask still genuinely waiting the moment anything at all happened after the block.
  *
+ * A ledger that cannot be read refuses too (`UPSTREAM_REFUSED`, the store's own message): whether the owner still
+ * owes a step cannot be told, and answering over an outstanding step is the embarrassment this rule exists to stop.
+ *
  * @param askIdentity the ask this answer would post for
+ * @param asks the ask lifecycle port
  * @param home the resolved state home
  * @returns the refusal, naming the way out, or `undefined` when this ask may be answered
  */
-export function refusalForBlockedOnHuman({
+export async function refusalForBlockedOnHuman({
   askIdentity,
+  asks,
   home,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   home: string;
-}): TurnCommandError | undefined {
-  const blocked = capturedAskFor({
-    channel: askIdentity.channel,
-    home,
-    messageTs: askIdentity.messageTs,
-  })?.blockedOnHuman;
+}): Promise<TurnCommandError | undefined> {
+  const captured = await capturedAskFor({ asks, channel: askIdentity.channel, home, messageTs: askIdentity.messageTs });
+  if (captured.isErr()) {
+    return TurnCommandErrors.upstreamRefused({ reasons: [captured.error.message] });
+  }
+  const blocked = captured.value?.blockedOnHuman;
   if (blocked === undefined) {
     return undefined;
   }
@@ -143,44 +170,75 @@ export function refusalForBlockedOnHuman({
 
 /**
  * The one reason a direct-mode `--decision` file cannot be trusted for this ask, or `undefined` when it can
- * be — split out of `loadDirectInputs` to keep that function's branching under the complexity cap.
+ * be — split out of `loadDirectInputs` to keep that function's branching under the complexity cap. A ledger that
+ * cannot be read refuses (`UPSTREAM_REFUSED`): the decision's generation cannot be checked.
  *
  * @param askIdentity the ask this decision would answer
+ * @param asks the ask lifecycle port
  * @param home the resolved state home
  * @param supplied the decision the caller handed `turn answer`
  * @returns the refusal reason, or `undefined` when the supplied decision is trustworthy
  */
-export function refusalForStaleDecision({
+export async function refusalForStaleDecision({
   askIdentity,
+  asks,
   home,
   supplied,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   home: string;
   supplied: RespondDecision;
-}): TurnCommandError | undefined {
-  const generation = dispatchGenerationCheck({ askIdentity, home });
-  if (generation.kind === "resolved-since") {
+}): Promise<TurnCommandError | undefined> {
+  const generation = await dispatchGenerationCheck({ askIdentity, asks, home });
+  if (generation.isErr()) {
+    return TurnCommandErrors.upstreamRefused({ reasons: [generation.error.message] });
+  }
+  if (generation.value.kind === "resolved-since") {
     return TurnCommandErrors.decisionUntrusted({ why: "resolved-since" });
   }
-  if (generation.kind === "current" && !isDeepStrictEqual(generation.decision, supplied)) {
+  if (generation.value.kind === "current" && !isDeepStrictEqual(generation.value.decision, supplied)) {
     return TurnCommandErrors.decisionUntrusted({ why: "decision-mismatch" });
   }
   return undefined;
 }
 
 /**
- * Whether the ask's exact message or its whole conversation is permanently ignored, logging which when it is.
+ * Whether the ask's exact message or its whole conversation is permanently ignored, logging which when it is. A
+ * registry that cannot be read refuses as well, logged with the store's own message: an ignored ask must never be
+ * answered because its registry was down.
  *
  * @param askIdentity the ask this answer would post for
- * @param home the resolved state home the ignore registries live under
- * @returns true when the entrance is ignored (and already logged), false when it is open
+ * @param askLedgers the ask ledgers, both ignore registries among them
+ * @param home the resolved state home
+ * @returns true when the entrance is ignored or cannot be checked (and already logged), false when it is open
  */
-export function ignoredEntranceRefused({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): boolean {
+export async function ignoredEntranceRefused({
+  askIdentity,
+  askLedgers,
+  home,
+}: {
+  askIdentity: AskIdentity;
+  askLedgers: SlackAskLedgers;
+  home: string;
+}): Promise<boolean> {
+  const ignoredAsks = await currentlyIgnoredAsks({ home, ignoredAsks: askLedgers.ignoredAsks });
+  if (ignoredAsks.isErr()) {
+    logger.error({ msg: `turn answer: refused — ${ignoredAsks.error.message}` });
+    return true;
+  }
+  const ignoredConversations = await currentlyIgnoredConversations({
+    home,
+    ignoredConversations: askLedgers.ignoredConversations,
+  });
+  if (ignoredConversations.isErr()) {
+    logger.error({ msg: `turn answer: refused — ${ignoredConversations.error.message}` });
+    return true;
+  }
   const ignoredVerdict = ignoredEntranceVerdict({
     askIdentity,
-    ignoredAsks: currentlyIgnoredAsks({ home }),
-    ignoredConversations: currentlyIgnoredConversations({ home }),
+    ignoredAsks: ignoredAsks.value,
+    ignoredConversations: ignoredConversations.value,
   });
   if (ignoredVerdict === undefined) {
     return false;

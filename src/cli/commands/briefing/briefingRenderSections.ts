@@ -19,6 +19,7 @@ import { scanVoice } from "../../../knowledge/voice/scan.js";
 import { readProposals } from "../../../knowledge/voice/store.js";
 import { openProposals } from "../../../knowledge/voice/unit.js";
 import { err, ok, type Result } from "../../../lib/result.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import type {
   BriefingHandSteps,
   BriefingOwnerBeliefs,
@@ -53,7 +54,7 @@ export async function freshnessSection({
   if (!wanted) {
     return undefined;
   }
-  return (await gatherFreshnessSection({ home, nowIso })).section;
+  return (await gatherFreshnessSection({ home, nowIso, recipe: recipeStorePorts() })).section;
 }
 
 /**
@@ -66,21 +67,24 @@ export async function freshnessSection({
  * @param wanted whether `--nothing-stale` was passed; when it was not, nothing is read at all
  * @param home the state home to read
  * @param nowIso the page's ready instant, which every document's freshness is judged at
+ * @param recipe the definitions and retirement registers the installed rows are read through
  * @returns the section, `undefined` when the run asked for none, or the refusal
  */
-export function nothingStaleSection({
+export async function nothingStaleSection({
   wanted,
   home,
   nowIso,
+  recipe,
 }: {
   wanted: boolean;
   home: string;
   nowIso: string;
-}): Result<BriefingSection | undefined, BriefingCommandError> {
+  recipe: Pick<RecipeStorePorts, "definitions" | "retirements">;
+}): Promise<Result<BriefingSection | undefined, BriefingCommandError>> {
   if (!wanted) {
     return ok(undefined);
   }
-  return gatherNothingStaleSection({ home, nowIso }).mapErr((error) =>
+  return (await gatherNothingStaleSection({ home, nowIso, recipe })).mapErr((error) =>
     BriefingCommandErrors.upstreamRefused({ reasons: [error.message] }),
   );
 }

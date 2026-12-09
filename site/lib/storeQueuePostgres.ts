@@ -1,8 +1,10 @@
 /**
- * The console server's store connection for the Queue's change push. It selects the store exactly as the CLI does
- * (`./storeQueueCore.ts`, {@link selectConsoleStoreUrl} — which the hand-step picture read, `./handShotStore.ts`, the
- * one other module in `site/` that opens Postgres, shares), opens a Postgres.js client in this process, and runs the
- * listen loop (`./storeQueueWatch.ts`) over it until the broker aborts or the store stops answering.
+ * The console server's store connection for the Queue's change push: one of the three modules in `site/` that open
+ * Postgres, the others being the hand-step picture read (`./handShotStore.ts`) and the failed-sync insert
+ * (`./consoleSyncFailureStore.ts`), which both select the store through {@link selectConsoleStoreUrl} here so no two
+ * can pick different stores. It selects the store exactly as the CLI does (`./storeQueueCore.ts`), opens a Postgres.js
+ * client in this process, and runs the listen loop (`./storeQueueWatch.ts`) over it until the broker aborts or the
+ * store stops answering.
  *
  * In-process rather than a `slopweaver store watch-queue` child on purpose: the console server holds no long-lived
  * child process (AGENTS.md rule 2, the `no-headless` gate). The connection string is read here, handed to the driver,
@@ -43,12 +45,12 @@ function readStoreUrlSecret({ path }: { path: string }): Result<string | undefin
 }
 
 /**
- * The store this console reads: `SLOPWEAVER_STORE_URL`, else the home's `store-url` secret, and never one off this
- * machine (`./storeQueueCore.ts`'s `selectStoreQueueUrl`). The connection string is handed back only to be given to
- * the driver, never logged or returned to a page.
+ * The store this console reads and writes: `SLOPWEAVER_STORE_URL`, else the home's `secrets/store-url`, refused unless
+ * it is on this machine (`./storeQueueCore.ts`'s `selectStoreQueueUrl`) — exactly the CLI's selection. The connection
+ * string is handed back to open a client with, and never logged, returned to a page, or put in an event.
  *
- * @param home the state home whose secret is read; this console's own by default
- * @returns the connection string, or why there is none to use
+ * @param home the state home whose secret is read; this console's own when `undefined`
+ * @returns the connection string, or why no store may be opened
  */
 export function selectConsoleStoreUrl({
   home,

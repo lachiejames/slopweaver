@@ -32,6 +32,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayAskLogText, replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -65,7 +66,9 @@ function writeBrief({ ridesOn }: { ridesOn: string | undefined }): void {
   writeFileSync(briefPath, JSON.stringify({ ...brief, ...(ridesOn === undefined ? {} : { ridesOn }) }), "utf8");
 }
 
-beforeEach(() => {
+const lane = replayStoreLane({ prefix: "sub_ask_rides_parent" });
+
+beforeEach(async () => {
   workspace = mkdtempSync(join(tmpdir(), "slop-replay-ride-"));
   home = join(workspace, "home");
   const manifest = materialiseFixture({ into: home, slug: SLUG });
@@ -93,6 +96,11 @@ beforeEach(() => {
       { kind: "checklist-posted", tsIso: "2026-09-23T07:01:50.096Z", ...PARENT_CARD },
     ],
   });
+  // Every row above, and any a case appends before it dispatches, is part of the retired file the verb's first
+  // store operation imports — the starting state, not an edit of the committed fixture.
+  if (!replayStoreAbsent()) {
+    await lane.select({ home });
+  }
 });
 
 afterEach(() => {
@@ -121,8 +129,8 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
 }
 
 /** The sub-ask's own `checklist-posted` rows — which card its lifecycle says it carries. */
-function subAskCards(): readonly { turnId: string; workingTs: string }[] {
-  return readFileSync(join(home, "live", "slack", "asks.jsonl"), "utf8")
+async function subAskCards(): Promise<readonly { turnId: string; workingTs: string }[]> {
+  return (await replayAskLogText({ home }))
     .split("\n")
     .filter((line) => line.length > 0)
     .map((line) => JSON.parse(line) as { kind: string; messageTs: string; turnId: string; workingTs: string })
@@ -137,11 +145,11 @@ function dispatch(): { status: number; stdout: string; stderr: string } {
   });
 }
 
-describe("replay: sub-ask-posted-a-second-card-23sep", () => {
+describe.skipIf(replayStoreAbsent())("replay: sub-ask-posted-a-second-card-23sep", () => {
   it(
     "reaches the incident's own path — a post of a second card — when the brief rides nothing",
     { timeout: 60_000 },
-    () => {
+    async () => {
       writeBrief({ ridesOn: undefined });
       // The binding: the frozen brief names the incident's second card, so this fixture IS that dispatch.
       expect(frozenStarted).toEqual(SECOND_CARD);
@@ -151,11 +159,11 @@ describe("replay: sub-ask-posted-a-second-card-23sep", () => {
       expect(result.status).toBe(1);
       // Printed only once the gate has decided to POST — the branch that put the second card in the thread.
       expect(result.stderr).toContain("this ask has no live progress card and one could not be posted");
-      expect(subAskCards()).toEqual([]);
+      expect(await subAskCards()).toEqual([]);
     },
   );
 
-  it("RIDES the owner's card when the brief names their ask, and posts nothing", { timeout: 60_000 }, () => {
+  it("RIDES the owner's card when the brief names their ask, and posts nothing", { timeout: 60_000 }, async () => {
     writeBrief({ ridesOn: PARENT_TS });
 
     const result = dispatch();
@@ -165,7 +173,7 @@ describe("replay: sub-ask-posted-a-second-card-23sep", () => {
         `ts ${PARENT_CARD.workingTs}, turn ${PARENT_CARD.turnId}`,
     );
     expect(result.stderr).not.toContain("this ask has no live progress card");
-    expect(subAskCards()).toEqual([PARENT_CARD]);
+    expect(await subAskCards()).toEqual([PARENT_CARD]);
     // Past the card, the fresh-visible-session tier still cannot start with no token — downstream of the gate.
     expect(result.stderr).toContain("no Slack bot token configured");
   });
@@ -173,7 +181,7 @@ describe("replay: sub-ask-posted-a-second-card-23sep", () => {
   it(
     "still RIDES once the owner's ask has been answered — whether the card stands is Slack's to say",
     { timeout: 60_000 },
-    () => {
+    async () => {
       appendParentRows({
         rows: [{ answerTs: "1790146300.000100", kind: "answered", tsIso: "2026-09-23T07:05:00.000Z" }],
       });
@@ -186,7 +194,7 @@ describe("replay: sub-ask-posted-a-second-card-23sep", () => {
       );
       // With no token the Slack check cannot answer, so it is REPORTED on the line — never read as "gone".
       expect(result.stdout).toContain("the advance was refused — no Slack bot token");
-      expect(subAskCards()).toEqual([PARENT_CARD]);
+      expect(await subAskCards()).toEqual([PARENT_CARD]);
     },
   );
 });

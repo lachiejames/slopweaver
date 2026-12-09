@@ -116,7 +116,8 @@ export interface SlackWriteDeps extends HighStakesDeps {
    */
   readonly verifiedOwnDm: VerifyOwnDm;
   /**
-   * Every channel some recipe row carries their own recorded approval for, from the definitions store.
+   * Every channel some recipe row carries their own recorded approval for, from the definitions register, or why that
+   * register could not be read — a SCHEDULED post is then refused naming the outage, every other post is unaffected.
    *
    * The DOOR's half of the owner's post-target ruling asks the weaker of two questions — has they approved this CHANNEL
    * for anything — because a scheduled post's delivery key is a digest and names no row
@@ -126,7 +127,7 @@ export interface SlackWriteDeps extends HighStakesDeps {
    * A seam rather than a direct store read for the reason `promptChannel` is one: a refusal a test cannot
    * reach is a refusal no test can prove still fires.
    */
-  readonly approvedScheduledChannels: (args: { home: string }) => readonly string[];
+  readonly approvedScheduledChannels: (args: { home: string }) => Promise<Result<readonly string[], string>>;
   /**
    * The owner's own Slack user id, from `slackBot.ownerUserId` — one of the two spellings of their DM that
    * `../../../outbound/slack/dmPurpose.ts` holds a purposeless post to. `null` when unset. A seam for the

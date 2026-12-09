@@ -155,9 +155,8 @@ export const FLEET_READINGS: readonly TickReading[] = [
     name: "friction",
   },
   // `turn blocked` exits 3 (EXIT_EXPECTED_EMPTY) when nothing waits on the owner — the healthy answer, not a failure.
-  // Residue: the verb reads an unreadable ask store as empty too (`readAskLifecycleText` returns ""), so that
-  // failure also exits 3 and reads as nothing waiting. Refusing 3 would call every quiet tick unavailable instead;
-  // the store swallowing its own read failure is the verb's defect to fix, not this reading's.
+  // An ask ledger the store cannot give is the verb's refusal (exit 1, `ASK_LEDGER_STORE_UNAVAILABLE`), never an empty
+  // list, so exit 3 here is only ever the quiet answer.
   { argv: ["turn", "blocked", "--json"], completedExits: [0, 3], confined: KEEP, format: "json", name: "blocked" },
   {
     argv: ["listen", "status", "--json"],

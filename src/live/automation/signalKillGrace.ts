@@ -29,8 +29,8 @@ const SIGNAL_DEATH: RecipeSlotDeathReason = "KILLED_BY_SIGNAL";
  * Whether this death holds the row.
  *
  * @param reason why this firing died
- * @param previous the row's last stamped run before this death is stamped, or `null` when it never ran; a runs file
- *   that would not read is `"unreadable"`, and then the death holds, since an unread history is never read as clean
+ * @param previous the row's last stamped run before this death is stamped, or `null` when it never ran; a runs
+ *   register that would not read (an outage included) is `"unreadable"`, and then the death holds, since an unread history is never read as clean
  * @returns `true` when the row is held on this death, `false` when the next slot fires instead
  */
 export function signalDeathHolds({

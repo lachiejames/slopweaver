@@ -29,6 +29,7 @@ import { err, ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { GithubLiveErrors } from "../../../../../live/github/errors.js";
 import { PROFILE_SCHEMA_VERSION } from "../../../../../profile.js";
 import { unavailableHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 /**
  * The five files `briefing render` is, in the order the import graph allows: the vocabulary and the
@@ -269,12 +270,26 @@ describe("the direct-home sections", () => {
     expect(await freshnessSection({ home, nowIso: "2026-09-21T00:00:00.000Z", wanted: false })).toBe(undefined);
     expect(unwrap(ownerBeliefsBlock({ home, wanted: false }))).toBe(undefined);
     expect(unwrap(quizBlock({ home, sweep: undefined }))).toBe(undefined);
-    expect(unwrap(nothingStaleSection({ home, nowIso: "2026-09-21T00:00:00.000Z", wanted: false }))).toBe(undefined);
+    expect(
+      unwrap(
+        await nothingStaleSection({
+          home,
+          nowIso: "2026-09-21T00:00:00.000Z",
+          recipe: memoryRecipeStorePorts(),
+          wanted: false,
+        }),
+      ),
+    ).toBe(undefined);
   });
 
-  it("render a Nothing stale section naming every surface unseen over a home with no documents, never refusing", () => {
+  it("render a Nothing stale section naming every surface unseen over a home with no documents, never refusing", async () => {
     const section = unwrap(
-      nothingStaleSection({ home: freshHome(), nowIso: "2026-09-21T00:00:00.000Z", wanted: true }),
+      await nothingStaleSection({
+        home: freshHome(),
+        nowIso: "2026-09-21T00:00:00.000Z",
+        recipe: memoryRecipeStorePorts(),
+        wanted: true,
+      }),
     )!;
     expect(section.id).toBe("nothing-stale");
     expect(section.summary).toBe(

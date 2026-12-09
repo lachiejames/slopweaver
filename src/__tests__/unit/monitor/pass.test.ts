@@ -26,7 +26,10 @@ import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
-import { dailyRow, stampRecipeRuns, writeRecipeDefinitions } from "../live/automation/recipeHome.js";
+import { memoryDefinitionRunPort } from "../../recipeStore/definitionRunFake.js";
+import { memoryRecipeStorePorts } from "../../recipeStorePortsFake.js";
+import { memorySingletonStore } from "../../singletonRegisterFixture.js";
+import { dailyRow, stampRecipeRunsInStore, writeRecipeDefinitions } from "../live/automation/recipeHome.js";
 import { openInRegister } from "./handRegisterRead.js";
 
 const NOW_ISO = "2026-09-19T06:00:00.000Z";
@@ -37,6 +40,10 @@ const CONSOLE_BASE = "http://localhost:3000";
 
 let home = "";
 let landingPath = "";
+// The runs register's in-memory store, so a case can set a row stale or fresh as often as it needs, and the recipe
+// registers every pass of the current test reads; both start empty for each test.
+let runsStore = memorySingletonStore();
+let recipe = memoryRecipeStorePorts();
 
 /** A raiser for the cases that are not about the note: it draws nothing and says so. */
 const quietRaiser: NoteRaiser = async () => ok("not drawn in this case");
@@ -47,6 +54,8 @@ const quietOpener: PageOpener = async () => ok("not opened in this case");
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "monpass-"));
   landingPath = join(home, "landing.json");
+  runsStore = memorySingletonStore();
+  recipe = memoryRecipeStorePorts({ overrides: { definitionRuns: memoryDefinitionRunPort({ store: runsStore }) } });
 });
 
 afterEach(() => {
@@ -102,6 +111,7 @@ async function pass({
       landingPath,
       nowIso: NOW_ISO,
       nowMs: NOW_MS,
+      recipe,
     },
     nowIso: NOW_ISO,
     openIds,
@@ -292,6 +302,7 @@ describe("runMonitorPass", () => {
         landingPath: undefined,
         nowIso: NOW_ISO,
         nowMs: NOW_MS,
+        recipe,
       },
       nowIso: NOW_ISO,
       openIds: [],
@@ -325,6 +336,7 @@ describe("runMonitorPass", () => {
         landingPath,
         nowIso: NOW_ISO,
         nowMs: NOW_MS,
+        recipe,
       },
       nowIso: NOW_ISO,
       openIds: [],
@@ -404,6 +416,7 @@ describe("runMonitorPass — recipe-stopped", () => {
         landingPath: undefined,
         nowIso: NOW_ISO,
         nowMs: NOW_MS,
+        recipe,
       },
       nowIso: NOW_ISO,
       openIds,
@@ -450,13 +463,13 @@ describe("runMonitorPass — recipe-stopped", () => {
   const STARTED = { atIso: NOW_ISO, branch: "fix", docHash: "h", kind: "started" };
 
   /** A seat's repair row, live — a ready doc whose run the seat started — and its take of `recipeId`. */
-  function takeRepair({ recipeId, row }: { recipeId: string; row: string }): void {
+  async function takeRepair({ recipeId, row }: { recipeId: string; row: string }): Promise<void> {
     writeFileSync(
       join(stateHomePaths({ home }).handovers, `${row}.md`),
       `---\nslug: ${row}\nstatus: ready\n---\n# repair\n`,
     );
     journal({ events: [STARTED], row });
-    unwrap(appendRepairTake({ home, take: { recipeId, row, takenIso: NOW_ISO } }));
+    unwrap(await appendRepairTake({ home, repairs: recipe.repairs, take: { recipeId, row, takenIso: NOW_ISO } }));
   }
 
   /** Close `row`'s run, which is what makes its repair done. */
@@ -468,8 +481,8 @@ describe("runMonitorPass — recipe-stopped", () => {
     const BOTH = ["recipe-stopped", "recipe-repairing"];
 
     it("floats a note naming the recipe and the seat, and posts no card asking the owner anything", async () => {
-      stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
-      takeRepair({ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest" });
+      stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+      await takeRepair({ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest" });
 
       const actions = await recipePass({ monitorIds: BOTH });
 
@@ -488,10 +501,10 @@ describe("runMonitorPass — recipe-stopped", () => {
     });
 
     it("takes the stopped card down as answered, once a seat takes the repair, and floats the note in its place", async () => {
-      stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+      stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
       await recipePass();
       const [card] = openRecipeSteps();
-      takeRepair({ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest" });
+      await takeRepair({ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest" });
 
       const second = await recipePass({ monitorIds: BOTH, openIds: [card!.id] });
 
@@ -505,8 +518,8 @@ describe("runMonitorPass — recipe-stopped", () => {
     });
 
     it("goes loud again when the repair row is done and the recipe still has not fired, and takes the note down", async () => {
-      stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
-      takeRepair({ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest" });
+      stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+      await takeRepair({ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest" });
       await recipePass({ monitorIds: BOTH });
       const [note] = openRepairingSteps();
       closeRun({ row: "fix-the-digest" });
@@ -528,8 +541,8 @@ describe("runMonitorPass — recipe-stopped", () => {
     });
 
     it("keeps the stop loud when the take names a row that is already done", async () => {
-      stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
-      takeRepair({ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest" });
+      stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+      await takeRepair({ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest" });
       closeRun({ row: "fix-the-digest" });
 
       const actions = await recipePass({ monitorIds: BOTH });
@@ -543,7 +556,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("posts one work-context step for a silent row and asks for its note exactly once", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
 
     const actions = await recipePass();
 
@@ -559,7 +572,7 @@ describe("runMonitorPass — recipe-stopped", () => {
 
   it("posts the card for a recipe whose id reads as two sentences, rather than being refused every pass", async () => {
     writeRecipeDefinitions({ home, rows: [dailyRow({ recipeId: "x. y" })] });
-    stampRecipeRuns({ home, stamps: { "x. y": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "x. y": STALE } });
 
     const actions = await recipePass();
 
@@ -572,7 +585,7 @@ describe("runMonitorPass — recipe-stopped", () => {
 
   it("posts the plain sentence for a recipe whose id the register reads as prose, still naming it, rather than going silent", async () => {
     writeRecipeDefinitions({ home, rows: [dailyRow({ recipeId: "the session" })] });
-    stampRecipeRuns({ home, stamps: { "the session": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "the session": STALE } });
 
     const actions = await recipePass();
 
@@ -587,7 +600,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("neither re-posts nor re-raises on an identical second pass", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     raised = [];
 
@@ -598,7 +611,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("posts ONE card for two stopped rows, naming the count and the worst", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
 
     const actions = await recipePass();
 
@@ -613,10 +626,10 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("replaces the set's card when one row fires again — the smaller set posts, the old card settles", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     const open = openRecipeSteps();
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
 
     const second = await recipePass({ openIds: open.map((step) => step.id) });
 
@@ -627,11 +640,11 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("keeps the old card open when its replacement could not be recorded, so a stopped set never has none (Codex review)", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     const open = openRecipeSteps();
     expect(open).toHaveLength(1);
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     // A register that reads but will not take a write: the replacement cannot be recorded.
     const readOnly: HandRegisterPort = {
       commit: async () =>
@@ -646,7 +659,7 @@ describe("runMonitorPass — recipe-stopped", () => {
 
   it("keeps the card up once its stopped row is one a steer covers — a steer answers the choice, never the silence", async () => {
     writeRecipeDefinitions({ home, rows: [dailyRow({ recipeId: "resync-atlas-datadog" })] });
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": STALE, "vulnfix-digest-acme-admin": FRESH } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": STALE, "vulnfix-digest-acme-admin": FRESH } });
     await recipePass();
     const open = openRecipeSteps();
     writeRecipeDefinitions({ home, rows: [dailyRow({ kind: "resync", recipeId: "resync-atlas-datadog" })] });
@@ -659,7 +672,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("replaces a card recorded while it still asked restart, repair or retire, so a choice the owner was relieved of never stays up", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     await recipePass();
     const [posted] = openRecipeSteps();
     // The line as the monitor wrote it before ruling A: the same card, carrying the choice.
@@ -691,17 +704,17 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("leaves a card that carries no decision standing while the set stays stopped", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     await recipePass();
 
     expect(await recipePass({ openIds: openRecipeSteps().map((step) => step.id) })).toEqual([]);
   });
 
   it("settles the set's one card once every row fires again", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     const open = openRecipeSteps();
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": FRESH, "resync-atlas-datadog": FRESH } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": FRESH, "resync-atlas-datadog": FRESH } });
 
     const second = await recipePass({ openIds: open.map((step) => step.id) });
 
@@ -710,12 +723,12 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("posts a fresh card, and raises the note again, when a set that cleared comes back (Codex review)", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     await recipePass();
     const first = openRecipeSteps();
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": FRESH } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": FRESH } });
     await recipePass({ openIds: first.map((step) => step.id) });
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
 
     const third = await recipePass();
 
@@ -728,7 +741,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("opens every card it posts on its own queue item, carrying the monitor's context", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
 
     await recipePass();
 
@@ -737,7 +750,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("posts its card, offering the owner no choice, under a configured console origin that is not this machine", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
 
     const actions = await recipePass({ consoleBase: "https://console.example.org" });
 
@@ -748,7 +761,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("refuses, by name, a card whose configured console base would mint a link opening no card", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
 
     const actions = await recipePass({ consoleBase: "https://console.example.org/console?tenant=acme" });
 
@@ -758,7 +771,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("refuses a base ending in a query that names a card, which would otherwise mint a link reading as that card", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
 
     const actions = await recipePass({ consoleBase: "https://console.example.org/queue?open=hand%3Aanything&" });
 
@@ -768,7 +781,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("posts its card under a second local spelling of the console, on another port", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
 
     const actions = await recipePass({ consoleBase: "http://127.0.0.1:3100" });
 
@@ -778,12 +791,12 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("matches a second card to its subject by base id, so a still-stopped set neither re-posts nor settles", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     await recipePass();
     const first = openRecipeSteps();
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": FRESH } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": FRESH } });
     await recipePass({ openIds: first.map((step) => step.id) });
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     await recipePass();
 
     const fourth = await recipePass({ openIds: openRecipeSteps().map((step) => step.id) });
@@ -793,7 +806,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("repairs two racing passes' duplicate cards on the next pass, keeping the newest (Codex review)", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     await racedDuplicate();
     const racing = openRecipeSteps().map((step) => step.id);
 
@@ -806,14 +819,14 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("re-posts and re-raises a set that comes back while its replacement's card is still open", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     const [both] = openRecipeSteps();
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     // The set changed and its card went up, but settling the old one failed, so both stay open.
     await recipePass();
     const [, smaller] = openRecipeSteps();
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     raised = [];
 
     const back = await recipePass({ openIds: [both!.id, smaller!.id] });
@@ -830,10 +843,10 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("re-posts a set beside a leftover card whichever is older, since --now may record instants out of order", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     const [both] = openRecipeSteps();
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     await recipePass();
     const [, smaller] = openRecipeSteps();
     raised = [];
@@ -851,10 +864,10 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("settles every duplicate card of a set that cleared, not just one (Codex review)", async () => {
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
     await racedDuplicate();
     const racing = openRecipeSteps().map((step) => step.id);
-    stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": FRESH } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": FRESH } });
 
     const next = await recipePass({ openIds: racing });
 
@@ -866,7 +879,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("settles nothing when the run stamps become unreadable, and says why", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     const open = openRecipeSteps();
     writeFileSync(stateHomePaths({ home }).live.recipe.definitionRunsJson, "{ not json", "utf8");
@@ -879,10 +892,10 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("still cards a stopped row beside a malformed sibling file, and replaces the old card rather than stacking (Codex review)", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     const open = openRecipeSteps();
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": FRESH } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": FRESH } });
     writeFileSync(join(stateHomePaths({ home }).live.recipe.definitionsDir, "broken.json"), "{", "utf8");
 
     const second = await recipePass({ openIds: open.map((step) => step.id) });
@@ -901,10 +914,10 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("settles nothing on a partial read that brought no replacement, since a missing row was not seen clearing", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     const open = openRecipeSteps();
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     writeFileSync(join(stateHomePaths({ home }).live.recipe.definitionsDir, "broken.json"), "{", "utf8");
 
     const second = await recipePass({ openIds: open.map((step) => step.id) });
@@ -914,7 +927,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("keeps the recorded step when its note cannot come up, and reports the failure as its own row", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
 
     const actions = await recipePass({ raiseNote: async () => err("open: could not launch") });
 
@@ -924,7 +937,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   });
 
   it("raises nothing on a rehearsal", async () => {
-    stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
+    stampRecipeRunsInStore({ home, store: runsStore, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
 
     await runMonitorPass({
       consoleBase: CONSOLE_BASE,
@@ -943,6 +956,7 @@ describe("runMonitorPass — recipe-stopped", () => {
         landingPath: undefined,
         nowIso: NOW_ISO,
         nowMs: NOW_MS,
+        recipe,
       },
       nowIso: NOW_ISO,
       openIds: [],

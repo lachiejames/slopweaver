@@ -32,12 +32,38 @@ export interface WitnessJournalWriteFailedError {
   readonly path: string;
 }
 
+/** The `slack-witness-outcomes` ledger could not be selected, reached or queried. */
+export interface WitnessJournalStoreUnavailableError {
+  readonly code: "WITNESS_JOURNAL_STORE_UNAVAILABLE";
+  readonly message: string;
+}
+
+/** The journal's old file would not import. */
+export interface WitnessJournalImportUnreadableError {
+  readonly code: "WITNESS_JOURNAL_IMPORT_UNREADABLE";
+  readonly message: string;
+  readonly source: string;
+}
+
 /** Why the witness journal could not be read or written. */
 export type WitnessJournalError =
-  WitnessJournalUnreadableError | WitnessJournalLineMalformedError | WitnessJournalWriteFailedError;
+  | WitnessJournalUnreadableError
+  | WitnessJournalLineMalformedError
+  | WitnessJournalWriteFailedError
+  | WitnessJournalStoreUnavailableError
+  | WitnessJournalImportUnreadableError;
 
 /** Factories for {@link WitnessJournalError}. */
 export const WitnessJournalErrors = {
+  importUnreadable: ({ detail, source }: { detail: string; source: string }): WitnessJournalImportUnreadableError => ({
+    code: "WITNESS_JOURNAL_IMPORT_UNREADABLE",
+    message: `the witness journal's old file ${source} could not be imported: ${detail}`,
+    source,
+  }),
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): WitnessJournalStoreUnavailableError => ({
+    code: "WITNESS_JOURNAL_STORE_UNAVAILABLE",
+    message: `the witness journal's store could not ${doing}: ${reason}`,
+  }),
   lineMalformed: ({
     detail,
     lineNumber,

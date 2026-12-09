@@ -62,7 +62,6 @@ import { homeBeforeScopes, runUnderHome, slopweaverHome } from "../../../homeDir
 import { judgeRecipeDefinitions, type RecipeDueVerdict } from "../../../live/automation/definitionDue.js";
 import { lastRecipeRun, readRecipeDefinitionRuns } from "../../../live/automation/definitionRunStore.js";
 import { loadLiftedRecipeDefinitions } from "../../../live/automation/definitionStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { callerGateHomes, readGatesForHomes, withCallerGateHomes } from "../../rulingGateDoor.js";
@@ -78,6 +77,9 @@ import type { SlotRunDeps } from "./slotRun.js";
 
 /** Where the flag tail starts: past the runtime, the script, the `recipe` noun and the `run-due` verb. */
 const VERB_ARG_OFFSET = 4;
+
+/** How a line names the store the definitions are read from, so a reader knows where to go and look. */
+const DEFINITIONS_REGISTER = "the store's recipe-definitions register";
 
 /**
  * Run every due row in order: take its firing, run it, and settle what happened.
@@ -228,24 +230,21 @@ export async function runRecipeRunDue({
  * carries the narrowing the caller already did — a `string | null` here would stringify to `null` on a
  * mistake and print a refusal naming the wrong thing.
  *
- * @param definitionsDir the store that was read, named so the caller can go and look
  * @param deps the injected edges
  * @param parsed how many rows the store did parse, so an empty store reads differently from a typo
  * @param unknownRecipeId the id no row carried
  */
 function refuseUnknownRecipe({
-  definitionsDir,
   deps,
   parsed,
   unknownRecipeId,
 }: {
-  definitionsDir: string;
   deps: RecipeRunDueDeps;
   parsed: number;
   unknownRecipeId: string;
 }): void {
   deps.writeDiagnostic(
-    `--recipe \`${unknownRecipeId}\`: no row in ${definitionsDir} carries that recipeId ` +
+    `--recipe \`${unknownRecipeId}\`: no row in ${DEFINITIONS_REGISTER} carries that recipeId ` +
       `(${String(parsed)} row(s) parsed) — \`slopweaver automation due\` lists every one`,
   );
   deps.writeDiagnostic(RECIPE_RUN_DUE_USAGE);
@@ -260,27 +259,24 @@ function refuseUnknownRecipe({
  * inside its own cadence, which is a different fact from "every row is", and a chair who typed one id wants
  * that one answered rather than a sweep's summary.
  *
- * @param definitionsDir the store this tick read, named so an empty one can be found
  * @param deps the injected edges
  * @param outcomes what the tick attempted
  * @param recipeId the id `--recipe` named, or `null` for the whole store
  * @param selection the rows this tick judged
  */
 function reportEmptyTick({
-  definitionsDir,
   deps,
   outcomes,
   recipeId,
   selection,
 }: {
-  definitionsDir: string;
   deps: RecipeRunDueDeps;
   outcomes: readonly RowOutcome[];
   recipeId: string | null;
   selection: RecipeRowSelection;
 }): void {
   if (selection.definitions.length === 0) {
-    deps.writeOut(`automation run-due · no definitions in ${definitionsDir} — nothing to run`);
+    deps.writeOut(`automation run-due · no definitions in ${DEFINITIONS_REGISTER} — nothing to run`);
     return;
   }
   if (outcomes.length > 0) {
@@ -327,8 +323,17 @@ async function tickOnce({
   recipeId: string | null;
   signalTrap: RunDueSignalTrap;
 }): Promise<number> {
-  const paths = stateHomePaths({ home }).live.recipe;
-  const roster = loadLiftedRecipeDefinitions({ home });
+  const lifted = await loadLiftedRecipeDefinitions({
+    definitions: deps.recipe.definitions,
+    home,
+    retirements: deps.recipe.retirements,
+  });
+  if (lifted.isErr()) {
+    // No roster at all, so nothing is judged, run or stamped: every row is still due on the next tick.
+    deps.writeDiagnostic(`automation run-due · the definitions could not be read — ${lifted.error.message}`);
+    return EXIT_ERROR;
+  }
+  const roster = lifted.value;
   roster.rejected.forEach((rejection) => {
     deps.writeDiagnostic(`recipe ${rejection.file} · REJECTED · ${rejection.error.message}`);
   });
@@ -337,7 +342,6 @@ async function tickOnce({
   const unknownRecipeId = selection.unknownRecipeId;
   if (unknownRecipeId !== null) {
     refuseUnknownRecipe({
-      definitionsDir: paths.definitionsDir,
       deps,
       parsed: roster.definitions.length,
       unknownRecipeId,
@@ -376,8 +380,8 @@ async function tickOnce({
  * @returns the subset the take/settle path reaches
  */
 function slotDepsOf({ deps }: { deps: RecipeRunDueDeps }): SlotRunDeps {
-  const { checkoutFor, mintId, now, processAlive, register, writeDiagnostic } = deps;
-  return { checkoutFor, mintId, now, processAlive, register, writeDiagnostic };
+  const { checkoutFor, mintId, now, processAlive, recipe, register, writeDiagnostic } = deps;
+  return { checkoutFor, mintId, now, processAlive, recipe, register, writeDiagnostic };
 }
 
 /**
@@ -420,8 +424,7 @@ async function runSelection({
   selection: RecipeRowSelection;
   signalTrap: RunDueSignalTrap;
 }): Promise<number> {
-  const paths = stateHomePaths({ home }).live.recipe;
-  const runs = readRecipeDefinitionRuns({ path: paths.definitionRunsJson });
+  const runs = await readRecipeDefinitionRuns({ definitionRuns: deps.recipe.definitionRuns, home });
   if (runs.isErr()) {
     await retryWithoutVerdicts({ deps, dryRun, home, roster: selection.roster, why: runs.error });
     return EXIT_ERROR;
@@ -450,7 +453,7 @@ async function runSelection({
     verdicts,
   });
   reportOutcomes({ deps, outcomes });
-  reportEmptyTick({ definitionsDir: paths.definitionsDir, deps, outcomes, recipeId, selection });
+  reportEmptyTick({ deps, outcomes, recipeId, selection });
   const anythingFailed = outcomes.some((outcome) => outcome.failed) || rosterFailed || stampFailed;
   return anythingFailed ? EXIT_ERROR : EXIT_OK;
 }

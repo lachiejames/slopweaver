@@ -1,12 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { parseSyncRunEvent, type SyncRunEvent, syncRunEventLine } from "../../../syncRun/event.js";
 import { foldSyncRun } from "../../../syncRun/fold.js";
-import { appendSyncRunEvent, readRecentSyncRuns, syncRunDir, syncRunFileName } from "../../../syncRun/store.js";
 import { tallyCommit } from "../../../syncRun/tally.js";
 
 const started: SyncRunEvent = {
@@ -182,55 +177,5 @@ describe("foldSyncRun", () => {
 
   it("reads a file with no start row as unreadable rather than as an empty run", () => {
     expect(fold({ events: rows.slice(1), holds: true }).state).toBe("unreadable");
-  });
-});
-
-describe("the sync-run store", () => {
-  let home: string;
-  beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), "slop-syncstore-"));
-  });
-  afterEach(() => {
-    rmSync(home, { force: true, recursive: true });
-  });
-
-  it("reads no runs, not an error, for a source never synced", () => {
-    expect(unwrap(readRecentSyncRuns({ home, limit: 3, source: "slack" }))).toEqual([]);
-  });
-
-  it("reads the newest runs first and counts a torn last line rather than dropping the run", () => {
-    const older = syncRunFileName({ runId: "old", startedAtIso: "2026-10-01T00:00:00.000Z" });
-    const newer = syncRunFileName({ runId: "new", startedAtIso: "2026-10-02T00:00:00.000Z" });
-    unwrap(appendSyncRunEvent({ event: { ...started, runId: "old" }, fileName: older, home, source: "slack" }));
-    unwrap(appendSyncRunEvent({ event: { ...started, runId: "new" }, fileName: newer, home, source: "slack" }));
-    writeFileSync(join(syncRunDir({ home, source: "slack" }), newer), '{"v":1,"type":"fin\n', { flag: "a" });
-
-    const runs = unwrap(readRecentSyncRuns({ home, limit: 1, source: "slack" }));
-
-    expect(runs.map((run) => [run.runId, run.events.length, run.malformedLines])).toEqual([["new", 1, 1]]);
-  });
-
-  it("counts a row holding a byte that is not UTF-8 as malformed, never as its repaired text", () => {
-    const fileName = syncRunFileName({ runId: "new", startedAtIso: "2026-10-02T00:00:00.000Z" });
-    unwrap(appendSyncRunEvent({ event: { ...started, runId: "new" }, fileName, home, source: "slack" }));
-    const [before, after] = syncRunEventLine({ event: { ...started, runId: "neMARKw" } }).split("MARK");
-    writeFileSync(
-      join(syncRunDir({ home, source: "slack" }), fileName),
-      Buffer.concat([Buffer.from(before!), Buffer.from([0xff]), Buffer.from(`${after!}\n`)]),
-      { flag: "a" },
-    );
-
-    const runs = unwrap(readRecentSyncRuns({ home, limit: 1, source: "slack" }));
-
-    expect(runs.map((run) => [run.runId, run.events.length, run.malformedLines])).toEqual([["new", 1, 1]]);
-  });
-
-  it("reports a ledger directory that is a file as an error, not as no runs", () => {
-    mkdirSync(join(home, "live"), { recursive: true });
-    writeFileSync(join(home, "live", "sync-runs"), "");
-
-    const error = unwrapErr(readRecentSyncRuns({ home, limit: 1, source: "slack" }));
-
-    expect(error[0]).toContain("could not list the sync-run ledger");
   });
 });

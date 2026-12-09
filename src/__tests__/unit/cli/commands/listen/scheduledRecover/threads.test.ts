@@ -13,7 +13,6 @@ import { EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../../cli/exitCodes.js
 import type { SlackApi } from "../../../../../../corpus/slack/fetch.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { RECOVERY_INTERVAL_MS } from "../../../../../../live/listen/recoverSchedule.js";
-import { readRecoverySweepState, writeRecoverySweepState } from "../../../../../../live/listen/recoverScheduleStore.js";
 import { BASE_OPTIONS, BOT, fakeTransport, listOnlyC1, NOW_MS } from "../scheduledRecoverFakes.js";
 
 /** A read seam whose only thread poll answers not_in_channel — a live shape. */
@@ -38,7 +37,8 @@ describe("runScheduledRecover", () => {
 
   it("completes, names the excluded channel, and ADVANCES the watermark when a remembered thread answers not_in_channel", async () => {
     // A live shape: a V2 inventory still holding a thread in a channel the bot had left.
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: {
         completedThroughTs: "1786500000.000000",
@@ -56,7 +56,7 @@ describe("runScheduledRecover", () => {
     });
 
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
-    const state = unwrap(readRecoverySweepState({ home }))!;
+    const state = unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state!;
     expect(state.completedThroughTs).toBe("1786622400.000000");
     expect(state.version === 2 && state.threadCheckpoints).toEqual({
       "C_LEFT:1786400000.000100": { cursorTs: "1786400000.000105" },
@@ -66,7 +66,8 @@ describe("runScheduledRecover", () => {
   it("completes, ADVANCES the watermark and persists the inventory WITHOUT a remembered root that was deleted", async () => {
     // A live shape: a reply-less root registration whose root was then deleted answered
     // thread_not_found on every poll, and 3 of 4 due sweeps went partial with nothing recovered.
-    writeRecoverySweepState({
+    await BASE_OPTIONS.ports.recoverySweep.write({
+      expectedRevision: undefined,
       home,
       state: {
         completedThroughTs: "1786500000.000000",
@@ -86,7 +87,7 @@ describe("runScheduledRecover", () => {
     const code = await runScheduledRecover({ ...BASE_OPTIONS, api, home, transport: fakeTransport({ calls: [] }) });
 
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
-    expect(unwrap(readRecoverySweepState({ home }))).toEqual({
+    expect(unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state).toEqual({
       completedThroughTs: "1786622400.000000",
       nextDueAtIso: expect.any(String),
       threadCheckpoints: {},
@@ -121,7 +122,7 @@ describe("runScheduledRecover", () => {
     });
 
     expect(second).toBe(EXIT_OK);
-    const state = unwrap(readRecoverySweepState({ home }));
+    const state = unwrap(await BASE_OPTIONS.ports.recoverySweep.read({ home })).state;
     expect(state).toEqual({
       completedThroughTs: "1786622700.000000",
       nextDueAtIso: "2026-08-13T12:10:00.000Z",

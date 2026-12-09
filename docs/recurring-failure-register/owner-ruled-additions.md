@@ -127,7 +127,7 @@ reset by peer`, then SIGPIPE, keepalives in place) proved insufficient. The verb
   this install's own door ledger — but they had gone out through the `slopweaver slack post`/`reply` BOT-CARD
   lane rather than through `turn answer`, and that one fact silenced BOTH independent proofs at once: no
   `slopweaver_assistant_answer_v2` `askIdentity` on the wire for `already-answered` to match, and no
-  `answered` row in `live/slack/asks.jsonl` for any of the five lifecycle exclusions to read. The ask's whole
+  `answered` row in the `slack-asks` ledger for any of the five lifecycle exclusions to read. The ask's whole
   lifecycle log was empty until the pass that re-answered it wrote `captured`. **The class is not "the
   classifier was too strict"** — it is that a second outbound lane can produce a genuine answer while every
   test for "did we answer this" keys on artifacts only the FIRST lane emits, so the two proofs that look

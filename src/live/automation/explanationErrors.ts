@@ -1,16 +1,10 @@
 /**
  * The failures the failure-explanations register (`./failureExplanation.ts`) authors: the variants of this directory's
  * `RecipeError` union that belong to it, and their factories, which `./errors.ts`'s `RecipeErrors` carries whole. Kept
- * beside that union rather than inside it so the directory's error file stays one a reader can hold.
+ * beside that union rather than inside it so the directory's error file stays one a reader can hold. The register's
+ * store failures — an outage, a retired file the import could not read — are `./storeErrors.ts`'s
+ * `EXPLANATIONS_STORE_UNAVAILABLE` and `EXPLANATIONS_IMPORT_UNREADABLE`.
  */
-
-/** The failure explanations register could not be read or appended to at all. */
-export interface RecipeExplanationsFileError {
-  readonly code: "EXPLANATIONS_FILE_UNREADABLE" | "EXPLANATIONS_FILE_UNWRITABLE";
-  readonly message: string;
-  readonly path: string;
-  readonly detail: string;
-}
 
 /** An explanation named a firing the slot ledger does not hold as failed or dead at that attempt, so none is filed. */
 export interface RecipeExplanationNotAFailureError {
@@ -56,7 +50,6 @@ export interface RecipeExplanationWordsUnfitError {
 
 /** Every failure the register authors. */
 export type RecipeExplanationError =
-  | RecipeExplanationsFileError
   | RecipeExplanationNotAFailureError
   | RecipeExplanationInstantError
   | RecipeExplanationWordsRefusedError
@@ -148,17 +141,5 @@ export const RecipeExplanationErrors = {
     message:
       `the explanation is ${String(length)} characters, over the ${String(cap)} ` +
       "a row's subtitle holds: say it shorter, the raw record stays in the firing",
-  }),
-  explanationsFileUnreadable: ({ path, detail }: { path: string; detail: string }): RecipeExplanationsFileError => ({
-    code: "EXPLANATIONS_FILE_UNREADABLE",
-    detail,
-    message: `cannot read the failure explanations register ${path}: ${detail}`,
-    path,
-  }),
-  explanationsFileUnwritable: ({ path, detail }: { path: string; detail: string }): RecipeExplanationsFileError => ({
-    code: "EXPLANATIONS_FILE_UNWRITABLE",
-    detail,
-    message: `cannot append to the failure explanations register ${path}: ${detail}`,
-    path,
   }),
 } as const;

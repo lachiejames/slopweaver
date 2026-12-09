@@ -4,14 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { definitionFileDates, notesByActor } from "../../../automations/readOutputs.js";
+import { notesByActor } from "../../../automations/readOutputs.js";
 import { steersByRecipe } from "../../../automations/readSteers.js";
 import { handHomeFilePaths } from "../../../hand/registerHomeFiles.js";
 import { unwrap } from "../../../lib/result.js";
+import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { formRelayDraft } from "../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../talk/relayStore.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryRecipeDefinitionPort } from "../../recipeStore/definitionFake.js";
+import { dailyRow } from "../live/automation/recipeHome.js";
 
 const homes: string[] = [];
 
@@ -28,21 +31,21 @@ function freshHome(): string {
   return home;
 }
 
-describe("definitionFileDates", () => {
-  it("knows neither instant for a row file that is not there", () => {
-    expect(definitionFileDates({ file: "gone.json", home: freshHome() })).toEqual({ bornIso: null, editedIso: null });
-  });
-
-  it("reads when the row file was last written off the file itself", () => {
+describe("a row's dates", () => {
+  it("carries a retired row file's last write over as its row's updatedAt, so a card's edited instant survives the move", async () => {
     const home = freshHome();
     const directory = stateHomePaths({ home }).live.recipe.definitionsDir;
     mkdirSync(directory, { recursive: true });
-    const path = join(directory, "row.json");
-    writeFileSync(path, "{}");
+    const path = join(directory, "vulnfix-digest-acme-admin.json");
+    writeFileSync(path, JSON.stringify(dailyRow()));
     const edited = new Date("2026-10-02T09:00:00.000Z");
     utimesSync(path, edited, edited);
 
-    expect(definitionFileDates({ file: "row.json", home }).editedIso).toBe("2026-10-02T09:00:00.000Z");
+    const roster = unwrap(
+      await loadRecipeDefinitions({ board: null, definitions: memoryRecipeDefinitionPort(), home }),
+    );
+
+    expect(roster.rowDates.map((dates) => dates.updatedAt.toISOString())).toEqual(["2026-10-02T09:00:00.000Z"]);
   });
 });
 

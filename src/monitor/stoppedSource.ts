@@ -6,7 +6,9 @@
 import { ok } from "#lib/result.js";
 
 import type { HandRegisterPort } from "../hand/registerPort.js";
+import type { RecipeStorePorts } from "../live/automation/ports.js";
 import { liveRepairRows, readRepairTakes, repairingRows, repairingTakeIsos } from "../live/automation/repairTake.js";
+import type { RepairTakePort } from "../live/automation/repairTakePort.js";
 import { readSilentRecipeRows } from "../live/automation/silentRowReader.js";
 import type { SilentRow } from "../live/automation/silentRows.js";
 
@@ -14,6 +16,9 @@ import { evaluateCorpusSyncStopped, evaluateRecipeRepairing, evaluateRecipeStopp
 import { readClosedByOwner } from "./heldKeys.js";
 import { monitorDefinition } from "./registry.js";
 import type { MonitorId, MonitorReading } from "./types.js";
+
+/** One read of the stopped rows: the rows, or why the stamps would not read. */
+type SilentRowsRead = Awaited<ReturnType<typeof readSilentRecipeRows>>;
 
 /** One of the three monitors a stopped row can reach. */
 type StoppedMonitorId = "recipe-stopped" | "corpus-sync-stopped" | "recipe-repairing";
@@ -38,10 +43,19 @@ interface RepairsReading {
  *
  * @param home the Slopweaver home
  * @param stopped the recipe ids stopped this pass
+ * @param repairs the repairs register's port
  * @returns the taken map and any problem reading it
  */
-export function readRepairs({ home, stopped }: { home: string; stopped: ReadonlySet<string> }): RepairsReading {
-  const register = readRepairTakes({ home });
+export async function readRepairs({
+  home,
+  stopped,
+  repairs,
+}: {
+  home: string;
+  stopped: ReadonlySet<string>;
+  repairs: RepairTakePort;
+}): Promise<RepairsReading> {
+  const register = await readRepairTakes({ home, repairs });
   if (register.isErr()) {
     return { problem: register.error.message, taken: new Map(), takenIso: new Map() };
   }
@@ -113,7 +127,7 @@ function readStoppedRows({
   evaluate,
   repairs,
 }: {
-  reading: ReturnType<typeof readSilentRecipeRows>;
+  reading: SilentRowsRead;
   monitorId: StoppedMonitorId;
   evaluate: (options: {
     rows: readonly SilentRow[];
@@ -144,7 +158,7 @@ function readStoppedRowsTaken({
   monitorId,
   evaluate,
 }: {
-  reading: ReturnType<typeof readSilentRecipeRows>;
+  reading: SilentRowsRead;
   monitorId: StoppedMonitorId;
   evaluate: (rows: readonly SilentRow[]) => MonitorReading;
 }): MonitorReading {
@@ -173,29 +187,43 @@ function readStoppedRowsTaken({
  *
  * @param home the Slopweaver home
  * @param nowIso the instant the recipe calculus judges at
+ * @param recipe the recipe registers the rows and the repairs register are read from
  * @returns the two memoised reads
  */
-function memoisedStoppedReads({ home, nowIso }: { home: string; nowIso: string }): {
-  repairs: () => RepairsReading;
-  stopped: () => ReturnType<typeof readSilentRecipeRows>;
+function memoisedStoppedReads({
+  home,
+  nowIso,
+  recipe,
+}: {
+  home: string;
+  nowIso: string;
+  recipe: Pick<RecipeStorePorts, "definitionRuns" | "definitions" | "repairs" | "slotAttempts">;
+}): {
+  repairs: () => Promise<RepairsReading>;
+  stopped: () => Promise<SilentRowsRead>;
 } {
-  let stoppedRows: ReturnType<typeof readSilentRecipeRows> | undefined;
-  const stopped = (): ReturnType<typeof readSilentRecipeRows> => {
-    if (stoppedRows !== undefined) {
-      return stoppedRows;
+  let stoppedRows: Promise<SilentRowsRead> | undefined;
+  const stopped = (): Promise<SilentRowsRead> => {
+    if (stoppedRows === undefined) {
+      stoppedRows = readSilentRecipeRows({
+        definitionRuns: recipe.definitionRuns,
+        definitions: recipe.definitions,
+        home,
+        nowIso,
+        slotAttempts: recipe.slotAttempts,
+      });
     }
-    stoppedRows = readSilentRecipeRows({ home, nowIso });
     return stoppedRows;
   };
-  let repairsRead: RepairsReading | undefined;
-  const repairs = (): RepairsReading => {
-    if (repairsRead !== undefined) {
-      return repairsRead;
+  let repairsRead: Promise<RepairsReading> | undefined;
+  const repairs = (): Promise<RepairsReading> => {
+    if (repairsRead === undefined) {
+      repairsRead = stopped().then((rows) => {
+        // Stamps that will not read leave every stopped-row monitor unmeasurable, so no take is worth reading.
+        const ids = rows.isOk() ? rows.value.silent.map((row) => row.recipeId) : [];
+        return readRepairs({ home, repairs: recipe.repairs, stopped: new Set(ids) });
+      });
     }
-    const rows = stopped();
-    // Stamps that will not read leave every stopped-row monitor unmeasurable, so no take is worth reading.
-    const ids = rows.isOk() ? rows.value.silent.map((row) => row.recipeId) : [];
-    repairsRead = readRepairs({ home, stopped: new Set(ids) });
     return repairsRead;
   };
   return { repairs, stopped };
@@ -209,18 +237,21 @@ function memoisedStoppedReads({ home, nowIso }: { home: string; nowIso: string }
  * @param home the Slopweaver home
  * @param nowIso the instant the recipe calculus judges at
  * @param register the hand register's door, where the owner's closes are read
+ * @param recipe the recipe registers the rows and the repairs register are read from
  * @returns one read per stopped-row monitor
  */
 export function stoppedRowReads({
   home,
   nowIso,
   register,
+  recipe,
 }: {
   home: string;
   nowIso: string;
   register: HandRegisterPort;
+  recipe: Pick<RecipeStorePorts, "definitionRuns" | "definitions" | "repairs" | "slotAttempts">;
 }): readonly { readonly id: MonitorId; readonly read: () => Promise<MonitorReading> }[] {
-  const { repairs, stopped } = memoisedStoppedReads({ home, nowIso });
+  const { repairs, stopped } = memoisedStoppedReads({ home, nowIso, recipe });
   const entries: readonly {
     readonly id: StoppedMonitorId;
     readonly evaluate: (options: {
@@ -249,8 +280,8 @@ export function stoppedRowReads({
       return readStoppedRows({
         evaluate: (options) => evaluate({ ...options, closed: closed.value }),
         monitorId: id,
-        reading: stopped(),
-        repairs: repairs(),
+        reading: await stopped(),
+        repairs: await repairs(),
       });
     },
   }));

@@ -30,6 +30,8 @@ import { memoryFleetPort } from "../../../../fleetStoreFixture.js";
 import { recordingMonitorDeps } from "../../../../monitorDepsFixture.js";
 import { hostOverFake } from "../../../sessionHarness/fakeCmux.js";
 import { fakeResidue } from "./closeDoneFakeCmux.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
+import type { AskLifecyclePort } from "../../../../../live/ask/ports.js";
 
 /** Every fixture directory the file under test has minted, so its `afterEach(removeFixtureDirs)` can remove them. */
 const fixtureDirs: string[] = [];
@@ -179,6 +181,23 @@ function tableReader({
   };
 }
 
+const LEDGERS_BY_HOME = new Map<string, ReturnType<typeof inMemoryAskLedgers>>();
+
+/**
+ * The in-memory ask ledgers one fixture home shares between the case that seeds them and the sweep that reads them.
+ *
+ * @returns the ask lifecycle port for that home
+ */
+export function asksOf({ home }: { home: string }): AskLifecyclePort {
+  const known = LEDGERS_BY_HOME.get(home);
+  if (known !== undefined) {
+    return known.ledgers.asks;
+  }
+  const fresh = inMemoryAskLedgers();
+  LEDGERS_BY_HOME.set(home, fresh);
+  return fresh.ledgers.asks;
+}
+
 /**
  * The deps one sweep needs, over a fake client handed in as the cmux host surface production builds.
  *
@@ -188,6 +207,7 @@ function tableReader({
  *
  * @returns the sweep's deps.
  */
+
 export function deps({
   client,
   fixture,
@@ -231,6 +251,7 @@ export function deps({
 }): CloseDoneDeps {
   return {
     app,
+    asks: asksOf({ home: fixture.home }),
     client: hostOverFake({ client }),
     dryRun,
     fleet: fixture.fleet,

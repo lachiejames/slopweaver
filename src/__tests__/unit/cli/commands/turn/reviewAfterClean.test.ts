@@ -1,6 +1,7 @@
 /**
  * `reviewAfterCleanRefusal` — a round after a CLEAN one is refused with the code diff of the two answer files,
- * never booted. A real temp home, because the diff is read back from the reviewed-answer snapshot on disk.
+ * never booted. The diff is read back from the reviewed-answer snapshot the store holds (an in-memory fake here),
+ * and the refusal names the drop path that snapshot is materialised at.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { reviewAfterCleanRefusal } from "../../../../../cli/commands/turn/reviewAfterClean.js";
+import { unwrap } from "../../../../../lib/result.js";
+import type { TurnRecordPorts } from "../../../../../live/turn/ports.js";
 import { reviewPaths, writeReviewedAnswer } from "../../../../../live/turn/reviewStore.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const dirs: string[] = [];
 
@@ -24,22 +28,23 @@ const DIGEST = "sha256:" + "b".repeat(64);
 const REVIEWED = { body: ["the pool exhausted at 14:02"], lead: "The staging pool exhausted" };
 const TIDIED = { body: ["the pool exhausted at 14:02"], lead: "The staging pool ran out" };
 
-/** A home holding the answer round 1 reviewed, keyed by the digest its clean verdict bound. */
-function homeWithReviewedAnswer(): string {
+/** A home and its store holding the answer round 1 reviewed, keyed by the digest its clean verdict bound. */
+async function homeWithReviewedAnswer(): Promise<{ readonly home: string; readonly turnRecords: TurnRecordPorts }> {
   const home = mkdtempSync(join(tmpdir(), "slopweaver-after-clean-"));
   dirs.push(home);
-  writeReviewedAnswer({ answer: REVIEWED, askIdentity: ASK, digest: DIGEST, home });
-  return home;
+  const turnRecords = inMemoryTurnStores({ now: () => new Date("2026-09-15T00:00:00.000Z") }).stores.turnRecords;
+  unwrap(await writeReviewedAnswer({ answer: REVIEWED, askIdentity: ASK, digest: DIGEST, home, turnRecords }));
+  return { home, turnRecords };
 }
 
 describe("reviewAfterCleanRefusal", () => {
-  it("refuses a round after a clean one, naming what moved and the file to post", () => {
-    const home = homeWithReviewedAnswer();
-    const lines = reviewAfterCleanRefusal({
+  it("refuses a round after a clean one, naming what moved and the file to post", async () => {
+    const world = await homeWithReviewedAnswer();
+    const lines = await reviewAfterCleanRefusal({
+      ...world,
       answer: TIDIED,
       askIdentity: ASK,
       env: {},
-      home,
       inherited: { previousOutcome: "clean", round: 2, settledDigest: DIGEST },
     });
     const text = lines.join("\n");
@@ -47,49 +52,49 @@ describe("reviewAfterCleanRefusal", () => {
     expect(lines[0]).toBe(`round 1 of review for this ask came back CLEAN, bound to ${DIGEST}.`);
     expect(text).toContain("- `/lead` — changed");
     expect(text).toContain(
-      join(reviewPaths({ askIdentity: ASK, home }).dir, `answer-reviewed-sha256-${"b".repeat(64)}.json`),
+      join(unwrap(reviewPaths({ askIdentity: ASK, home: world.home })).dir, `answer-reviewed-sha256-${"b".repeat(64)}.json`),
     );
     expect(text).toContain("slopweaver turn review --answer blocked because the previous reviewer round");
     expect(text).toContain("SLOPWEAVER_ALLOW_REVIEW_AFTER_CLEAN=1");
   });
 
-  it("opens the round when the previous one was not clean", () => {
-    const home = homeWithReviewedAnswer();
+  it("opens the round when the previous one was not clean", async () => {
+    const world = await homeWithReviewedAnswer();
 
     expect(
-      reviewAfterCleanRefusal({
+      await reviewAfterCleanRefusal({
+        ...world,
         answer: TIDIED,
         askIdentity: ASK,
         env: {},
-        home,
         inherited: { previousOutcome: "broken", round: 2, settledDigest: DIGEST },
       }),
     ).toStrictEqual([]);
   });
 
-  it("opens round 1, which has no previous outcome", () => {
-    const home = homeWithReviewedAnswer();
+  it("opens round 1, which has no previous outcome", async () => {
+    const world = await homeWithReviewedAnswer();
 
     expect(
-      reviewAfterCleanRefusal({
+      await reviewAfterCleanRefusal({
+        ...world,
         answer: TIDIED,
         askIdentity: ASK,
         env: {},
-        home,
         inherited: { previousOutcome: undefined, round: 1, settledDigest: undefined },
       }),
     ).toStrictEqual([]);
   });
 
-  it("opens the round when the hatch is set — a low claim that is materially wrong", () => {
-    const home = homeWithReviewedAnswer();
+  it("opens the round when the hatch is set — a low claim that is materially wrong", async () => {
+    const world = await homeWithReviewedAnswer();
 
     expect(
-      reviewAfterCleanRefusal({
+      await reviewAfterCleanRefusal({
+        ...world,
         answer: TIDIED,
         askIdentity: ASK,
         env: { SLOPWEAVER_ALLOW_REVIEW_AFTER_CLEAN: "1" },
-        home,
         inherited: { previousOutcome: "clean", round: 2, settledDigest: DIGEST },
       }),
     ).toStrictEqual([]);

@@ -17,6 +17,7 @@ import type { MentionHandler } from "../../../live/listen/mention.js";
 import type { ListenScope } from "../../../live/listen/scope.js";
 import type { ListenLog, ResponderRefusalHandler } from "../../../live/listen/socket.js";
 import type { ListenerBeatWriter } from "../../../live/listen/supervise/beatWriter.js";
+import type { ListenerPorts } from "../../../live/listen/supervise/ports.js";
 import type { ResponderWhitelist } from "../../../live/listen/whitelist.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import { openSocketConnection } from "../../../live/listen/wire.js";
@@ -137,8 +138,9 @@ export async function buildLiveListenDeps({
   heartbeatArmId,
   home,
   json,
+  ports,
   progressLog,
-  queuePath,
+  queue,
   responderHatchOpen,
   scope,
   supervisor,
@@ -153,8 +155,9 @@ export async function buildLiveListenDeps({
   heartbeatArmId: string | undefined;
   home: string;
   json: boolean;
+  ports: ListenerPorts;
   progressLog: ListenLog;
-  queuePath: string | undefined;
+  queue: boolean;
   responderHatchOpen: () => boolean;
   scope: ListenScope;
   supervisor: SupervisorSession | undefined;
@@ -167,18 +170,19 @@ export async function buildLiveListenDeps({
     allowMultipleConnections,
     beat,
     handler: capturingHandler({
+      captures: ports.captures,
       deadlineMode,
       emit,
       follow,
       home,
       json,
       log: progressLog,
-      queuePath,
+      queue,
       supervisor,
       transport,
     }),
     log: progressLog,
-    onHello: liveHelloRecorder({ armId: heartbeatArmId, home, progressLog }),
+    onHello: liveHelloRecorder({ armId: heartbeatArmId, connections: ports.connections, home, progressLog }),
     refuseResponder: liveRefusalHandler({ home, progressLog, responderWhitelist, transport }),
     responderHatchOpen,
     responderWhitelist,

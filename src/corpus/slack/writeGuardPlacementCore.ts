@@ -38,7 +38,7 @@ export interface PlacementGuardSeams {
   /** Every raw message in one thread, root included. */
   readonly readThread: (args: { channel: string; threadTs: string }) => Promise<Result<readonly unknown[], string>>;
   /** Append one journal row; an `Err` carries why it could not be written. */
-  readonly appendRow: (args: { row: PlacementJournalRow }) => Result<void, string>;
+  readonly appendRow: (args: { row: PlacementJournalRow }) => Promise<Result<void, string>> | Result<void, string>;
   readonly nowIso: () => string;
   /** Wait between read-back attempts; a test passes one that returns at once. */
   readonly pause: (args: { ms: number }) => Promise<void>;
@@ -188,8 +188,14 @@ export async function unreadRootOf<A>({
 }
 
 /** Append a row, answering a failure as text rather than a throw. */
-function journal({ seams, row }: { seams: PlacementGuardSeams; row: PlacementJournalRow }): string | undefined {
-  const written = seams.appendRow({ row });
+async function journal({
+  seams,
+  row,
+}: {
+  seams: PlacementGuardSeams;
+  row: PlacementJournalRow;
+}): Promise<string | undefined> {
+  const written = await seams.appendRow({ row });
   return written.isErr() ? `placement journal unwritable: ${written.error}` : undefined;
 }
 
@@ -206,7 +212,7 @@ function threadRootOf({ read }: { read: ReadSlackMessage | undefined }): string 
  *
  * @returns the standing message, carrying its placement report
  */
-export function finish<A>({
+export async function finish<A>({
   settling,
   outcome,
   final,
@@ -223,7 +229,7 @@ export function finish<A>({
     readonly userId: string | undefined;
     readonly threadRoot: string | undefined;
   };
-}): PostedMessage {
+}): Promise<PostedMessage> {
   const known =
     read === undefined ? unread : { botId: read.botId, threadRoot: threadRootOf({ read }), userId: read.userId };
   const row: PlacementJournalRow = {
@@ -239,7 +245,7 @@ export function finish<A>({
     tsIso: settling.seams.nowIso(),
     userId: known?.userId,
   };
-  const journalFailure = journal({ row, seams: settling.seams });
+  const journalFailure = await journal({ row, seams: settling.seams });
   const placement: PlacementReport = journalFailure === undefined ? { outcome } : { journalFailure, outcome };
   return { channel: final.channel, placement, ts: final.ts };
 }
@@ -249,7 +255,7 @@ export function finish<A>({
  *
  * @returns the standing message, settled `repair-failed`
  */
-export function repairFailed<A>({
+export async function repairFailed<A>({
   settling,
   standing,
   read,
@@ -261,7 +267,7 @@ export function repairFailed<A>({
   read: ReadSlackMessage | undefined;
   reason: RepairFailure;
   detail: string;
-}): PostedMessage {
+}): Promise<PostedMessage> {
   return finish({
     final: standing,
     outcome: { detail, kind: "repair-failed", posted: standing, reason },
@@ -275,7 +281,7 @@ export function repairFailed<A>({
  *
  * @returns why the row could not be written, or `undefined` once it was
  */
-export function intend<A>({
+export async function intend<A>({
   settling,
   posted,
   act,
@@ -287,8 +293,8 @@ export function intend<A>({
   act: PlacementRepairAct;
   engagement: readonly string[];
   detail: string;
-}): string | undefined {
-  return journal({
+}): Promise<string | undefined> {
+  return await journal({
     row: {
       act,
       detail,

@@ -5,19 +5,19 @@
 
 /** The lines both directions share, after their own head line. */
 const SWITCH_USAGE_BODY =
-  "  The ONE key written is the row's `enabled`, under the definition hold lock, in its canonical\n" +
-  "  $SLOPWEAVER_HOME/live/recipe/definitions/<recipeId>.json; every other key is written back as the file\n" +
-  "  parsed, never re-derived, though the file is re-indented. The change is printed before it is written, and each switch appends one line, with the anchor,\n" +
-  "  their words and why, to $SLOPWEAVER_HOME/live/recipe/switches.jsonl. A row already in that state\n" +
+  "  The ONE key written is the row's `enabled`, under the definition hold lock, by one compare-and-set on\n" +
+  "  the store's `recipe-definitions` row; every other key is written back as the row parsed, never re-derived.\n" +
+  "  The change is printed before it is written, and each switch appends one line, with the anchor,\n" +
+  "  their words and why, to the store's `recipe-switches` journal. A row already in that state\n" +
   "  changes nothing and journals nothing. Another home is untouched.\n" +
   "  --anchor   a talk:, call:, talk-call: or transcript: anchor (`slopweaver profile words` prints them)\n" +
   "  --words    their words, byte for byte as the record at --anchor holds them\n" +
   "  --why      why the row is switched, in a sentence they can react to\n" +
   "  --dry-run  print the change and write nothing\n" +
   "  --home     the state home to switch in, instead of $SLOPWEAVER_HOME\n" +
-  "  Refused for a row with no definition, a definition this build will not read, a row standing in another\n" +
-  "  file, a file holding a value JSON cannot write back as it parsed (`-0`, a number past double range),\n" +
-  "  and a RETIRED row, which only undoing its retirement gives back.";
+  "  Refused for a row with no definition, a definition this build will not read, a row holding a value\n" +
+  "  JSON cannot write back as it parsed (`-0`, a number past double range), a row another writer moved\n" +
+  "  since it was read, and a RETIRED row, which only undoing its retirement gives back.";
 
 export const RECIPE_ENABLE_USAGE =
   "usage: slopweaver automation enable <recipeId> --anchor <their-words anchor> --words <their exact words>\n" +

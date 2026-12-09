@@ -16,8 +16,9 @@ import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import { isIgnoredAsk } from "../../../live/ask/ignore.js";
 import { appendIgnoredAsk, currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
+import { type IgnoreLedgerPort, type SlackAskLedgers, slackAskLedgers } from "../../../live/ask/ports.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { str, TURN_IGNORE_FLAG_SPEC } from "./core.js";
@@ -45,36 +46,65 @@ export function parseTurnIgnoreArgs({ rest }: { rest: readonly string[] }): Resu
  * `turn ignore-conversation --remove` — a lift corrects no indicator, it only changes what the next entrance
  * reads. An ask that is not currently ignored gets no line, so the log never records a lift of nothing.
  */
-function liftIgnore({
+async function liftIgnore({
   channel,
   home,
+  ignoredAsks,
   messageTs,
   reason,
 }: {
   channel: string;
   home: string;
+  ignoredAsks: IgnoreLedgerPort;
   messageTs: string;
   reason: string;
-}): number {
-  if (!isIgnoredAsk({ askIdentity: { channel, messageTs }, ignored: currentlyIgnoredAsks({ home }) })) {
+}): Promise<number> {
+  const ignored = await currentlyIgnoredAsks({ home, ignoredAsks });
+  if (ignored.isErr()) {
+    logger.error({ msg: `turn ignore: ${ignored.error.message}` });
+    return EXIT_ERROR;
+  }
+  if (!isIgnoredAsk({ askIdentity: { channel, messageTs }, ignored: ignored.value })) {
     logger.out({ line: `${channel}/${messageTs} is not permanently ignored — nothing to lift` });
     return EXIT_EXPECTED_EMPTY;
   }
-  appendIgnoredAsk({
+  const appended = await appendIgnoredAsk({
     entry: { channel, ignoredAtIso: new Date().toISOString(), kind: "unignore", messageTs, reason, schemaVersion: 1 },
     home,
+    ignoredAsks,
   });
+  if (appended.isErr()) {
+    logger.error({ msg: `turn ignore: ${appended.error.message}` });
+    return EXIT_ERROR;
+  }
   logger.out({ line: `no longer permanently ignoring ${channel}/${messageTs} — ${reason}` });
   return EXIT_OK;
 }
 
 /**
- * Run the ignore verb.
+ * Run the ignore verb over the production ask ledgers — the composition root.
  *
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export async function runTurnIgnore(argv: readonly string[]): Promise<number> {
+export function runTurnIgnore(argv: readonly string[]): Promise<number> {
+  return runTurnIgnoreWith({ argv, askLedgers: slackAskLedgers() });
+}
+
+/**
+ * Run the ignore verb over injected ask ledgers, so a test reaches no store.
+ *
+ * @param argv the FULL process argv, as {@link runTurnIgnore} receives it
+ * @param askLedgers the ask ledgers: the ignore registry it writes and the lifecycle its indicator settle reads
+ * @returns the process exit code
+ */
+export async function runTurnIgnoreWith({
+  argv,
+  askLedgers,
+}: {
+  argv: readonly string[];
+  askLedgers: SlackAskLedgers;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_IGNORE_USAGE });
@@ -106,15 +136,21 @@ export async function runTurnIgnore(argv: readonly string[]): Promise<number> {
   }
   const home = resolveHome({ named: str({ key: "home", values }) });
   if (values["remove"] === true) {
-    return liftIgnore({ channel, home, messageTs, reason });
+    return liftIgnore({ channel, home, ignoredAsks: askLedgers.ignoredAsks, messageTs, reason });
   }
-  appendIgnoredAsk({
+  const appended = await appendIgnoredAsk({
     entry: { channel, ignoredAtIso: new Date().toISOString(), messageTs, reason, schemaVersion: 1 },
     home,
+    ignoredAsks: askLedgers.ignoredAsks,
   });
+  if (appended.isErr()) {
+    logger.error({ msg: `turn ignore: ${appended.error.message}` });
+    return EXIT_ERROR;
+  }
   // The registry write comes FIRST and is what the exit code reports: the entrance gate must hold even if
   // every Slack call below fails, and an unsettled indicator is a courtesy this verb states rather than dies on.
   await settleIgnoredAskIndicators({
+    asks: askLedgers.asks,
     channel,
     home,
     messageTs,

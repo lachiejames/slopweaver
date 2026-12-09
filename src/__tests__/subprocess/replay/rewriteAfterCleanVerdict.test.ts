@@ -53,11 +53,15 @@ import { MAX_REVIEW_HOLD_HOURS } from "../../../live/turn/leaseJudgement.js";
 import { answerDigestOf } from "../../../live/turn/poster.js";
 import type { ReviewRecord } from "../../../live/turn/review.js";
 import { reviewPaths, writeReview } from "../../../live/turn/reviewStore.js";
+import type { AnswerEditedRow } from "../../../live/turn/turnJournal.js";
 import { readTurnJournal } from "../../../live/turn/turnJournalStore.js";
-import { turnMarkerPath } from "../../../live/turn/turnMarkerStore.js";
+import { legacyTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
+import { askKeyOf } from "../../../live/turn/turnRecordStore.js";
 import { parseAnswerArm } from "../../../outbound/assistant/answerForm.js";
+import { RUNTIME_ROOT_VAR } from "../../../stateRuntime.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayRemoveTurnMarker, replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -126,6 +130,9 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
         CMUX_SOCKET_PATH: join(workspace, "no-such-cmux.sock"),
         HOME: workspace,
         PATH: process.env["PATH"]!,
+        // The verdict a case stages sits in the review's DROP, under the runtime directory; the child has to
+        // resolve the same one this process wrote it into, or it reads a reviewer still mid-verdict.
+        [RUNTIME_ROOT_VAR]: process.env[RUNTIME_ROOT_VAR]!,
       },
       maxBuffer: 8 * 1024 * 1024,
     });
@@ -189,7 +196,9 @@ function materialiseAtDispatch({ into }: { into: string }): {
     messageTs: manifest.ask.messageTs,
     threadTs: manifest.ask.threadTs,
   };
-  const markerPath = turnMarkerPath({ askIdentity, home: into });
+  // The marker is still the retired file here: the store imports it on the first operation, so removing the file
+  // BEFORE any verb runs is removing it from the store's starting state, and the fixture itself is untouched.
+  const markerPath = join(legacyTurnLayout({ home: into }).turnMarkers, `${askKeyOf({ identity: askIdentity })}.json`);
   if (existsSync(markerPath)) {
     rmSync(markerPath);
   }
@@ -230,7 +239,7 @@ const AUTHOR_SESSION = "author claude-code session fixture-worker";
  * @param unresolvedHighImpact a `clean` verdict that still leaves a `high`-impact claim unsupported — the
  *   shape the door refuses as `ANSWER_CLAIM_UNRESOLVED` while its outcome reads clean
  */
-function stageReviewRound({
+async function stageReviewRound({
   answerDigest,
   answerPath,
   askIdentity,
@@ -244,8 +253,8 @@ function stageReviewRound({
   outcome: ReviewVerdict["outcome"];
   round: number;
   unresolvedHighImpact?: boolean;
-}): string {
-  const paths = reviewPaths({ askIdentity, home });
+}): Promise<string> {
+  const paths = unwrap(reviewPaths({ askIdentity, home }));
   const record: ReviewRecord = {
     ...askIdentity,
     answerDigest,
@@ -260,7 +269,14 @@ function stageReviewRound({
     spawnedAt: ROUND_SPAWNED_AT,
     verdictPath: paths.verdict,
   };
-  writeReview({ home, packet: "the packet this lane does not read", record });
+  unwrap(
+    await writeReview({
+      home,
+      packet: "the packet this lane does not read",
+      record,
+      turnRecords: replayStores().turnRecords,
+    }),
+  );
   const verdict: ReviewVerdict = {
     answerDigest,
     authorSession: AUTHOR_SESSION,
@@ -293,6 +309,16 @@ function stageReviewRound({
 function digestOfAnswerOnDisk({ answerPath }: { answerPath: string }): string {
   const raw: unknown = JSON.parse(readFileSync(answerPath, "utf8"));
   return answerDigestOf({ answer: unwrap(parseAnswerArm({ context: bareRefContext({ home }), raw })) });
+}
+
+/**
+ * The ask's answer-edit journal, read through the store the home selects.
+ *
+ * @param askIdentity the frozen ask
+ * @returns every row, in order
+ */
+async function journalOf({ askIdentity }: { askIdentity: AskIdentity }): Promise<readonly AnswerEditedRow[]> {
+  return unwrap(await readTurnJournal({ askIdentity, home, turnRecords: replayStores().turnRecords }));
 }
 
 /**
@@ -332,8 +358,17 @@ function validateAnswer({
   return { output: `${result.stdout}${result.stderr}`, status: result.status };
 }
 
-describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
-  it("froze the state BEFORE the defect fired — a live lease, and none of the endings it wrote", () => {
+describe.skipIf(replayStoreAbsent())("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
+  const lane = replayStoreLane({ prefix: "rewrite_after_clean" });
+
+  /** The fixture at its dispatch, with a fresh store selected for the home. */
+  const atDispatch = async (): Promise<ReturnType<typeof materialiseAtDispatch>> => {
+    const materialised = materialiseAtDispatch({ into: home });
+    await lane.select({ home });
+    return materialised;
+  };
+
+  it("froze the state BEFORE the defect fired — a live lease, and none of the endings it wrote", async () => {
     const manifest = materialiseFixture({ into: home, slug: SLUG });
     expect(manifest.through).toBe("dispatched");
     expect(manifest.withheldEventKinds).toEqual(["failed", "answered"]);
@@ -347,12 +382,12 @@ describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
     ]);
   });
 
-  it("refuses the rewrite that discarded the clean verdict, naming the round, the rule and the cost", () => {
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+  it("refuses the rewrite that discarded the clean verdict, naming the round, the rule and the cost", async () => {
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     expect(validateAnswer({ answer: CONVERGED_ANSWER, answerPath, dispatchId, editReason: undefined }).status).toBe(0);
     const digest = digestOfAnswerOnDisk({ answerPath });
-    stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
+    await stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
 
     const rewritten = validateAnswer({ answer: REWRITTEN_ANSWER, answerPath, dispatchId, editReason: undefined });
 
@@ -361,15 +396,15 @@ describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
     expect(rewritten.output).toContain("a new digest needs a new verdict");
     expect(rewritten.output).toContain("this edit costs another review round");
     // Nothing was journalled: a refused edit is not an edit.
-    expect(readTurnJournal({ askIdentity, home })).toEqual([]);
+    expect((await journalOf({ askIdentity }))).toEqual([]);
   });
 
-  it("lets the same rewrite through once its author says why, and journals the reason", () => {
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+  it("lets the same rewrite through once its author says why, and journals the reason", async () => {
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     validateAnswer({ answer: CONVERGED_ANSWER, answerPath, dispatchId, editReason: undefined });
     const digest = digestOfAnswerOnDisk({ answerPath });
-    stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
+    await stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
 
     const rewritten = validateAnswer({
       answer: REWRITTEN_ANSWER,
@@ -380,7 +415,7 @@ describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
 
     expect(rewritten.status).toBe(0);
     expect(rewritten.output).toContain("SLOPWEAVER_TURN_READY");
-    const journal = readTurnJournal({ askIdentity, home });
+    const journal = (await journalOf({ askIdentity }));
     expect(journal.length).toBe(1);
     const row = journal[0]!;
     expect(row.kind).toBe("answer-edited");
@@ -392,37 +427,37 @@ describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
     });
   });
 
-  it("leaves the fix-and-re-review path a BROKEN verdict opens completely free", () => {
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+  it("leaves the fix-and-re-review path a BROKEN verdict opens completely free", async () => {
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     validateAnswer({ answer: CONVERGED_ANSWER, answerPath, dispatchId, editReason: undefined });
     const digest = digestOfAnswerOnDisk({ answerPath });
-    stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "broken", round: 5 });
+    await stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "broken", round: 5 });
 
     const fixed = validateAnswer({ answer: REWRITTEN_ANSWER, answerPath, dispatchId, editReason: undefined });
 
     expect(fixed.status).toBe(0);
     expect(fixed.output).toContain("SLOPWEAVER_TURN_READY");
-    expect(readTurnJournal({ askIdentity, home })).toEqual([]);
+    expect((await journalOf({ askIdentity }))).toEqual([]);
   });
 
-  it("abandons the turn at the dispatched lease when no review ever held the clock", () => {
-    materialiseAtDispatch({ into: home });
+  it("abandons the turn at the dispatched lease when no review ever held the clock", async () => {
+    await atDispatch();
     const swept = runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", PAST_THE_LEASE, "--home", home] });
     expect(`${swept.stdout}${swept.stderr}`).toContain(SWEEP_EXPIRED);
   });
 
-  it("holds the clock at the same instant once a clean verdict binds to the answer in hand", () => {
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+  it("holds the clock at the same instant once a clean verdict binds to the answer in hand", async () => {
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     validateAnswer({ answer: CONVERGED_ANSWER, answerPath, dispatchId, editReason: undefined });
     const digest = digestOfAnswerOnDisk({ answerPath });
-    stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
+    await stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
 
     // Drop the READY marker the validate wrote: the sweep reports a finished worker BEFORE the lease gets a
     // say, so leaving it there would make this pass whatever the lease said. What is under test is the lease
     // arm alone, at the exact instant the previous test proves expires it.
-    rmSync(turnMarkerPath({ askIdentity, home }));
+    await replayRemoveTurnMarker({ home, identity: askIdentity });
 
     const swept = runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", PAST_THE_LEASE, "--home", home] });
     const output = `${swept.stdout}${swept.stderr}`;
@@ -433,19 +468,19 @@ describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
     expect(output).toContain(SWEEP_STILL_WORKING);
   });
 
-  it("keeps the turn alive once a rewrite has made that verdict stale — the review round is still OPEN", () => {
+  it("keeps the turn alive once a rewrite has made that verdict stale — the review round is still OPEN", async () => {
     // The incident's own shape: the round-3 verdict was sendable, the worker rewrote anyway, and the sweep
     // was left judging a turn with no usable verdict against a lease it had already outrun. That used to
     // report `lease-expired` — and the real turn's answer posted 55 minutes after the
     // clock killed it, which is what says the lease was wrong rather than the worker. The record is still
     // open here, so the hold that survives is the BETWEEN-ROUNDS one, capped rather than unbounded.
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     validateAnswer({ answer: CONVERGED_ANSWER, answerPath, dispatchId, editReason: undefined });
     const digest = digestOfAnswerOnDisk({ answerPath });
-    stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
+    await stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
     validateAnswer({ answer: REWRITTEN_ANSWER, answerPath, dispatchId, editReason: "a low-impact note, tidied" });
-    rmSync(turnMarkerPath({ askIdentity, home }));
+    await replayRemoveTurnMarker({ home, identity: askIdentity });
 
     const swept = runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", PAST_THE_LEASE, "--home", home] });
     const output = `${swept.stdout}${swept.stderr}`;
@@ -453,16 +488,16 @@ describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
     expect(output).toContain(SWEEP_STILL_WORKING);
   });
 
-  it("hands that same turn back to the clock once the round's own cap has run out", () => {
+  it("hands that same turn back to the clock once the round's own cap has run out", async () => {
     // The falsifiable half of the case above: the between-rounds hold is a cap, not a second lease, so at an
     // instant past `spawnedAt + MAX_REVIEW_HOLD_HOURS` the identical world expires.
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     validateAnswer({ answer: CONVERGED_ANSWER, answerPath, dispatchId, editReason: undefined });
     const digest = digestOfAnswerOnDisk({ answerPath });
-    stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
+    await stageReviewRound({ answerDigest: digest, answerPath, askIdentity, outcome: "clean", round: 3 });
     validateAnswer({ answer: REWRITTEN_ANSWER, answerPath, dispatchId, editReason: "a low-impact note, tidied" });
-    rmSync(turnMarkerPath({ askIdentity, home }));
+    await replayRemoveTurnMarker({ home, identity: askIdentity });
 
     const swept = runSlopweaver({
       args: ["turn", "dispatch", "--sweep", "--now", PAST_THE_REVIEW_HOLD_CAP, "--home", home],
@@ -470,18 +505,18 @@ describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
     expect(`${swept.stdout}${swept.stderr}`).toContain(SWEEP_EXPIRED);
   });
 
-  it("CAPS a CLEAN verdict the door would still refuse for an unresolved claim — no unbounded hold", () => {
+  it("CAPS a CLEAN verdict the door would still refuse for an unresolved claim — no unbounded hold", async () => {
     // The usable-verdict hold is the one branch `MAX_REVIEW_HOLD_HOURS` does not bound, so a verdict that
     // reads clean but carries an unresolved `high`-impact claim would hold the lease open forever on an
     // answer no door would take. `verdictIsSendable` is the door's own bar, which is why the sweep asks it.
     // What such a verdict still earns is the CAPPED between-rounds hold — its review record is open and the
     // worker's next move is to resolve the claim — so the witness that the unbounded branch did not fire is
     // the expiry at the cap, asserted below.
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     validateAnswer({ answer: CONVERGED_ANSWER, answerPath, dispatchId, editReason: undefined });
     const digest = digestOfAnswerOnDisk({ answerPath });
-    const verdictPath = stageReviewRound({
+    const verdictPath = await stageReviewRound({
       answerDigest: digest,
       answerPath,
       askIdentity,
@@ -495,7 +530,7 @@ describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
     expect(answerQualityFindings({ answerDigest: digest, verdict }).map((finding) => finding.code)).toEqual([
       "ANSWER_CLAIM_UNRESOLVED",
     ]);
-    rmSync(turnMarkerPath({ askIdentity, home }));
+    await replayRemoveTurnMarker({ home, identity: askIdentity });
 
     const held = runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", PAST_THE_LEASE, "--home", home] });
     expect(`${held.stdout}${held.stderr}`).toContain(HELD_BETWEEN_ROUNDS);
@@ -506,16 +541,16 @@ describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
     expect(`${capped.stdout}${capped.stderr}`).toContain(SWEEP_EXPIRED);
   });
 
-  it("leaves a permitted rewrite's verdict STALE — the door's refusal is untouched by any of this", () => {
+  it("leaves a permitted rewrite's verdict STALE — the door's refusal is untouched by any of this", async () => {
     // The door itself cannot be driven here: `turn answer` refuses for want of a Slack bot token long before
     // any gate runs, and giving this lane a token would make it post. So the assertion is the door's OWN
     // predicate, run over the two files the replay actually produced. Its refusal codes are covered directly
     // in `unit/admit/answerQualityGate.test.ts`.
-    const { askIdentity, dispatchId } = materialiseAtDispatch({ into: home });
+    const { askIdentity, dispatchId } = await atDispatch();
     const answerPath = join(home, "answer.json");
     validateAnswer({ answer: CONVERGED_ANSWER, answerPath, dispatchId, editReason: undefined });
     const digest = digestOfAnswerOnDisk({ answerPath });
-    const verdictPath = stageReviewRound({
+    const verdictPath = await stageReviewRound({
       answerDigest: digest,
       answerPath,
       askIdentity,

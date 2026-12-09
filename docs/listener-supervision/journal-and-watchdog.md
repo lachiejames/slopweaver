@@ -2,7 +2,7 @@
 
 Part of [Listener supervision](../listener-supervision.md).
 
-`$SLOPWEAVER_HOME/live/listener/arms.jsonl`, append-only and fsync'd per line, so a kill that takes the whole
+The arm journal is the store's `listener-arms` ledger, append-only, one row per line (imported once from the retired `live/listener/arms.jsonl`), so a kill that takes the whole
 process tree cannot take the last entry with it:
 
 ```jsonl

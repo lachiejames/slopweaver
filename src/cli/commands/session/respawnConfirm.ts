@@ -13,7 +13,7 @@
  */
 import { realpathSync } from "node:fs";
 
-import { publishSupervisorEvent } from "../../../events/store.js";
+import { publishSupervisorEvent, type SupervisorEventPort } from "../../../events/store.js";
 import { logger } from "../../../lib/logger.js";
 import { currentLiveness } from "../../../live/listen/supervise/currentLiveness.js";
 import type { ListenerLiveness } from "../../../live/listen/supervise/liveness.js";
@@ -135,6 +135,7 @@ function answerConfirmedRecord({
  * window in which a later boot's record could be overwritten with this one. A stamp that fails
  * publishes nothing and exits {@link EXIT_ERROR}: an unstamped record is not a confirmation.
  *
+ * @param events the supervisor stream `respawned` is published on
  * @param home the resolved state home
  * @param nowMs the current instant, epoch milliseconds
  * @param record the pending record this confirmation is for
@@ -142,19 +143,21 @@ function answerConfirmedRecord({
  * @param confirmed the arm and pid the verdict confirmed
  * @returns the exit code; a failed publish after a landed stamp is reported, never turned into a refusal
  */
-function publishConfirmation({
+async function publishConfirmation({
+  events,
   home,
   nowMs,
   record,
   successorTree,
   confirmed,
 }: {
+  readonly events: SupervisorEventPort;
   readonly home: string;
   readonly nowMs: number;
   readonly record: PendingLoopRespawn;
   readonly successorTree: string;
   readonly confirmed: { readonly armId: string; readonly pid: number; readonly why: string };
-}): number {
+}): Promise<number> {
   const atIso = new Date(nowMs).toISOString();
   const written = writePendingLoopRespawn({
     home,
@@ -164,13 +167,14 @@ function publishConfirmation({
     logger.error({ msg: `${PREFIX}: ${written.error.join("; ")} — the confirmation was not recorded. Not respawned.` });
     return EXIT_ERROR;
   }
-  const failure = publishSupervisorEvent({
+  const failure = await publishSupervisorEvent({
     event: standingRespawnedEvent({
       atIso,
       detail: `${record.successor} confirmed its own listener: arm ${confirmed.armId} (pid ${String(confirmed.pid)}) live from ${successorTree}`,
       head: productionStandingInspectDeps().git({ args: ["rev-parse", "--short", "HEAD"], cwd: successorTree }),
       session: LOOP_SESSION,
     }),
+    events,
     home,
   });
   if (failure !== undefined) {
@@ -189,11 +193,20 @@ function publishConfirmation({
  * {@link EXIT_EXPECTED_EMPTY} — a diagnostic that found the answer "not yet", which is what a script polling for
  * the handover should read.
  *
+ * @param events the supervisor stream `respawned` is published on
  * @param home the resolved state home
  * @param nowMs the current instant, epoch milliseconds
  * @returns the exit code
  */
-export function confirmLoopRespawn({ home, nowMs }: { readonly home: string; readonly nowMs: number }): number {
+export async function confirmLoopRespawn({
+  events,
+  home,
+  nowMs,
+}: {
+  readonly events: SupervisorEventPort;
+  readonly home: string;
+  readonly nowMs: number;
+}): Promise<number> {
   const pending = readPendingLoopRespawn({ home });
   if (pending.isErr()) {
     logger.error({ msg: `${PREFIX}: ${pending.error.join("; ")}` });
@@ -225,5 +238,5 @@ export function confirmLoopRespawn({ home, nowMs }: { readonly home: string; rea
   if (bootSuperseded({ home, judgedArmId: verdict.armId, record })) {
     return EXIT_EXPECTED_EMPTY;
   }
-  return publishConfirmation({ confirmed: verdict, home, nowMs, record, successorTree });
+  return publishConfirmation({ confirmed: verdict, events, home, nowMs, record, successorTree });
 }

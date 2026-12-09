@@ -10,6 +10,7 @@ import type { StructureHydrationResult } from "../../../../../cli/commands/refre
 import type { SourceIngestJob } from "../../../../../corpus/ingestJob.js";
 import type { CorpusRecord, ExportWindow } from "../../../../../corpus/types.js";
 import { ok } from "../../../../../lib/result.js";
+import { inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
 
 /**
  * A no-op source job (its `run` is never reached — `ingestSources` is faked).
@@ -140,6 +141,7 @@ export function fakeDeps({ withHydration, deriveOk }: { withHydration: boolean; 
       return ok(stubJob({ source: "github", window: window }));
     },
     buildSourceJob: ({ window }) => stubJob({ source: "slack", window: window }),
+    events: inMemorySupervisorEvents().port,
     home: () => "/home",
     ingestSources: async () => ok([]),
     nowDate: () => new Date("2026-07-20T00:00:00.000Z"),

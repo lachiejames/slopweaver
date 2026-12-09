@@ -70,7 +70,7 @@ window cost more than the thing it watches.
 **The scheduled row lives in the IN-REPO definition store**, which is call 3:
 `$SLOPWEAVER_HOME/live/recipe/definitions`. `slopweaver automation run-due` is its executor — it loads the store, decides
 due-ness from each row's cron `cadence` against the WATERMARK — the last cadence slot a run covered — in
-`live/recipe/definition-runs.json`, and runs each due
+the store's `recipe-definition-runs` register (`live/automation/definitionRunPort.ts`), and runs each due
 `verb-run` row's verb in a child of the same CLI, through `cli/main.ts`, awaiting it before the next row
 (`cli/commands/automation/runDueVerbProcess.ts`). Three more kinds ride it:
 `alert-summary` and `datadog-alert-digest`, each a read leg whose form the door-routed `slack post` sends,

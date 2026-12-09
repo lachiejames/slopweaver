@@ -84,20 +84,16 @@ export type InvestigateError =
   | InvestigateReportUnreadableError;
 
 /**
- * Where a row's own definition file sits, RELATIVE to the state home.
+ * Where a row's own definition is stored: its key in the store's `recipe-definitions` register.
  *
- * Relative rather than absolute because this module is pure and holds no `home` — and a relative path is
- * enough to act on, which is the whole point. A blocked refusal that does not say why is not helpful to an
- * agent: humans and agents both need information. A refusal telling a reader to edit "the row's own definition file" without naming it makes
- * them read `stateHome.ts` to act on their own dead-letter row, which a review pass found by asking what a
- * cold reader could actually do with the sentence.
- *
- * The segments mirror `stateHome.ts`'s `live.recipe.definitionsDir`, which is the one authority; they are
- * restated here rather than imported because importing the whole state-home resolver into a pure module to
- * build one display string would be the larger wrong.
+ * A blocked refusal that does not say why is not helpful to an agent: humans and agents both need information. A
+ * refusal telling a reader to edit "the row's own definition" without naming it makes them hunt for it to act on
+ * their own dead-letter row, which a review pass found by asking what a cold reader could actually do with the
+ * sentence. The spelling is `./failureHoldStore.ts`'s `definitionRowLabel`, restated rather than imported to keep
+ * this module free of the store.
  */
 function definitionPathOf({ recipeId }: { readonly recipeId: string }): string {
-  return `live/recipe/definitions/${recipeId}.json`;
+  return `recipe-definitions/${recipeId}`;
 }
 
 /**
@@ -137,8 +133,8 @@ function promptChannelMessage({
     `recipe '${recipeId}' would ask its question in ${channel}, which is not the configured prompt ` +
     `conversation ${promptChannel}. An automation's question is the bot's own instructions, and a team ` +
     "reading them is a team reading what the bot was told to do. " +
-    `Set \`params.channel\` to ${promptChannel} in ${where} under your state ` +
-    `home, and put ${channel} in \`params.postTo\` so the finished card still lands there. There is ` +
+    `Set \`params.channel\` to ${promptChannel} in the store's ${where} row, ` +
+    `and put ${channel} in \`params.postTo\` so the finished card still lands there. There is ` +
     "deliberately NO override, because one would be a documented way to do the thing this refuses"
   );
 }
@@ -161,7 +157,7 @@ export const InvestigateErrors = {
     message:
       `recipe '${recipeId}' cannot ask its question as one automation prompt: ${issues.join("; ")} — the ` +
       "opening message is the ask's own address, so it is asked in full or not at all. The question is row " +
-      `state, so shorten \`params.question\` in ${definitionPathOf({ recipeId })} under your state home`,
+      `state, so shorten \`params.question\` in the store's ${definitionPathOf({ recipeId })} row`,
     recipeId,
   }),
   promptChannelPublic: ({
@@ -226,8 +222,8 @@ export const InvestigateErrors = {
     issues,
     message:
       `recipe '${recipeId}' asks a question the above-the-fold gate refuses: ${issues.join("; ")} — the ` +
-      `question is row state, so rewrite \`params.question\` in ${definitionPathOf({ recipeId })} under your ` +
-      "state home. A wording the door refuses is refused at every firing, not once. For one deliberate " +
+      `question is row state, so rewrite \`params.question\` in the store's ${definitionPathOf({ recipeId })} ` +
+      "row. A wording the door refuses is refused at every firing, not once. For one deliberate " +
       `firing, ${VOICE_RULES_ESCAPE} asks the question unchanged, exactly as the grant lifts the same ` +
       "refusal at the door",
     recipeId,

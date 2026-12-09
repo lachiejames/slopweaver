@@ -75,6 +75,12 @@ export interface SupersessionReport {
   readonly detail?: string | undefined;
 }
 
+/** Every attempt the journal holds, or why it could not be read — an unreadable ledger is a refusal, never empty. */
+export interface SupersessionAttempts {
+  readonly attempts: readonly SupersessionAttempt[];
+  readonly readFailure: string | undefined;
+}
+
 /** The seams this shell drives. Each is the narrowest thing that does its job, so a fake is a function. */
 export interface SupersessionDeps {
   /** The completion log's raw text — this install's record of every answer it posted. */
@@ -87,15 +93,15 @@ export interface SupersessionDeps {
     unchangedSince: string;
   }) => Promise<Result<OwnedDeleteOutcome, OwnedDeleteError>>;
   /**
-   * Append one journal row, reporting failure by THROWING.
+   * Append one journal row, reporting failure by THROWING (or rejecting).
    *
    * The return type is the contract, not an omission: a row either lands or the call raises, which is what
-   * `./store.ts`'s `appendSupersessionEvent` does and what `record` is built to contain. A seam that
-   * reported failure by RETURNING something instead would have that something dropped here — so the
+   * `./wiring.ts` does with a refused `slack-supersessions` append and what `record` is built to contain. A seam
+   * that reported failure by RETURNING something instead would have that something dropped here — so the
    * returning shape is refused at the type rather than guarded against at runtime, and a future journal that
    * wants to report a failed append has to change this signature and every reader of it at once.
    */
-  readonly journal: (input: { event: SupersessionEvent }) => void;
+  readonly journal: (input: { event: SupersessionEvent }) => Promise<void> | void;
   /**
    * Every attempt this journal already holds, folded per (turn, target) by `./journal.ts`.
    *
@@ -107,16 +113,13 @@ export interface SupersessionDeps {
    * It reports a failed READ beside the rows rather than answering an empty list, because those two are
    * different facts and only one of them is safe to act on — `./atMostOnce.ts` says which.
    */
-  readonly readAttempts: () => {
-    readonly attempts: readonly SupersessionAttempt[];
-    readonly readFailure: string | undefined;
-  };
+  readonly readAttempts: () => Promise<SupersessionAttempts> | SupersessionAttempts;
   /** The clock, injected so a row's instant is assertable. */
   readonly nowIso: () => string;
 }
 
 /** Record a refusal that never reached a delete, and report it. */
-function refuse({
+async function refuse({
   deps,
   turnId,
   targetTs,
@@ -128,8 +131,8 @@ function refuse({
   targetTs: string;
   code: string;
   detail: string;
-}): SupersessionReport {
-  const unwritten = record({
+}): Promise<SupersessionReport> {
+  const unwritten = await record({
     build: () => supersessionSettled({ code, detail, outcome: "refused", targetTs, tsIso: deps.nowIso(), turnId }),
     journal: deps.journal,
   });
@@ -219,7 +222,7 @@ async function judgeSupersession({
   }
   // LAST, after every check about the answer and the verdict: `ALREADY_ATTEMPTED` raised first would hide
   // what an auditor is really looking for behind an earlier run's bookkeeping — `./atMostOnce.ts`.
-  const journalled = deps.readAttempts();
+  const journalled = await deps.readAttempts();
   const attempted = alreadyAttempted({ ...journalled, targetTs: declaredTs, turnId });
   if (attempted !== undefined) {
     return err(attempted);
@@ -252,7 +255,7 @@ async function deleteAndRecord({
   unchangedSince: string;
 }): Promise<SupersessionReport> {
   const settlement = settlementOf({ attempt: await deps.deleteOwned({ posted, unchangedSince }) });
-  const unwritten = record({
+  const unwritten = await record({
     build: () => supersessionSettled({ ...settlement, targetTs, tsIso: deps.nowIso(), turnId }),
     journal: deps.journal,
   });
@@ -287,7 +290,7 @@ function recordIntent({
   eligible: EligibleSupersession;
   postedAnswerTs: string;
   turnId: string;
-}): string | undefined {
+}): Promise<string | undefined> {
   return record({
     build: () =>
       supersessionIntent({
@@ -330,7 +333,7 @@ async function performSupersession({
   const posted: PostedMessage = { channel: askIdentity.channel, ts: declaredTs };
   // Both refusals below journal under the same turn and the same target; only the code and the sentence
   // differ, and binding the pair once keeps a future third arm from quietly disagreeing about either.
-  const refuseWith = (reason: { code: string; detail: string }): SupersessionReport =>
+  const refuseWith = (reason: { code: string; detail: string }): Promise<SupersessionReport> =>
     refuse({ ...reason, deps, targetTs: declaredTs, turnId });
   const eligible = await judgeSupersession({
     askIdentity,
@@ -346,7 +349,7 @@ async function performSupersession({
   if (eligible.isErr()) {
     return refuseWith({ code: eligible.error.code, detail: eligible.error.message });
   }
-  const unintended = recordIntent({ deps, eligible: eligible.value, postedAnswerTs, turnId });
+  const unintended = await recordIntent({ deps, eligible: eligible.value, postedAnswerTs, turnId });
   if (unintended !== undefined) {
     return refuseWith({
       code: "JOURNAL_UNWRITABLE",
@@ -431,7 +434,7 @@ export async function settleSupersession({
       // seam runs, so reaching here at all would mean something threw with nothing yet to record.
       return { code: "SUPERSESSION_THREW", detail, outcome: "unconfirmed" };
     }
-    const unwritten = record({
+    const unwritten = await record({
       build: () =>
         supersessionSettled({
           code: "SUPERSESSION_THREW",

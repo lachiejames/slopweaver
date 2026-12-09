@@ -5,13 +5,6 @@
  */
 import type { RepointError } from "../../../live/automation/standingRowRepositoryRepoint.js";
 
-/** The canonical file is a link or another non-file, so an atomic replace would change what it points at. */
-interface RepointNotRegularFileError {
-  readonly code: "NOT_REGULAR_FILE";
-  readonly message: string;
-  readonly path: string;
-}
-
 /** A store read the plan needs did not complete. */
 interface RepointStoreUnreadableError {
   readonly code: "STORE_UNREADABLE";
@@ -47,7 +40,6 @@ interface RepointWriteFailedError {
 
 /** Every reason a repoint run wrote no row. */
 export type RepointRunError =
-  | RepointNotRegularFileError
   | RepointStoreUnreadableError
   | RepointOwnRepositoryUnresolvedError
   | RepointPlanRefusedError
@@ -65,11 +57,7 @@ export const RepointRunErrors = {
   }),
   definitionsUnlisted: ({ cause }: { cause: string }): RepointStoreUnreadableError => ({
     code: "STORE_UNREADABLE",
-    message: `the definition store did not list (${cause}) — nothing changed`,
-  }),
-  fileUnreadable: ({ path, cause }: { path: string; cause: string }): RepointStoreUnreadableError => ({
-    code: "STORE_UNREADABLE",
-    message: `${path} did not read: ${cause} — nothing changed`,
+    message: `the definitions register did not read (${cause}) — nothing changed`,
   }),
   historyUnwritten: ({ cause }: { cause: string }): RepointWriteFailedError => ({
     code: "WRITE_FAILED",
@@ -85,11 +73,6 @@ export const RepointRunErrors = {
     code: "LOCK_LOST",
     historyRecorded: true,
     message: `${LOCK_LOST} — ${repository} is recorded, the row is unchanged; run this again`,
-  }),
-  notRegularFile: ({ path }: { path: string }): RepointNotRegularFileError => ({
-    code: "NOT_REGULAR_FILE",
-    message: `${path} is not a regular file, so replacing it would change what it points at — nothing changed`,
-    path,
   }),
   ownRepositoryUnresolved: ({ line }: { line: string }): RepointOwnRepositoryUnresolvedError => ({
     code: "OWN_REPOSITORY_UNRESOLVED",

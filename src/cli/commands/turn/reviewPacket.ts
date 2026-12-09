@@ -5,6 +5,7 @@
  * reads and what the round inherits, while `./reviewOpen.js` decides when a reviewer is booted and in what
  * order the boot, the record and the pickup happen. Neither reading mode imports this file.
  */
+import type { AnswerChange } from "../../../live/turn/answerChange.js";
 import type { JudgementProfile } from "../../../live/turn/judgementProfile.js";
 import {
   REVIEW_RECORD_SCHEMA_VERSION,
@@ -14,7 +15,7 @@ import {
 } from "../../../live/turn/review.js";
 import type { ReviewPacketImage } from "../../../live/turn/reviewImages.js";
 import { type CarriedForward, carriedForwardOf } from "../../../live/turn/reviewRounds.js";
-import { previousAnswerChanges, reviewPaths, writeReview } from "../../../live/turn/reviewStore.js";
+import type { ReviewPaths } from "../../../live/turn/reviewStore.js";
 import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import type { AnswerFormAnswer } from "../../../outbound/assistant/answerForm.js";
 import type { OutgoingRound } from "./reviewOpenAdmission.js";
@@ -68,7 +69,7 @@ export function inheritedRound({ outgoing }: { outgoing: OutgoingRound }): Carri
  *
  * @param answer the composed answer being reviewed
  * @param answerDigest the digest the verdict must bind to
- * @param home the resolved state home, for reading the previous round's answer
+ * @param changes what moved since the previous round's reviewed answer, read before the spawn
  * @param images the resolved attachment inventory
  * @param inherited what the previous round settled and left open
  * @param reviewerSession how this reviewer is named in the record
@@ -80,7 +81,7 @@ export function inheritedRound({ outgoing }: { outgoing: OutgoingRound }): Carri
 function packetFor({
   answer,
   answerDigest,
-  home,
+  changes,
   images,
   inherited,
   reviewerSession,
@@ -90,7 +91,7 @@ function packetFor({
 }: {
   answer: AnswerFormAnswer;
   answerDigest: string;
-  home: string;
+  changes: readonly AnswerChange[] | undefined;
   images: readonly ReviewPacketImage[];
   inherited: CarriedForward;
   reviewerSession: string;
@@ -109,7 +110,7 @@ function packetFor({
     carriedReads: inherited.carriedReads,
     carriedSettled: inherited.carriedSettled,
     carriedUnresolved: inherited.carriedUnresolved,
-    changes: previousAnswerChanges({ answer, askIdentity: subject.askIdentity, home, inherited }),
+    changes,
     clock: { reviewStartedAt: inherited.reviewStartedAt, spawnedAt },
     decision: subject.decision,
     images,
@@ -122,14 +123,37 @@ function packetFor({
   });
 }
 
-/** Persist the packet and the record for a booted reviewer — BEFORE its pickup line, so a fast reviewer never reads a path that is not there yet. */
-export function recordReview({
+/** One booted reviewer's packet and record, composed at the address its harness prepared. */
+export interface ComposedReview {
+  readonly packet: string;
+  readonly record: ReviewRecord;
+}
+
+/**
+ * Compose the packet and the record for a booted reviewer. Pure: the caller writes the packet into the drop BEFORE
+ * the pickup line, so a fast reviewer never reads a path that is not there yet, and stores both once the reviewer
+ * holds its pickup (`../../../live/turn/reviewStore.ts`'s `storeReview`).
+ *
+ * @param answer the composed answer being reviewed
+ * @param answerDigest the digest the verdict must bind to
+ * @param answerPath where the worker's answer file is
+ * @param changes what moved since the previous round's reviewed answer
+ * @param images the resolved attachment inventory
+ * @param inherited what the previous round settled and left open
+ * @param paths the ask's drop paths — the packet the reviewer reads and the verdict it writes
+ * @param reviewer where the harness prepared the reviewer
+ * @param spawnedAt when this round's reviewer was booted
+ * @param subject the ask, its brief and the decision that dispatched it
+ * @returns the packet text and the record
+ */
+export function composeReview({
   answer,
   answerDigest,
   answerPath,
-  home,
+  changes,
   images,
   inherited,
+  paths,
   reviewer,
   spawnedAt,
   subject,
@@ -137,14 +161,14 @@ export function recordReview({
   answer: AnswerFormAnswer;
   answerDigest: string;
   answerPath: string;
-  home: string;
+  changes: readonly AnswerChange[] | undefined;
   images: readonly ReviewPacketImage[];
   inherited: CarriedForward;
+  paths: ReviewPaths;
   reviewer: FreshVisibleSessionRef;
   spawnedAt: string;
   subject: ReviewSubject;
-}): void {
-  const paths = reviewPaths({ askIdentity: subject.askIdentity, home });
+}): ComposedReview {
   const reviewerSession = reviewPartyName({ role: "reviewer", session: reviewer });
   const record: ReviewRecord = {
     ...subject.askIdentity,
@@ -161,12 +185,11 @@ export function recordReview({
     spawnedAt,
     verdictPath: paths.verdict,
   };
-  writeReview({
-    home,
+  return {
     packet: packetFor({
       answer,
       answerDigest,
-      home,
+      changes,
       images,
       inherited,
       reviewerSession,
@@ -175,5 +198,5 @@ export function recordReview({
       verdictPath: paths.verdict,
     }),
     record,
-  });
+  };
 }

@@ -13,6 +13,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ok } from "../../../../lib/result.js";
 import { appendIgnoredConversation } from "../../../../live/ask/ignoredConversationStore.js";
 import { appendIgnoredAsk } from "../../../../live/ask/ignoreStore.js";
+import type { SlackAskLedgers } from "../../../../live/ask/ports.js";
+import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 import {
   type CapturedChecklistDeps,
   type CaptureReactionDeps,
@@ -46,7 +48,7 @@ function tempHome(): string {
   return home;
 }
 
-function fixture({ home }: { home: string }): {
+function fixture({ home, ledgers = inMemoryAskLedgers().ledgers }: { home: string; ledgers?: SlackAskLedgers }): {
   readonly calls: string[];
   readonly sink: Mention[];
   readonly postedSteps: (readonly TodoStep[])[];
@@ -84,7 +86,7 @@ function fixture({ home }: { home: string }): {
   };
   const handler = capturedMentionHandler({
     checklist,
-    lifecycle: { home, log: () => {} },
+    lifecycle: { askLedgers: ledgers, home, log: () => {} },
     reaction,
     sink: async (mention) => {
       calls.push("sink");
@@ -114,7 +116,9 @@ describe("capturedMentionHandler", () => {
 
   it("drops a permanently-ignored ask before ANY other step runs", async () => {
     const home = tempHome();
-    appendIgnoredAsk({
+    const ledgers = inMemoryAskLedgers().ledgers;
+    await appendIgnoredAsk({
+      ignoredAsks: ledgers.ignoredAsks,
       entry: {
         channel: MENTION.channel,
         ignoredAtIso: "2026-08-12T00:00:00.000Z",
@@ -124,7 +128,7 @@ describe("capturedMentionHandler", () => {
       },
       home,
     });
-    const { calls, handler } = fixture({ home });
+    const { calls, handler } = fixture({ home, ledgers });
 
     await handler(MENTION);
 
@@ -160,7 +164,9 @@ describe("capturedMentionHandler", () => {
 
   it("drops a tag in a permanently-ignored CONVERSATION before ANY other step runs — a no-op at capture", async () => {
     const home = tempHome();
-    appendIgnoredConversation({
+    const ledgers = inMemoryAskLedgers().ledgers;
+    await appendIgnoredConversation({
+      ignoredConversations: ledgers.ignoredConversations,
       entry: {
         channel: MENTION.channel,
         ignoredAtIso: "2026-08-31T22:40:00.000Z",
@@ -170,7 +176,7 @@ describe("capturedMentionHandler", () => {
       },
       home,
     });
-    const { calls, handler } = fixture({ home });
+    const { calls, handler } = fixture({ home, ledgers });
 
     await handler(MENTION);
 
@@ -179,7 +185,9 @@ describe("capturedMentionHandler", () => {
 
   it("does not drop a tag in a DIFFERENT, non-ignored conversation", async () => {
     const home = tempHome();
-    appendIgnoredConversation({
+    const ledgers = inMemoryAskLedgers().ledgers;
+    await appendIgnoredConversation({
+      ignoredConversations: ledgers.ignoredConversations,
       entry: {
         channel: "C_UNRELATED",
         ignoredAtIso: "2026-08-31T22:40:00.000Z",
@@ -189,7 +197,7 @@ describe("capturedMentionHandler", () => {
       },
       home,
     });
-    const { calls, handler } = fixture({ home });
+    const { calls, handler } = fixture({ home, ledgers });
 
     await handler(MENTION);
 

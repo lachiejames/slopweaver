@@ -250,15 +250,17 @@ export function cmuxSessionLauncherOver({ deps }: { deps: SpawnDeps }): SessionL
         ? {}
         : {
             // The booted workspace is the session's address: its workspace the session, its surface the endpoint.
-            resolvePickup: ({ workspace }) =>
-              resolveInitialMessage({
-                address: {
-                  endpointHandle: workspace.surfaceRef,
-                  endpointId: workspace.surfaceId,
-                  handle: workspace.workspaceRef,
-                  sessionId: workspace.workspaceId,
-                },
-              }).map((resolved) => resolved.text),
+            resolvePickup: async ({ workspace }) =>
+              (
+                await resolveInitialMessage({
+                  address: {
+                    endpointHandle: workspace.surfaceRef,
+                    endpointId: workspace.surfaceId,
+                    handle: workspace.workspaceRef,
+                    sessionId: workspace.workspaceId,
+                  },
+                })
+              ).map((resolved) => resolved.text),
           }),
     });
     return launchOutcomeOf({ operation, outcome });

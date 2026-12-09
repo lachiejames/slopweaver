@@ -13,7 +13,8 @@ import { buildSettledRow } from "../../../hand/row.js";
 import { appendHandRow } from "../../../hand/store.js";
 import { ok, unwrap } from "../../../lib/result.js";
 import type { BlockedOnHumanEvent, CapturedEvent, UnblockedEvent } from "../../../live/ask/lifecycle.js";
-import { appendAskLifecycleEvent, askLifecyclePath } from "../../../live/ask/store.js";
+import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
+import { inMemoryAskLedgers } from "../../askLedgersFake.js";
 import type { BlockedAsk } from "../../../live/turn/blockedOnHuman.js";
 import { buildArrival } from "../../../monitor/card.js";
 import { runMonitorPass } from "../../../monitor/pass.js";
@@ -251,10 +252,12 @@ describe("TURN_SIGNED_OUT", () => {
 describe("readTurnSignedOut, over a real ask log", () => {
   let home: string;
   const screen: string[] = [];
+  let fake = inMemoryAskLedgers();
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "turn-signed-out-"));
     screen.length = 0;
+    fake = inMemoryAskLedgers();
   });
 
   afterEach(() => {
@@ -292,6 +295,7 @@ describe("readTurnSignedOut, over a real ask log", () => {
       consoleBase: "http://localhost:3000",
       fire: true,
       inputs: {
+        askLedgers: fake.ledgers,
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
@@ -326,15 +330,15 @@ describe("readTurnSignedOut, over a real ask log", () => {
   }
 
   it("is clear on a home that never captured an ask", async () => {
-    expect(await readTurnSignedOut({ home, register: fileHandRegister() })).toEqual({
+    expect(await readTurnSignedOut({ asks: fake.ledgers.asks, home, register: fileHandRegister() })).toEqual({
       monitorId: "turn-signed-out",
       state: "clear",
     });
   });
 
   it("opens admin.google.com in the owner's work Chrome BEFORE the note saying to log in there, and posts one card", async () => {
-    appendAskLifecycleEvent({ event: captured, home });
-    appendAskLifecycleEvent({ event: blocked, home });
+    await appendAskLifecycleEvent({ asks: fake.ledgers.asks, event: captured, home });
+    await appendAskLifecycleEvent({ asks: fake.ledgers.asks, event: blocked, home });
     writeFileSync(stateHomePaths({ home }).chromePin, "#!/bin/sh\n");
 
     expect((await firedPass({ openIds: [] })).filter((line) => line.startsWith("posted "))).toEqual([`posted ${STEP}`]);
@@ -342,17 +346,17 @@ describe("readTurnSignedOut, over a real ask log", () => {
   });
 
   it("settles the card once the turn is unblocked", async () => {
-    appendAskLifecycleEvent({ event: captured, home });
-    appendAskLifecycleEvent({ event: blocked, home });
+    await appendAskLifecycleEvent({ asks: fake.ledgers.asks, event: captured, home });
+    await appendAskLifecycleEvent({ asks: fake.ledgers.asks, event: blocked, home });
     await firedPass({ openIds: [] });
-    appendAskLifecycleEvent({ event: unblocked, home });
+    await appendAskLifecycleEvent({ asks: fake.ledgers.asks, event: unblocked, home });
 
     expect(await firedPass({ openIds: [STEP] })).toEqual([`settled ${STEP}`]);
   });
 
   it("holds the card the owner pressed Done on while the turn still waits for its session to unblock it", async () => {
-    appendAskLifecycleEvent({ event: captured, home });
-    appendAskLifecycleEvent({ event: blocked, home });
+    await appendAskLifecycleEvent({ asks: fake.ledgers.asks, event: captured, home });
+    await appendAskLifecycleEvent({ asks: fake.ledgers.asks, event: blocked, home });
     await firedPass({ openIds: [] });
     const settled = unwrap(
       buildSettledRow({
@@ -372,11 +376,9 @@ describe("readTurnSignedOut, over a real ask log", () => {
   });
 
   it("reads a torn log line as a blind spot rather than as nothing blocked", async () => {
-    const path = askLifecyclePath({ home });
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, "{not json\n");
+    fake = inMemoryAskLedgers({ seedAsks: ["{not json"] });
 
-    expect(await readTurnSignedOut({ home, register: fileHandRegister() })).toEqual({
+    expect(await readTurnSignedOut({ asks: fake.ledgers.asks, home, register: fileHandRegister() })).toEqual({
       because: "1 ask-lifecycle line(s) could not be read (lines 1), so a blocked turn may be missing",
       monitorId: "turn-signed-out",
       state: "unmeasurable",
@@ -388,7 +390,7 @@ describe("readTurnSignedOut, over a real ask log", () => {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{not json\n");
 
-    const reading = await readTurnSignedOut({ home, register: fileHandRegister() });
+    const reading = await readTurnSignedOut({ asks: fake.ledgers.asks, home, register: fileHandRegister() });
 
     expect(reading.state).toBe("unmeasurable");
     expect(JSON.stringify(reading)).toContain(

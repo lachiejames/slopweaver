@@ -1,66 +1,95 @@
 /**
  * `listen arm` reports the app's Socket Mode connection budget BEFORE it prints the command, proved through
- * the SHIPPED binary.
+ * the SHIPPED binary over a real, freshly migrated store (`../../../proofDatabase.ts`).
  *
  * Why this cannot live on the unit lane: the defect being closed is one of TIMING on a real invocation —
  * the arm record was written and `listen status` named a pid while the refusal was still
  * seconds away from a dead process's stderr, so the operator learned the app was at its cap only because a
  * death-watch fired. What has to be true is that a session running `listen arm` sees the count in the same
- * breath as the command it is about to run. Only spawning the binary proves the wiring from the record on
- * disk, through the verb, to the stream a human reads.
+ * breath as the command it is about to run. Only spawning the binary proves the wiring from the record in the
+ * store, through the verb, to the stream a human reads.
  *
- * `HOME` and `SLOPWEAVER_HOME` are an isolated temp directory, so a passing run reads nothing from, and
- * writes nothing to, the machine's own state.
+ * The reading is a row of the `listener-connections` register. These cases seed the RETIRED `connections.json` in the
+ * isolated home, which is the import path production uses: the first store operation of the verb imports it once, so
+ * what is proved is both the import and the read. `HOME` and `SLOPWEAVER_HOME` are an isolated temp directory, so a
+ * passing run reads nothing from, and writes nothing to, the machine's own state.
+ *
+ * REQUIRED in CI (the subprocess job names `STORE_PROOF_ADMIN_URL`), opt-in locally; the command is in
+ * `../../../proofDatabase.ts`.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { STORE_URL_ENV } from "../../../../../store/config.js";
 import { accountSandboxChildEnv } from "../../../../accountHomeSandboxChild.js";
+import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../../../proofDatabase.js";
+
+const ADMIN_URL = proofAdminUrl();
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
 
-let isolatedHome: string;
+describe.skipIf(ADMIN_URL === undefined)("listen arm's connection budget, over a real store", () => {
+  // Built in the hooks, never at collection: `skipIf` still runs this body.
+  let template: ProofTemplate;
+  let database: ProofDatabase;
+  let isolatedHome: string;
 
-beforeEach(() => {
-  isolatedHome = mkdtempSync(join(tmpdir(), "slop-armbudget-"));
-});
+  beforeAll(async () => {
+    template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "listen_arm_budget_proof" });
+  }, 120_000);
 
-afterEach(() => {
-  rmSync(isolatedHome, { force: true, recursive: true });
-});
-
-/** Write the connections record the way the listener itself would, straight into the isolated home. */
-function recordReading({ contents }: { contents: string }): void {
-  mkdirSync(join(isolatedHome, "live", "listener"), { recursive: true });
-  writeFileSync(join(isolatedHome, "live", "listener", "connections.json"), contents, "utf8");
-}
-
-/** Run `listen arm` against the isolated home, keeping the two streams apart. */
-function arm({ extra = [] }: { extra?: readonly string[] } = {}): {
-  status: number;
-  stdout: string;
-  stderr: string;
-} {
-  const spawned = spawnSync(BIN, ["listen", "arm", "--home", isolatedHome, ...extra], {
-    encoding: "utf8",
-    env: { ...accountSandboxChildEnv(), HOME: isolatedHome, PATH: process.env["PATH"]!, SLOPWEAVER_HOME: isolatedHome },
+  afterAll(async () => {
+    await template.drop();
   });
-  return { status: spawned.status!, stderr: spawned.stderr, stdout: spawned.stdout };
-}
 
-describe("listen arm's connection budget", () => {
+  beforeEach(async () => {
+    database = await template.open();
+    isolatedHome = mkdtempSync(join(tmpdir(), "slop-armbudget-"));
+  }, 60_000);
+
+  afterEach(async () => {
+    rmSync(isolatedHome, { force: true, recursive: true });
+    await database.drop();
+  });
+
+  /** Write the retired connections record the way a pre-store listener wrote it, straight into the isolated home. */
+  function recordReading({ contents }: { contents: string }): void {
+    mkdirSync(join(isolatedHome, "live", "listener"), { recursive: true });
+    writeFileSync(join(isolatedHome, "live", "listener", "connections.json"), contents, "utf8");
+  }
+
+  /** Run `listen arm` against the isolated home and this case's store, keeping the two streams apart. */
+  function arm({ extra = [] }: { extra?: readonly string[] } = {}): {
+    status: number;
+    stdout: string;
+    stderr: string;
+  } {
+    const spawned = spawnSync(BIN, ["listen", "arm", "--home", isolatedHome, ...extra], {
+      encoding: "utf8",
+      env: {
+        ...accountSandboxChildEnv(),
+        HOME: isolatedHome,
+        PATH: process.env["PATH"]!,
+        SLOPWEAVER_HOME: isolatedHome,
+        [STORE_URL_ENV]: database.storeUrl,
+      },
+      timeout: 60_000,
+    });
+    return { status: spawned.status!, stderr: spawned.stderr, stdout: spawned.stdout };
+  }
+
   it("says the arm opens BLIND when nothing has ever connected", () => {
     const result = arm();
 
     expect(result.status).toBe(0);
     expect(result.stderr).toContain("no Socket Mode connection count has ever been observed");
     expect(result.stderr).toContain("opens blind");
-  });
+  }, 120_000);
 
   it("reports the last reading with its age and names it a FLOOR", () => {
     recordReading({
@@ -78,7 +107,7 @@ describe("listen arm's connection budget", () => {
     expect(result.stderr).toContain("(arm 613dcc8e, pid 15770)");
     expect(result.stderr).toContain("FLOOR, not a live count");
     expect(result.stderr).toContain("REFUSED at `hello`");
-  });
+  }, 120_000);
 
   it("stays quiet about a refusal when the last reading saw one connection", () => {
     recordReading({
@@ -93,16 +122,16 @@ describe("listen arm's connection budget", () => {
 
     expect(result.stderr).toContain("Slack last reported 1 of 10 Socket Mode connections");
     expect(result.stderr).not.toContain("REFUSED at `hello`");
-  });
+  }, 120_000);
 
-  it("NAMES a corrupt record rather than reporting it as never-observed", () => {
+  it("NAMES a corrupt retired record rather than reporting it as never-observed", () => {
     recordReading({ contents: `{"connections":` });
 
     const result = arm();
 
     expect(result.stderr).toContain("could not read the last Socket Mode connection count");
     expect(result.stderr).not.toContain("has ever been observed");
-  });
+  }, 120_000);
 
   it("keeps stdout the ONE shell line — a session pipes it straight into its own shell", () => {
     recordReading({
@@ -113,8 +142,9 @@ describe("listen arm's connection budget", () => {
 
     expect(stdout.trim().split("\n").length).toBe(1);
     expect(stdout).toContain("listen");
+    expect(stdout).toContain("--queue");
     expect(stdout).not.toContain("Slack last reported");
-  });
+  }, 120_000);
 
   it("carries the reading in --json, as null when there is none", () => {
     const empty: unknown = JSON.parse(arm({ extra: ["--json"] }).stdout);
@@ -127,7 +157,7 @@ describe("listen arm's connection budget", () => {
     const held: unknown = JSON.parse(arm({ extra: ["--json"] }).stdout);
     expect((held as { socketConnections: { connections: number } }).socketConnections.connections).toBe(4);
     expect((held as { socketConnectionsProblem: unknown }).socketConnectionsProblem).toBe(null);
-  });
+  }, 120_000);
 
   it("tells a --json caller a corrupt record APART from one that was never written", () => {
     recordReading({ contents: `{"connections":` });
@@ -140,7 +170,7 @@ describe("listen arm's connection budget", () => {
     expect((document as { socketConnectionsProblem: string }).socketConnectionsProblem).toContain(
       "could not read the last Socket Mode connection count",
     );
-  });
+  }, 120_000);
 
   it("narrates the budget on stderr under --json too, so the human half is never dropped", () => {
     recordReading({
@@ -151,5 +181,5 @@ describe("listen arm's connection budget", () => {
 
     expect(result.stderr).toContain("Slack last reported 10 of 10 Socket Mode connections");
     expect(result.stdout).not.toContain("Slack last reported");
-  });
+  }, 120_000);
 });

@@ -1,119 +1,253 @@
 /**
- * THE DISPATCH REGISTER — durable I/O for `./dispatchRow.ts`, one append-only JSONL file under
- * `$SLOPWEAVER_HOME`, and the reads `slopweaver machine dispatches`, `machine capacity --json` and
- * `../../supervisor/loadDispatchGate.ts` all take off it.
- *
- * Modelled on `../../events/store.ts` beside it, deliberately: same append-only shape, same 0o700 directory
- * mode, same reason for the mode (these rows name pids and process labels).
+ * THE DISPATCH REGISTER — the store-backed I/O for `./dispatchRow.ts`: the `machine-dispatches` ledger
+ * (`ledger_line`, one row per register line, in `seq` order), and the reads `slopweaver machine dispatches`,
+ * `machine capacity --json` and `machine watch` take off it.
  *
  * ## A settlement is an APPEND, never an edit
  *
- * Settling a row writes a new line carrying the same id and a `settled` block; the reader folds the file by
- * id, last write winning. Rewriting the file in place would mean a reader could catch it mid-write and see
- * a truncated register — and this register's whole job is to be readable at the exact moment the machine is
- * least healthy. An append is one `write` of one line.
+ * Settling a row appends a new line carrying the same id and a `settled` block; the reader folds the lines by id,
+ * last write winning. The lines are stored verbatim, so the fold below — and its sticky settlement and sticky seat —
+ * reads exactly the lines the retired file held.
  *
- * Everything that DECIDES anything about a row is pure and lives in `./dispatchRow.ts` and `./backoff.ts`;
- * this module only moves bytes.
+ * ## Imported once, never read again
+ *
+ * The retired `live/machine/dispatches.jsonl` is imported by the ledger's first operation
+ * (`./dispatchHomeImport.ts`), line for line; after that a line an old build appends to the file is lost, the
+ * documented upgrade boundary.
+ *
+ * ## A store outage is a refusal, never the file
+ *
+ * Every failure is a {@link MachineDispatchStoreError}. Nothing reads the retired file after the import, and nothing
+ * here reads a refusal as an empty register.
+ *
+ * Everything that DECIDES anything about a row is pure and lives in `./dispatchRow.ts` and `./backoff.ts`.
  */
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import type { Result } from "#lib/result.js";
+import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
 
-import { slopweaverHome } from "../../config.js";
-import { readJsonlLines } from "../../corpus/corpusStore.js";
-import { appendLines } from "../../lib/appendSeparator.js";
-import { err, ok, type Result } from "../../lib/result.js";
-import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
-import { stateHomePaths } from "../../stateHome.js";
+import {
+  forEachLedgerPage,
+  type LedgerErrorFactories,
+  type LedgerOperations,
+  ledgerLineText,
+  ledgerRegister,
+  productionLedgerSeams,
+  type StoredLedgerLine,
+} from "../../store/ledgerRegister.js";
+import { type MachineDispatchStoreError, MachineDispatchStoreErrors } from "./dispatchErrors.js";
+import { machineDispatchImportFiles } from "./dispatchHomeImport.js";
 import { type DispatchRow, isOpen, parseDispatchRow } from "./dispatchRow.js";
 
-/** Owner-only, matching the event stream beside it — these rows name pids and process labels. */
-const DIR_MODE = 0o700;
+/** The register is one ledger stream. */
+const STREAM = "";
+
+/** Lines per page of a whole-register read: the fold never holds the register as one string. */
+const DISPATCH_PAGE_LINES = 500;
+
+/** Where the register lives, as a reader names it: a store address rather than a home path. */
+export const DISPATCH_REGISTER_ADDRESS = "store:machine-dispatches";
 
 /**
- * Where the register lives.
+ * One row's address — what a board row's `--evidence` and `machine dispatches --json` cite.
  *
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns the absolute path to the register file
+ * @param id the dispatch row's id
+ * @returns `store:machine-dispatches#<id>`
  */
-export function dispatchRegisterPath({ home = slopweaverHome() }: { home?: string } = {}): string {
-  return stateHomePaths({ home }).live.machine.dispatchesJsonl;
+export function dispatchRowAddress({ id }: { id: string }): string {
+  return `${DISPATCH_REGISTER_ADDRESS}#${id}`;
+}
+
+/** What one whole-register read found. */
+export interface MachineDispatchRead {
+  /** Every row, folded by id, NEWEST OBSERVATION FIRST. */
+  readonly rows: readonly DispatchRow[];
+  /** How many lines would not decode into a row — skipped, never failing the read, but counted. */
+  readonly unreadable: number;
+}
+
+/** The one door every writer and reader of the dispatch register goes through. */
+export interface MachineDispatchPort {
+  /** Append one row, or one settlement of an existing row (the same id carrying a `settled` block). */
+  readonly append: (request: {
+    readonly home: string;
+    readonly row: DispatchRow;
+  }) => Promise<Result<void, MachineDispatchStoreError>>;
+  /** Every row, folded by id so the newest write of each wins. */
+  readonly readAll: (request: {
+    readonly home: string;
+  }) => Promise<Result<MachineDispatchRead, MachineDispatchStoreError>>;
+}
+
+/** The ledger's failure factories, in this domain's union. */
+export const MACHINE_DISPATCH_LEDGER_ERRORS: LedgerErrorFactories<MachineDispatchStoreError> = {
+  alreadyAppended: ({ uniqueKey }) => MachineDispatchStoreErrors.lineRefused({ detail: `key ${uniqueKey} is taken` }),
+  importUnreadable: MachineDispatchStoreErrors.importUnreadable,
+  lineInvalid: MachineDispatchStoreErrors.lineRefused,
+  storeUnavailable: MachineDispatchStoreErrors.storeUnavailable,
+};
+
+/**
+ * One stored line as a row, or `undefined` when it is not one — not UTF-8, not JSON, or not a complete row.
+ *
+ * @param line the stored line
+ * @returns the row, or `undefined`
+ */
+function rowOfLine({ line }: { line: StoredLedgerLine }): DispatchRow | undefined {
+  const text = ledgerLineText({ line: line.line });
+  if (text === undefined) {
+    return undefined;
+  }
+  let value: unknown;
+  try {
+    value = safeJsonParse({ label: "a machine dispatch row", text });
+  } catch {
+    return undefined;
+  }
+  return parseDispatchRow({ value });
 }
 
 /**
- * Append one row, or one settlement of an existing row.
+ * Fold one decoded row into the rows read so far, keeping the two sticky rules.
  *
- * @param row the row to write — a settlement is the same id carrying a `settled` block
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns ok, or the one-line reason the append failed
+ * A settlement is STICKY: a later line for the same id that carries none never re-opens the row. The watch appends a
+ * `registered` line before its spawn and the final seat line after it, minutes apart under load, and a settle landing
+ * in between would otherwise be undone by the second append. A seat is sticky the same way: a `registered` line
+ * never replaces a seat the spawn already reported — a settle that read the row before the final append writes its
+ * line carrying the stale `registered`.
+ *
+ * @param byId the rows folded so far, by id
+ * @param row the next row, in register order
  */
-export function appendDispatchRow({ row, home = slopweaverHome() }: { row: DispatchRow; home?: string }): Result<void> {
-  const path = dispatchRegisterPath({ home });
-  try {
-    mkdirSync(dirname(path), { mode: DIR_MODE, recursive: true });
-    appendLines({ path, text: `${safeJsonStringify({ label: "a machine dispatch row", value: row })}\n` });
-  } catch (error: unknown) {
-    return err([`could not append to the dispatch register at ${path}: ${String(error)}`]);
+function foldRow({ byId, row }: { byId: Map<string, DispatchRow>; row: DispatchRow }): void {
+  const prior = byId.get(row.id);
+  let merged = row;
+  if (row.settled === undefined && prior?.settled !== undefined) {
+    merged = { ...merged, settled: prior.settled };
   }
-  return ok(undefined);
+  if (row.seated.kind === "registered" && prior !== undefined && prior.seated.kind !== "registered") {
+    merged = { ...merged, seated: prior.seated };
+  }
+  byId.set(row.id, merged);
+}
+
+/** A fold in progress: lines go in one at a time, in seq order, and the read comes out. */
+interface DispatchFolder {
+  readonly visit: (line: StoredLedgerLine) => void;
+  readonly read: () => MachineDispatchRead;
+}
+
+/**
+ * A fold over the register's lines. A line that will not decode is SKIPPED and counted rather than failing the
+ * read: this register is appended to while the machine is in trouble, and one bad line must not blind the gate to
+ * every good one.
+ *
+ * @returns the folder
+ */
+function dispatchFolder(): DispatchFolder {
+  const byId = new Map<string, DispatchRow>();
+  let unreadable = 0;
+  return {
+    read: () => ({
+      rows: [...byId.values()].toSorted((a, b) => b.observedIso.localeCompare(a.observedIso)),
+      unreadable,
+    }),
+    visit: (line) => {
+      const row = rowOfLine({ line });
+      if (row === undefined) {
+        unreadable += 1;
+        return;
+      }
+      foldRow({ byId, row });
+    },
+  };
+}
+
+/**
+ * Fold the register's lines, in seq order, into its rows — the whole fold over lines already in hand.
+ *
+ * @param lines the stored lines, in seq order
+ * @returns the rows, newest observation first, and how many lines were unreadable
+ */
+export function foldDispatchLines({ lines }: { lines: readonly StoredLedgerLine[] }): MachineDispatchRead {
+  const folder = dispatchFolder();
+  for (const line of lines) {
+    folder.visit(line);
+  }
+  return folder.read();
+}
+
+/**
+ * The port over whichever ledger it is handed — production's or a unit test's in-memory one.
+ *
+ * @param ledger the `machine-dispatches` ledger
+ * @returns the port
+ */
+export function machineDispatchPortOver({
+  ledger,
+}: {
+  ledger: LedgerOperations<MachineDispatchStoreError>;
+}): MachineDispatchPort {
+  return {
+    append: async ({ home, row }) =>
+      (
+        await ledger.append({
+          home,
+          line: safeJsonStringify({ label: "a machine dispatch row", value: row }),
+          stream: STREAM,
+          uniqueKey: undefined,
+        })
+      ).map(() => undefined),
+    readAll: async ({ home }) => {
+      // Page by page, so the register is never one string; the decoded rows are what the fold keeps.
+      const folder = dispatchFolder();
+      const read = await forEachLedgerPage({
+        home,
+        ledger,
+        pageSize: DISPATCH_PAGE_LINES,
+        stream: STREAM,
+        visit: (page) => {
+          for (const line of page) {
+            folder.visit(line);
+          }
+        },
+      });
+      return read.map(() => folder.read());
+    },
+  };
+}
+
+/**
+ * The production port: the store the home selects.
+ *
+ * @returns the port `machine watch`, `machine dispatches` and `machine capacity` are handed
+ */
+export function machineDispatchPort(): MachineDispatchPort {
+  return machineDispatchPortOver({
+    ledger: ledgerRegister({
+      seams: productionLedgerSeams({
+        errors: MACHINE_DISPATCH_LEDGER_ERRORS,
+        importFiles: machineDispatchImportFiles,
+        ledger: "machine-dispatches",
+      }),
+    }),
+  });
 }
 
 /**
  * Every row in the register, folded by id so the newest write of each wins, NEWEST OBSERVATION FIRST.
  *
- * A line that will not parse is SKIPPED rather than failing the read: this file is appended to while the
- * machine is in trouble, and one bad line must not blind the gate to every good one. A file that does not
- * exist yet is an empty register, which is the normal state of a fresh install rather than a failure.
- *
- * @param home the Slopweaver home (defaults to {@link slopweaverHome})
- * @returns every row, or the one-line reason the register could not be read at all
+ * @param dispatches the register's port
+ * @param home the Slopweaver home
+ * @returns every row, or the refusal — never an empty register in its place
  */
-export function readDispatchRows({ home = slopweaverHome() }: { home?: string } = {}): Result<readonly DispatchRow[]> {
-  const path = dispatchRegisterPath({ home });
-  if (!existsSync(path)) {
-    return ok([]);
-  }
-  const byId = new Map<string, DispatchRow>();
-  try {
-    // One line at a time behind a bounded chunk. The register is append-only with no ceiling, so reading
-    // the whole of it into one JS string is the class `whole-file-json` refuses — and this file is read
-    // exactly when the machine is least able to afford a transient heap spike.
-    readJsonlLines({
-      onLine: ({ line }) => {
-        if (line.trim().length === 0) {
-          return;
-        }
-        let value: unknown;
-        try {
-          value = safeJsonParse({ label: "a machine dispatch row", text: line });
-        } catch {
-          return;
-        }
-        const row = parseDispatchRow({ value });
-        if (row === undefined) {
-          return;
-        }
-        // A settlement is STICKY: a later line for the same id that carries none never re-opens the row. The
-        // watch appends a `registered` line before its spawn and the final seat line after it, minutes apart
-        // under load, and a settle landing in between would otherwise be undone by the second append.
-        // A seat is sticky the same way: a `registered` line never replaces a seat the spawn already reported —
-        // a settle that read the row before the final append writes its line carrying the stale `registered`.
-        const prior = byId.get(row.id);
-        let merged = row;
-        if (row.settled === undefined && prior?.settled !== undefined) {
-          merged = { ...merged, settled: prior.settled };
-        }
-        if (row.seated.kind === "registered" && prior !== undefined && prior.seated.kind !== "registered") {
-          merged = { ...merged, seated: prior.seated };
-        }
-        byId.set(row.id, merged);
-      },
-      path,
-    });
-  } catch (error: unknown) {
-    return err([`could not read the dispatch register at ${path}: ${String(error)}`]);
-  }
-  return ok([...byId.values()].toSorted((a, b) => b.observedIso.localeCompare(a.observedIso)));
+export async function readDispatchRows({
+  dispatches,
+  home,
+}: {
+  dispatches: MachineDispatchPort;
+  home: string;
+}): Promise<Result<readonly DispatchRow[], MachineDispatchStoreError>> {
+  return (await dispatches.readAll({ home })).map((read) => read.rows);
 }
 
 /**

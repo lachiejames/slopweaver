@@ -44,13 +44,16 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ReviewVerdict } from "../../../admit/reviewVerdict.js";
+import { unwrap } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
-import { MAX_REVIEW_HOLD_HOURS } from "../../../live/turn/leaseJudgement.js";
+import { MAX_REVIEW_HOLD_HOURS, type ReviewPosture } from "../../../live/turn/leaseJudgement.js";
 import type { ReviewRecord } from "../../../live/turn/review.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
 import { markReviewerReleased, reviewPaths, writeReview } from "../../../live/turn/reviewStore.js";
+import { RUNTIME_ROOT_VAR } from "../../../stateRuntime.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -136,6 +139,9 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
         CMUX_SOCKET_PATH: join(workspace, "no-such-cmux.sock"),
         HOME: workspace,
         PATH: process.env["PATH"]!,
+        // The verdict a case stages sits in the review's DROP, under the runtime directory; the child has to
+        // resolve the same one this process wrote it into, or it reads a reviewer still mid-verdict.
+        [RUNTIME_ROOT_VAR]: process.env[RUNTIME_ROOT_VAR]!,
       },
       maxBuffer: 8 * 1024 * 1024,
     });
@@ -144,12 +150,6 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
     const e = error as { status: number; stdout: string; stderr: string };
     return { output: `${e.stdout}${e.stderr}`, status: e.status };
   }
-}
-
-/** Materialise the fixture and hand back the ask every verb below is addressed by. */
-function materialiseAtDispatch(): AskIdentity {
-  const manifest = materialiseFixture({ into: home, slug: SLUG });
-  return { channel: manifest.ask.channel, messageTs: manifest.ask.messageTs, threadTs: manifest.ask.threadTs };
 }
 
 /** The reviewer locator this lane's rebuilt round records — a plain address, never a claim about progress. */
@@ -195,8 +195,8 @@ function frozenRoundOne(): { readonly answerDigest: string; readonly outcome: st
  * @param askIdentity the ask being reviewed
  * @returns the record as written, for a caller that wants to release it
  */
-function stageRoundOne({ askIdentity }: { askIdentity: AskIdentity }): ReviewRecord {
-  const paths = reviewPaths({ askIdentity, home });
+async function stageRoundOne({ askIdentity }: { askIdentity: AskIdentity }): Promise<ReviewRecord> {
+  const paths = unwrap(reviewPaths({ askIdentity, home }));
   const frozen = frozenRoundOne();
   const record: ReviewRecord = {
     ...askIdentity,
@@ -212,7 +212,14 @@ function stageRoundOne({ askIdentity }: { askIdentity: AskIdentity }): ReviewRec
     spawnedAt: ROUND_1_SPAWNED_AT,
     verdictPath: paths.verdict,
   };
-  writeReview({ home, packet: "the packet this lane does not read", record });
+  unwrap(
+    await writeReview({
+      home,
+      packet: "the packet this lane does not read",
+      record,
+      turnRecords: replayStores().turnRecords,
+    }),
+  );
   const verdict: ReviewVerdict = {
     answerDigest: frozen.answerDigest,
     authorSession: AUTHOR_SESSION,
@@ -238,7 +245,21 @@ function sweepAt({ nowIso }: { nowIso: string }): { status: number; output: stri
   return runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", nowIso, "--home", home] });
 }
 
-describe("replay: lease-expires-while-a-review-round-is-open", () => {
+/** The review posture the hold is judged from, read through the store the home selects. */
+async function postureOf({ askIdentity }: { askIdentity: AskIdentity }): Promise<ReviewPosture> {
+  return unwrap(await reviewPostureOf({ askIdentity, home, turnRecords: replayStores().turnRecords }));
+}
+
+describe.skipIf(replayStoreAbsent())("replay: lease-expires-while-a-review-round-is-open", () => {
+  const lane = replayStoreLane({ prefix: "lease_expires_review_open" });
+
+  /** Materialise the fixture, select a fresh store for it, and hand back the ask every verb below is addressed by. */
+  const materialiseAtDispatch = async (): Promise<AskIdentity> => {
+    const manifest = materialiseFixture({ into: home, slug: SLUG });
+    await lane.select({ home });
+    return { channel: manifest.ask.channel, messageTs: manifest.ask.messageTs, threadTs: manifest.ask.threadTs };
+  };
+
   it("froze the state BEFORE the defect fired — a lapsed lease, an open round, and none of the endings", () => {
     const manifest = materialiseFixture({ into: home, slug: SLUG });
     expect(manifest.through).toBe("dispatched");
@@ -261,18 +282,18 @@ describe("replay: lease-expires-while-a-review-round-is-open", () => {
     ]);
   });
 
-  it("abandons the turn at the dispatched lease when no review record stands over it at all", () => {
+  it("abandons the turn at the dispatched lease when no review record stands over it at all", async () => {
     // The witness that a hold needs a RECORD. The same instant holds in the next case, and the only
-    // difference between the two worlds is the two files `stageRoundOne` writes.
-    materialiseAtDispatch();
+    // difference between the two worlds is the record and verdict `stageRoundOne` writes.
+    await materialiseAtDispatch();
     expect(sweepAt({ nowIso: AT_THE_INCIDENT }).output).toContain(SWEEP_EXPIRED);
   });
 
-  it("holds the clock at that same instant once round 1's BROKEN verdict sits on an unreleased record", () => {
+  it("holds the clock at that same instant once round 1's BROKEN verdict sits on an unreleased record", async () => {
     // The incident itself. This used to report `lease-expired` and finalise a turn whose worker
     // was about to open round 2 — which it did, and again for round 3.
-    const askIdentity = materialiseAtDispatch();
-    const record = stageRoundOne({ askIdentity });
+    const askIdentity = await materialiseAtDispatch();
+    const record = await stageRoundOne({ askIdentity });
 
     // The rebuilt round really is the frozen one: same digest, and the outcome the real reviewer returned.
     expect(frozenRoundOne()).toEqual({
@@ -281,10 +302,10 @@ describe("replay: lease-expires-while-a-review-round-is-open", () => {
     });
     expect(record.answerDigest).toBe(frozenRoundOne().answerDigest);
 
-    // The posture the hold has to come from, read through the one on-disk reader. `inFlight` is FALSE here:
+    // The posture the hold has to come from, read through the one reader. `inFlight` is FALSE here:
     // round 1 has written its verdict, so the mid-verdict hold cannot be what saves this turn, and neither
     // can the usable-verdict one over a `broken` outcome. Only `recordOpen` is true.
-    expect(reviewPostureOf({ askIdentity, home })).toEqual({
+    expect(await postureOf({ askIdentity })).toEqual({
       hasUsableVerdict: false,
       inFlight: false,
       recordOpen: true,
@@ -296,25 +317,25 @@ describe("replay: lease-expires-while-a-review-round-is-open", () => {
     expect(swept.output).toContain(SWEEP_STILL_WORKING);
   });
 
-  it("hands the same turn back to the clock once round 1's own cap has run out", () => {
+  it("hands the same turn back to the clock once round 1's own cap has run out", async () => {
     // The falsifiable half: the between-rounds hold is a cap measured from the round's spawn, not a second
     // lease, so the identical world expires past `spawnedAt + MAX_REVIEW_HOLD_HOURS`.
-    const askIdentity = materialiseAtDispatch();
-    stageRoundOne({ askIdentity });
+    const askIdentity = await materialiseAtDispatch();
+    await stageRoundOne({ askIdentity });
     expect(sweepAt({ nowIso: PAST_THE_REVIEW_HOLD_CAP }).output).toContain(SWEEP_EXPIRED);
   });
 
-  it("still holds at the real release instant while the record is open, and expires the moment it is stamped", () => {
+  it("still holds at the real release instant while the record is open, and expires the moment it is stamped", async () => {
     // Both halves at ONE instant, inside the cap, so the only thing that moves is `releasedAt`. The real turn
     // stamped it at 05:17:02.952Z — 37 minutes of open record after round 1 returned, every second of which
     // the old code would have called expired.
-    const askIdentity = materialiseAtDispatch();
-    const record = stageRoundOne({ askIdentity });
+    const askIdentity = await materialiseAtDispatch();
+    const record = await stageRoundOne({ askIdentity });
     expect(sweepAt({ nowIso: JUST_AFTER_RELEASE }).output).toContain(HELD_BETWEEN_ROUNDS);
 
-    markReviewerReleased({ atIso: RELEASED_AT, home, record });
+    unwrap(await markReviewerReleased({ atIso: RELEASED_AT, home, record, turnRecords: replayStores().turnRecords }));
 
-    expect(reviewPostureOf({ askIdentity, home }).recordOpen).toBe(false);
+    expect((await postureOf({ askIdentity })).recordOpen).toBe(false);
     expect(sweepAt({ nowIso: JUST_AFTER_RELEASE }).output).toContain(SWEEP_EXPIRED);
   });
 });

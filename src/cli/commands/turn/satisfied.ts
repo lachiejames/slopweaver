@@ -31,6 +31,7 @@ import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import { type AskIdentity, askIdentityOf } from "../../../live/ask/identity.js";
 import type { AskLifecycleEvent } from "../../../live/ask/lifecycle.js";
+import { type AskLifecyclePort, slackAskLedgers } from "../../../live/ask/ports.js";
 import { appendAskLifecycleEvent, capturedAskFor } from "../../../live/ask/store.js";
 import { earlierCardsForAsk } from "../../../live/turn/earlierCards.js";
 import { finaliseIndicators } from "../../../live/turn/indicators.js";
@@ -77,6 +78,7 @@ export function parseTurnSatisfiedArgs({ rest }: { rest: readonly string[] }): R
  * see them go.
  *
  * @param askIdentity the ask whose cards these are
+ * @param asks the ask lifecycle port, read for another ask still holding a card
  * @param cards what `earlierCardsForAsk` named
  * @param home the resolved state home, for the door ledger
  * @param transport the Slack write transport
@@ -85,12 +87,14 @@ export function parseTurnSatisfiedArgs({ rest }: { rest: readonly string[] }): R
  */
 async function reapAskCards({
   askIdentity,
+  asks,
   cards,
   home,
   transport,
   turnId,
 }: {
   askIdentity: AskIdentity;
+  asks: AskLifecyclePort;
   cards: readonly PostedRef[];
   home: string;
   transport: ReturnType<typeof makeSlackWriteTransport>;
@@ -98,9 +102,8 @@ async function reapAskCards({
 }): Promise<readonly PostedRef[]> {
   const stuck: PostedRef[] = [];
   for (const card of cards) {
-    if (
-      !(await reapEarlierCardImpl({ askIdentity, doorLedger: doorLedgerPort(), home, posted: card, transport, turnId }))
-    ) {
+    const doorLedger = doorLedgerPort();
+    if (!(await reapEarlierCardImpl({ askIdentity, asks, doorLedger, home, posted: card, transport, turnId }))) {
       stuck.push(card);
     }
   }
@@ -138,16 +141,19 @@ function reportNonSettling({ args, plan }: { args: SatisfiedAskArgs; plan: Satis
  * CONFIRMED gone, because a terminal appended over a standing card can never be revisited.
  *
  * @param args the four required flag values
- * @param home the resolved state home, which the door ledger and the lifecycle log both live under
+ * @param asks the ask lifecycle port the terminal event is recorded on
+ * @param home the resolved state home the door ledger and the ask ledger are selected under
  * @param plan what {@link satisfiedElsewherePlan} decided
  * @returns the exit code — non-zero, with nothing written, whenever a card would not delete
  */
 async function performSettle({
   args,
+  asks,
   home,
   plan,
 }: {
   args: SatisfiedAskArgs;
+  asks: AskLifecyclePort;
   home: string;
   plan: SatisfiedSettlePlan;
 }): Promise<number> {
@@ -158,7 +164,7 @@ async function performSettle({
   }
   const transport = makeSlackWriteTransport({ home, token: botToken });
   const askIdentity = plan.askIdentity;
-  const stuck = await reapAskCards({ askIdentity, cards: plan.cards, home, transport, turnId: plan.turnId });
+  const stuck = await reapAskCards({ askIdentity, asks, cards: plan.cards, home, transport, turnId: plan.turnId });
   if (stuck.length > 0) {
     for (const card of stuck) {
       logger.error({
@@ -174,7 +180,13 @@ async function performSettle({
     reason: args.reason,
     tsIso: new Date().toISOString(),
   };
-  appendAskLifecycleEvent({ event, home });
+  const recorded = await appendAskLifecycleEvent({ asks, event, home });
+  if (recorded.isErr()) {
+    logger.error({
+      msg: `turn satisfied: every card is gone, but the satisfied-elsewhere event was not recorded — re-run it: ${recorded.error.message}`,
+    });
+    return EXIT_ERROR;
+  }
   // `explicit` rather than a model host, exactly as `./ignoreIndicators.ts` and `./triagedIndicators.ts`
   // reason: a session decided this, and stamping a model that composed nothing would put a false provenance
   // line on the very indicators being corrected.
@@ -182,6 +194,7 @@ async function performSettle({
   const finalisation = await finaliseIndicators({
     seams: liveIndicatorSeams({
       askIdentity,
+      asks,
       doorLedger: doorLedgerPort(),
       home,
       provenance: { modelId: supervisorModelLabel({ session: supervisor }), supervisor },
@@ -206,28 +219,67 @@ async function performSettle({
  * Read the ask's own records, plan, and either report a no-op or perform the settle.
  *
  * @param args the four required flag values
+ * @param asks the ask lifecycle port
  * @param home the resolved state home
  * @returns the exit code
  */
-async function settleSatisfiedAsk({ args, home }: { args: SatisfiedAskArgs; home: string }): Promise<number> {
-  const entry = capturedAskFor({ channel: args.channel, home, messageTs: args.messageTs });
+async function settleSatisfiedAsk({
+  args,
+  asks,
+  home,
+}: {
+  args: SatisfiedAskArgs;
+  asks: AskLifecyclePort;
+  home: string;
+}): Promise<number> {
+  const captured = await capturedAskFor({ asks, channel: args.channel, home, messageTs: args.messageTs });
+  if (captured.isErr()) {
+    logger.error({ msg: `turn satisfied: ${captured.error.message}` });
+    return EXIT_ERROR;
+  }
+  const entry = captured.value;
   // An ask that was never captured published nothing, so there is no card read to make — and none is
   // possible either: `earlierCardsForAsk` wants the full identity, and `threadTs` lives on the fold.
-  const cards = entry === undefined ? [] : earlierCardsForAsk({ askIdentity: askIdentityOf({ source: entry }), home });
+  let cards: readonly PostedRef[] = [];
+  if (entry !== undefined) {
+    const read = await earlierCardsForAsk({ askIdentity: askIdentityOf({ source: entry }), asks, home });
+    if (read.isErr()) {
+      logger.error({ msg: `turn satisfied: ${read.error.message}` });
+      return EXIT_ERROR;
+    }
+    cards = read.value;
+  }
   const plan = satisfiedElsewherePlan({ answeredByTs: args.answeredByTs, cards, entry, reason: args.reason });
   if (plan.kind !== "settle") {
     return reportNonSettling({ args, plan });
   }
-  return performSettle({ args, home, plan });
+  return performSettle({ args, asks, home, plan });
 }
 
 /**
- * Run the satisfied verb.
+ * Run the satisfied verb over the production ask ledger — the composition root.
  *
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export async function runTurnSatisfied(argv: readonly string[]): Promise<number> {
+export function runTurnSatisfied(argv: readonly string[]): Promise<number> {
+  return runTurnSatisfiedWith({ argv, asks: slackAskLedgers().asks });
+}
+
+/**
+ * Run the satisfied verb over an injected ask ledger, so a test reaches no store.
+ *
+ * @param argv the FULL process argv, as {@link runTurnSatisfied} receives it
+ * @param asks the ask lifecycle port
+ * @returns the process exit code
+ */
+export async function runTurnSatisfiedWith({
+  argv,
+  asks,
+}: {
+  argv: readonly string[];
+  asks: AskLifecyclePort;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TURN_SATISFIED_USAGE });
@@ -255,7 +307,7 @@ export async function runTurnSatisfied(argv: readonly string[]): Promise<number>
     logger.error({ msg: TURN_SATISFIED_USAGE });
     return EXIT_USAGE;
   }
-  return settleSatisfiedAsk({ args, home: resolveHome({ named: str({ key: "home", values }) }) });
+  return settleSatisfiedAsk({ args, asks, home: resolveHome({ named: str({ key: "home", values }) }) });
 }
 
 export const turnSatisfiedCommand = defineCommand({ run: runTurnSatisfied });

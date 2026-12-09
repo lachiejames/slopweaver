@@ -11,11 +11,13 @@
  * again, and the post missed the owner's deliver-by. A ruling the planner reads is the fix; a seat that judges a new hard
  * bump records it here with `vulnerability-fix not-a-bump record`, so the next generation does not plan it again.
  *
- * ## Why it lives outside the repository
+ * ## Where it lives
  *
- * Which packages of which repository are stuck behind a migration is one installation's fact, and it changes
- * when that repository's dependency tree does, so it resolves from `$SLOPWEAVER_HOME` — `AGENTS.md`'s "tools in
- * the codebase, state outside it". Nothing in this tree names a package.
+ * Which packages of which repository are stuck behind a migration is one installation's fact, so it never lives in
+ * the repository — `AGENTS.md`'s "tools in the codebase, state outside it". Its authority is the store's
+ * `vuln-not-a-bump` row of `singleton_register`, a whole `{ entries }` document, behind the port in
+ * `./notABumpPort.ts`. This module is the domain alone — the ruling, its decoder, the upsert, the match and the
+ * errors — so the port and the one-time import (`./notABumpHomeImport.ts`) both build on it.
  *
  * ## The two spellings a ruling may use
  *
@@ -23,15 +25,9 @@
  * `@fastify/` package. No other wildcard is read: a pattern language is a second place a ruling could quietly
  * cover more than it was meant to.
  */
-import { readFileSync } from "node:fs";
-
 import { z } from "zod";
 
-import { acquireOperationLock } from "../../admit/operationLock.js";
-import { err, ok, type Result } from "../../lib/result.js";
-import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
-import { writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
+import { err, ok, type Result } from "#lib/result.js";
 
 /** One package ruled not fixable by a bump in one repository, and where that ruling came from. */
 export interface NotABumpRuling {
@@ -46,22 +42,45 @@ export interface NotABumpRuling {
   readonly recordedIso: string;
 }
 
-/** The file could not be read, or is not a ruling document. Absence is not this: an absent file is no rulings. */
+/** The whole document the row holds, and the retired file held before it. */
+export interface NotABumpDocument {
+  readonly entries: readonly NotABumpRuling[];
+}
+
+/** What a failure about the store row names as its source — never a filesystem path. */
+export const VULN_NOT_A_BUMP_STORE_SOURCE = "the store's vuln-not-a-bump row";
+
+/** The row or the retired file could not be read, or is not a ruling document. Absence is not this: it is no rulings. */
 export interface NotABumpUnreadableError {
   readonly code: "NOT_A_BUMP_UNREADABLE";
   readonly message: string;
-  readonly path: string;
+  /** The retired file's path, or {@link VULN_NOT_A_BUMP_STORE_SOURCE}. */
+  readonly source: string;
 }
 
-/** A ruling could not be written: the lock, the read under it, or the replacement failed. */
+/** A ruling could not be written: it is not a ruling, or another recorder holds the lock. */
 export interface NotABumpWriteFailedError {
   readonly code: "NOT_A_BUMP_WRITE_FAILED";
   readonly message: string;
-  readonly path: string;
+}
+
+/** The store could not be selected, reached or queried. Never answered from the retired file. */
+export interface NotABumpStoreUnavailableError {
+  readonly code: "NOT_A_BUMP_STORE_UNAVAILABLE";
+  readonly message: string;
+}
+
+/** Another writer replaced the row between this recorder's read and its compare-and-set. Never retried. */
+export interface NotABumpRevisionConflictError {
+  readonly code: "NOT_A_BUMP_REVISION_CONFLICT";
+  readonly message: string;
+  /** The revision this writer pinned to; 0 when it expected no row at all. */
+  readonly expectedRevision: number;
 }
 
 /** Every way reading or recording a ruling can fail. */
-export type NotABumpError = NotABumpUnreadableError | NotABumpWriteFailedError;
+export type NotABumpError =
+  NotABumpUnreadableError | NotABumpWriteFailedError | NotABumpStoreUnavailableError | NotABumpRevisionConflictError;
 
 /**
  * Build one {@link NotABumpError}. Tests construct fixtures through these, never a hand-built literal.
@@ -69,15 +88,25 @@ export type NotABumpError = NotABumpUnreadableError | NotABumpWriteFailedError;
  * @internal
  */
 export const NotABumpErrors = {
-  unreadable: ({ path, why }: { path: string; why: string }): NotABumpUnreadableError => ({
-    code: "NOT_A_BUMP_UNREADABLE",
-    message: `cannot read the not-a-bump rulings at ${path}: ${why}`,
-    path,
+  revisionConflict: ({ expectedRevision }: { expectedRevision: number }): NotABumpRevisionConflictError => ({
+    code: "NOT_A_BUMP_REVISION_CONFLICT",
+    expectedRevision,
+    message:
+      `another recorder wrote the not-a-bump rulings first (this write expected revision ${String(expectedRevision)}); ` +
+      "nothing was recorded — record the ruling again over what now stands",
   }),
-  writeFailed: ({ path, why }: { path: string; why: string }): NotABumpWriteFailedError => ({
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): NotABumpStoreUnavailableError => ({
+    code: "NOT_A_BUMP_STORE_UNAVAILABLE",
+    message: `the store could not ${doing} for the not-a-bump rulings: ${reason}`,
+  }),
+  unreadable: ({ source, why }: { source: string; why: string }): NotABumpUnreadableError => ({
+    code: "NOT_A_BUMP_UNREADABLE",
+    message: `cannot read the not-a-bump rulings in ${source}: ${why}`,
+    source,
+  }),
+  writeFailed: ({ why }: { why: string }): NotABumpWriteFailedError => ({
     code: "NOT_A_BUMP_WRITE_FAILED",
-    message: `cannot record the not-a-bump ruling at ${path}: ${why}`,
-    path,
+    message: `cannot record the not-a-bump ruling: ${why}`,
   }),
 } as const;
 
@@ -121,6 +150,63 @@ function rulingKey({ ruling }: { ruling: Pick<NotABumpRuling, "package" | "repo"
 }
 
 /**
+ * Decode one value as a ruling document — strict, with a `(repo, package)` pair ruled twice refused.
+ *
+ * @param source the row or file the value was read from, carried into the refusal
+ * @param value the decoded JSON
+ * @returns the document, or `NOT_A_BUMP_UNREADABLE` naming what is wrong
+ */
+export function decodeNotABumpDocument({
+  source,
+  value,
+}: {
+  source: string;
+  value: unknown;
+}): Result<NotABumpDocument, NotABumpUnreadableError> {
+  const parsed = documentSchema.safeParse(value);
+  if (!parsed.success) {
+    return err(NotABumpErrors.unreadable({ source, why: z.prettifyError(parsed.error) }));
+  }
+  return ok(parsed.data);
+}
+
+/**
+ * Check one ruling a recorder is about to write against the same strict shape a read decodes.
+ *
+ * @param ruling the ruling as the caller built it
+ * @returns the ruling, or `NOT_A_BUMP_WRITE_FAILED` naming what is wrong with it
+ */
+export function checkNotABumpRuling({
+  ruling,
+}: {
+  ruling: NotABumpRuling;
+}): Result<NotABumpRuling, NotABumpWriteFailedError> {
+  const checked = rulingSchema.safeParse(ruling);
+  if (!checked.success) {
+    return err(NotABumpErrors.writeFailed({ why: z.prettifyError(checked.error) }));
+  }
+  return ok(checked.data);
+}
+
+/**
+ * Upsert one ruling by `(repo, package)`: the newer word about the same package replaces the older, at the end.
+ *
+ * @param entries every ruling the register holds now
+ * @param ruling the ruling being recorded
+ * @returns the rulings after the upsert
+ */
+export function upsertNotABumpRuling({
+  entries,
+  ruling,
+}: {
+  entries: readonly NotABumpRuling[];
+  ruling: NotABumpRuling;
+}): readonly NotABumpRuling[] {
+  const key = rulingKey({ ruling });
+  return [...entries.filter((entry) => rulingKey({ ruling: entry }) !== key), ruling];
+}
+
+/**
  * Whether a package is ruled not a bump in a repository.
  *
  * An exact ruling matches only the whole name, so `fastify` never covers `fastify-plugin`; a scope ruling matches
@@ -150,102 +236,4 @@ export function packageIsNotABump({
     }
     return ruling.package === packageName;
   });
-}
-
-/**
- * Read every ruling an installation holds.
- *
- * An absent file is no rulings — nobody has recorded one yet — and that is the ONE absence read as empty. A file
- * that will not read, is not JSON, or is not a ruling document is refused: a planner that read a broken file as
- * empty would hand a seat the very alert a ruling exists to keep out of the batch.
- *
- * @param home the state home to resolve it under
- * @param readFile the file read, injectable so a unit test can stand in a failing read
- * @returns the rulings, or why the file could not be read
- */
-export function readNotABumpRulings({
-  home,
-  readFile = (path) => readFileSync(path, "utf8"),
-}: {
-  home: string;
-  readFile?: (path: string) => string;
-}): Result<readonly NotABumpRuling[], NotABumpUnreadableError> {
-  const path = stateHomePaths({ home }).live.vuln.notABumpJson;
-  let text: string;
-  try {
-    text = readFile(path);
-  } catch (error) {
-    if (isFileMissing({ error })) {
-      return ok([]);
-    }
-    return err(NotABumpErrors.unreadable({ path, why: describe({ error }) }));
-  }
-  let decoded: unknown;
-  try {
-    decoded = safeJsonParse({ label: "not-a-bump rulings", text });
-  } catch (error) {
-    return err(NotABumpErrors.unreadable({ path, why: describe({ error }) }));
-  }
-  const parsed = documentSchema.safeParse(decoded);
-  if (!parsed.success) {
-    return err(NotABumpErrors.unreadable({ path, why: z.prettifyError(parsed.error) }));
-  }
-  return ok(parsed.data.entries);
-}
-
-/**
- * Record one ruling: upserted by `(repo, package)` under the store's lock, the whole file replaced atomically.
- *
- * Recording the same ruling twice changes nothing but its `recordedIso`; a changed `why` or `anchor` replaces the
- * earlier one, because the newer word about the same package is the one that holds.
- *
- * @param ruling the ruling to record, stamped by the caller
- * @param home the state home the file and its lock live under
- * @returns every ruling the file holds after the write, or why it could not be written
- */
-export function recordNotABumpRuling({
-  home,
-  ruling,
-}: {
-  home: string;
-  ruling: NotABumpRuling;
-}): Result<readonly NotABumpRuling[], NotABumpError> {
-  const path = stateHomePaths({ home }).live.vuln.notABumpJson;
-  const checked = rulingSchema.safeParse(ruling);
-  if (!checked.success) {
-    return err(NotABumpErrors.writeFailed({ path, why: z.prettifyError(checked.error) }));
-  }
-  const lock = acquireOperationLock({ home, key: `not-a-bump:${path}`, nowIso: ruling.recordedIso });
-  if (lock.isErr()) {
-    return err(NotABumpErrors.writeFailed({ path, why: `another recorder holds the lock: ${lock.error}` }));
-  }
-  try {
-    return readNotABumpRulings({ home }).andThen((current) => {
-      const key = rulingKey({ ruling });
-      const entries = [...current.filter((entry) => rulingKey({ ruling: entry }) !== key), checked.data];
-      try {
-        writeFileAtomic({
-          contents: `${safeJsonStringify({ label: "not-a-bump rulings", space: 2, value: { entries } })}\n`,
-          dirMode: 0o700,
-          fileMode: 0o600,
-          path,
-        });
-      } catch (error) {
-        return err(NotABumpErrors.writeFailed({ path, why: describe({ error }) }));
-      }
-      return ok(entries);
-    });
-  } finally {
-    lock.value.release();
-  }
-}
-
-/** Whether a thrown read error is the file simply not being there. */
-function isFileMissing({ error }: { error: unknown }): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
-}
-
-/** A thrown value as one line. */
-function describe({ error }: { error: unknown }): string {
-  return error instanceof Error ? error.message : String(error);
 }

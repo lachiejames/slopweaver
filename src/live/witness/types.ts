@@ -174,7 +174,7 @@ export type WitnessSettledEvent = z.infer<typeof witnessSettledEventSchema>;
 /** The one in-place correction of a posted witness reply. */
 export type WitnessRevisedEvent = z.infer<typeof witnessRevisedEventSchema>;
 
-/** One line of `$SLOPWEAVER_HOME/live/slack/witness-outcomes.jsonl`. */
+/** One line of the store's `slack-witness-outcomes` ledger. */
 export type WitnessJournalEvent = z.infer<typeof witnessJournalEventSchema>;
 
 /** A journal event about ONE witnessed message — every kind but a whole-thread stand-down. */

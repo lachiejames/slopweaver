@@ -53,8 +53,8 @@ Two consequences, both deliberate and neither a defect to fix:
   meant to answer a tag; an immediate "I saw you" is the wanted behaviour, and the reply that follows is a
   visible session's deliberate act.
 
-- **`slopweaver listen --follow --queue <path>` is explicitly ALLOWED.** It records addressed messages as
-  durable JSONL and never invokes a model or posts an answer. The queue is _input a human later chooses to
+- **`slopweaver listen --follow --queue` is explicitly ALLOWED.** It records addressed messages as
+  durable lines in the store's `listener-captures` ledger and never invokes a model or posts an answer. The queue is _input a human later chooses to
   read_, not a trigger; without a visible session draining it, nothing happens. Do not delete it to satisfy
   the sentence above.
 

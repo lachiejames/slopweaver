@@ -3,7 +3,7 @@
  * prints once while it stands, the report prints when it clears, and a hold that outlives the timeout exits 4
  * — with the stream seeing the first and the last reading, never one row per re-read.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -23,8 +23,10 @@ import { DEFAULT_THRESHOLDS } from "../../../../../plans/thresholds.js";
 import { ReadingsErrors } from "../../../../../readings/errors.js";
 import type { PrintedReadingAppend } from "../../../../../readings/printedReading.js";
 import { lastReading, recordReading as recordReadingInStore } from "../../../../../readings/store.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
 import type { WaitClock } from "../../../../../wait/loop.js";
+import { memoryDiskLimitPort } from "../../../../diskLimitsFake.js";
+import { type InMemoryMachineDispatches, inMemoryMachineDispatches } from "../../../../machineDispatchFake.js";
+import { type InMemorySupervisorEvents, inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
 
 const OK_COMPRESSOR_TEXT = "vm.compressor.segment.total: 182761\nvm.compressor.segment.limit: 1234946\n";
 /** A panic log's own compressor line: 100% of the segments limit. */
@@ -93,6 +95,7 @@ async function run({
       },
     },
     nowIso: "2026-09-16T00:00:00.000Z",
+    ports: { dispatches: dispatches.port, events: events.port, limits: memoryDiskLimitPort() },
     readPlans: () => {
       planReads += 1;
       return Promise.resolve({
@@ -109,16 +112,17 @@ async function run({
 }
 
 /** The kinds of every event the verb published, in order. */
-function streamKinds({ home }: { home: string }): readonly string[] {
-  return readFileSync(stateHomePaths({ home }).live.events.streamJsonl, "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => (JSON.parse(line) as { kind: string }).kind);
+function streamKinds(): readonly string[] {
+  return events.ledger.store.lines.map((stored) => (JSON.parse(stored.line.toString("utf8")) as { kind: string }).kind);
 }
 
 let home = "";
+let events: InMemorySupervisorEvents;
+let dispatches: InMemoryMachineDispatches;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "slopweaver-capacity-wait-"));
+  events = inMemorySupervisorEvents();
+  dispatches = inMemoryMachineDispatches();
 });
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
@@ -137,7 +141,7 @@ describe("machine capacity --wait", () => {
       "machine capacity: HOLD on memory — waiting for it to clear",
     ]);
     expect(out.at(-1)).toContain("machine capacity: ok on memory and cpu");
-    expect(streamKinds({ home })).toEqual(["capacity-hold"]);
+    expect(streamKinds()).toEqual(["capacity-hold"]);
   });
 
   it("exits EXIT_DEFERRED naming the subject when the hold outlives the timeout", async () => {
@@ -147,7 +151,7 @@ describe("machine capacity --wait", () => {
     });
     expect(exit).toBe(EXIT_DEFERRED);
     expect(out.at(-1)).toBe("WAIT-TIMEOUT machine capacity HOLD on memory still on after 10s");
-    expect(streamKinds({ home })).toEqual(["capacity-hold", "capacity-hold"]);
+    expect(streamKinds()).toEqual(["capacity-hold", "capacity-hold"]);
   });
 
   it("keeps stdout to the one JSON document under --json, sending the wait's status lines to stderr", async () => {
@@ -277,6 +281,7 @@ describe("waitPublishingCapacityEvents", () => {
       emit: (line) => {
         lines.push(line);
       },
+      events: events.port,
       home,
       log: { error: () => undefined },
       nowIso: () => "2026-09-16T00:00:00.000Z",
@@ -293,7 +298,7 @@ describe("waitPublishingCapacityEvents", () => {
       lines: ["machine capacity: HOLD on memory — waiting for it to clear"],
       reads: 4,
     });
-    expect(streamKinds({ home })).toEqual(["capacity-hold"]);
+    expect(streamKinds()).toEqual(["capacity-hold"]);
   });
 
   it("publishes the first and the last reading when the hold outlives the timeout, never one per re-read", async () => {
@@ -301,12 +306,38 @@ describe("waitPublishingCapacityEvents", () => {
     // reads and two published holds is what separates first-and-last from one per read.
     const waited = await waitOver({ holdReads: 99, timeoutSeconds: 60 });
     expect([waited.kind, waited.reads]).toEqual(["timed-out", 4]);
-    expect(streamKinds({ home })).toEqual(["capacity-hold", "capacity-hold"]);
+    expect(streamKinds()).toEqual(["capacity-hold", "capacity-hold"]);
   });
 
   it("publishes nothing and reads once when the first reading is already clear", async () => {
     const waited = await waitOver({ holdReads: 0, timeoutSeconds: 600 });
     expect(waited).toEqual({ kind: "settled", lines: [], reads: 1 });
-    expect(existsSync(stateHomePaths({ home }).live.events.streamJsonl)).toBe(false);
+    expect(streamKinds()).toStrictEqual([]);
+  });
+
+  it("says a publish the stream refused and still ends the wait on its reading", async () => {
+    const errors: string[] = [];
+    events.ledger.failNext({ code: "storeUnavailable" });
+    const deps = machineHoldingFor({ holdReads: 1 })();
+
+    const outcome = await waitPublishingCapacityEvents({
+      clock: fakeClock(),
+      emit: () => undefined,
+      events: events.port,
+      home,
+      log: {
+        error: ({ msg }) => {
+          errors.push(msg);
+        },
+      },
+      nowIso: () => "2026-09-16T00:00:00.000Z",
+      read: () => readMachineCapacity({ deps, topN: 5 }),
+      timeoutSeconds: 600,
+    });
+
+    expect([outcome.kind, outcome.reads]).toStrictEqual(["settled", 2]);
+    expect(errors.length).toBe(1);
+    expect(errors[0]!).toContain("machine capacity: could not publish its capacity-hold to the supervisor stream:");
+    expect(streamKinds()).toStrictEqual([]);
   });
 });

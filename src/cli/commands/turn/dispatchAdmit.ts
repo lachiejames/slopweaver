@@ -7,7 +7,8 @@ import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { slackBotToken } from "../../../config.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { logger } from "../../../lib/logger.js";
-import { type Result } from "../../../lib/result.js";
+import { err, ok, type Result } from "../../../lib/result.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { type AskIdentity, askIdentityOf } from "../../../live/ask/identity.js";
 import { IGNORED_ASK_SCHEMA_VERSION } from "../../../live/ask/ignore.js";
 import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
@@ -24,6 +25,7 @@ import {
   validatePresentStateCheck,
   validateTierForExecutionContext,
 } from "../../../live/turn/judgement.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import { deleteCapturedChecklist } from "../../../live/turn/poster.js";
 import { DoorRecordingRefusedError } from "../../../live/turn/run.js";
 import { turnErrorLines } from "../../../live/turn/turnErrors.js";
@@ -44,20 +46,24 @@ import { settleTriagedAskIndicators } from "./triagedIndicators.js";
  * @param askIdentity the ask being excluded
  * @param decision the `no-response` decision, whose rationale becomes the registry's reason
  * @param home the resolved state home
+ * @param stores the turn stores the ignored-asks registry sits in
+ * @returns whether the exclusion was recorded (or none was asked for) — `false` has already been reported
  */
-function excludeIfAsked({
+async function excludeIfAsked({
   askIdentity,
   decision,
   home,
+  stores,
 }: {
   askIdentity: AskIdentity;
   decision: Extract<RoutingDecision, { readonly response: "no-response" }>;
   home: string;
-}): void {
+  stores: TurnStores;
+}): Promise<boolean> {
   if (decision.exclude !== true) {
-    return;
+    return true;
   }
-  appendIgnoredAsk({
+  const appended = await appendIgnoredAsk({
     entry: {
       channel: askIdentity.channel,
       ignoredAtIso: new Date().toISOString(),
@@ -66,10 +72,16 @@ function excludeIfAsked({
       schemaVersion: IGNORED_ASK_SCHEMA_VERSION,
     },
     home,
+    ignoredAsks: stores.askLedgers.ignoredAsks,
   });
+  if (appended.isErr()) {
+    logger.error({ msg: `turn dispatch: the exclusion was not recorded — ${appended.error.message}` });
+    return false;
+  }
   logger.out({
     line: `excluded for good — ${askIdentity.channel}/${askIdentity.messageTs} never reaches a turn again`,
   });
+  return true;
 }
 
 /**
@@ -80,28 +92,34 @@ function excludeIfAsked({
  * ref is what this ask actually posted; `brief.started` is what the brief BELIEVES it posted, which is the
  * right answer only when there is no record to contradict it.
  *
- * @returns the ref whose card the cleanup deletes
+ * @returns the ref whose card the cleanup deletes, or the ask ledger's refusal
  */
-function checklistDeleteRef({
+async function checklistDeleteRef({
   askIdentity,
   brief,
   home,
+  stores,
 }: {
   askIdentity: AskIdentity;
   brief: TurnRoutingBrief;
   home: string;
-}): TurnRoutingBrief["started"] {
-  const started = startedRefForAsk({ askIdentity, home });
-  if (started !== undefined) {
-    return started;
+  stores: TurnStores;
+}): Promise<Result<TurnRoutingBrief["started"], AskLedgerError>> {
+  const started = await startedRefForAsk({ askIdentity, asks: stores.askLedgers.asks, home });
+  if (started.isErr()) {
+    return err(started.error);
   }
-  return brief.started;
+  if (started.value !== undefined) {
+    return ok(started.value);
+  }
+  return ok(brief.started);
 }
 
 /**
  * Delete the capture checklist a judged ask no longer needs, reporting why when it cannot be confirmed gone.
  *
  * @param cleanupKind the intent the lifecycle stays at when the delete is unconfirmed, named in the report
+ * @param stores the turn stores the delete's lifecycle reads go through
  * @returns whether the delete was confirmed — `false` has already been reported
  */
 async function deleteChecklistOrReport({
@@ -109,11 +127,13 @@ async function deleteChecklistOrReport({
   checklistDelete,
   cleanupKind,
   home,
+  stores,
 }: {
   askIdentity: AskIdentity;
   checklistDelete: NonNullable<TurnRoutingBrief["started"]>;
   cleanupKind: "triage-cleanup-intended" | "handover-cleanup-intended";
   home: string;
+  stores: TurnStores;
 }): Promise<boolean> {
   const token = slackBotToken({ home });
   if (token === undefined) {
@@ -124,6 +144,7 @@ async function deleteChecklistOrReport({
   try {
     deleted = await deleteCapturedChecklist({
       askIdentity,
+      asks: stores.askLedgers.asks,
       doorLedger: doorLedgerPort(),
       home,
       started: checklistDelete,
@@ -199,22 +220,30 @@ async function deleteChecklistOrReport({
  * @param brief the routing brief this decision answers, carrying the capture checklist when one exists
  * @param decision the parsed `no-response` or `for-a-human` decision
  * @param home the resolved state home
+ * @param stores the turn stores the lifecycle and the registries sit in
  * @returns the process exit code
  */
 export async function handleNoResponse({
   brief,
   decision,
   home,
+  stores,
 }: {
   brief: TurnRoutingBrief;
   decision: Extract<RoutingDecision, { readonly response: "no-response" | "for-a-human" }>;
   home: string;
+  stores: TurnStores;
 }): Promise<number> {
   const askIdentity = askIdentityOf({ source: brief });
-  const checklistDelete = checklistDeleteRef({ askIdentity, brief, home });
+  const deleteRef = await checklistDeleteRef({ askIdentity, brief, home, stores });
+  if (deleteRef.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [deleteRef.error.message] });
+  }
+  const checklistDelete = deleteRef.value;
   const forAHuman = decision.response === "for-a-human";
   const cleanupKind = forAHuman ? "handover-cleanup-intended" : "triage-cleanup-intended";
-  appendAskLifecycleEvent({
+  const intended = await appendAskLifecycleEvent({
+    asks: stores.askLedgers.asks,
     event: {
       ...askIdentity,
       checklistDelete,
@@ -224,9 +253,12 @@ export async function handleNoResponse({
     },
     home,
   });
+  if (intended.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [intended.error.message] });
+  }
   if (
     checklistDelete !== undefined &&
-    !(await deleteChecklistOrReport({ askIdentity, checklistDelete, cleanupKind, home }))
+    !(await deleteChecklistOrReport({ askIdentity, checklistDelete, cleanupKind, home, stores }))
   ) {
     return EXIT_ERROR;
   }
@@ -236,8 +268,12 @@ export async function handleNoResponse({
     reason: decision.rationale,
     tsIso: new Date().toISOString(),
   };
-  appendAskLifecycleEvent({ event: terminal, home });
+  const ended = await appendAskLifecycleEvent({ asks: stores.askLedgers.asks, event: terminal, home });
+  if (ended.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: [ended.error.message] });
+  }
   await settleTriagedAskIndicators({
+    asks: stores.askLedgers.asks,
     channel: askIdentity.channel,
     ending: forAHuman ? "left-for-a-human" : "triaged",
     home,
@@ -252,24 +288,65 @@ export async function handleNoResponse({
     return EXIT_OK;
   }
   logger.out({ line: `no response owed — recorded: ${decision.rationale}` });
-  excludeIfAsked({ askIdentity, decision, home });
-  return EXIT_OK;
+  return (await excludeIfAsked({ askIdentity, decision, home, stores })) ? EXIT_OK : EXIT_ERROR;
+}
+
+/**
+ * Whether one ask is on either permanent ignore registry, read fresh.
+ *
+ * @param brief the ask's brief
+ * @param home the resolved state home
+ * @param stores the turn stores both registries sit in
+ * @returns the entrance verdict (`undefined` when neither registry names the ask), or the registry's refusal
+ */
+async function ignoredVerdictOf({
+  brief,
+  home,
+  stores,
+}: {
+  brief: TurnRoutingBrief;
+  home: string;
+  stores: TurnStores;
+}): Promise<Result<ReturnType<typeof ignoredEntranceVerdict>, AskLedgerError>> {
+  const ignoredAsks = await currentlyIgnoredAsks({ home, ignoredAsks: stores.askLedgers.ignoredAsks });
+  if (ignoredAsks.isErr()) {
+    return err(ignoredAsks.error);
+  }
+  const ignoredConversations = await currentlyIgnoredConversations({
+    home,
+    ignoredConversations: stores.askLedgers.ignoredConversations,
+  });
+  if (ignoredConversations.isErr()) {
+    return err(ignoredConversations.error);
+  }
+  return ok(
+    ignoredEntranceVerdict({
+      askIdentity: brief,
+      ignoredAsks: ignoredAsks.value,
+      ignoredConversations: ignoredConversations.value,
+    }),
+  );
 }
 
 /**
  * The brief and decision, both loaded and every entrance gate passed, or the exit code a refusal already reported.
+ * A registry or ledger the store could not read refuses: an entrance that cannot tell whether an ask is ignored
+ * does not admit it.
  *
+ * @param stores the turn stores the registries and the lifecycle sit in
  * @returns the loaded pair, or the exit code to return unchanged
  */
-export function loadedAndAdmitted({
+export async function loadedAndAdmitted({
   briefPath,
   decisionPath,
   home,
+  stores,
 }: {
   briefPath: string;
   decisionPath: string;
   home: string;
-}): { readonly brief: TurnRoutingBrief; readonly decision: RoutingDecision } | { readonly code: number } {
+  stores: TurnStores;
+}): Promise<{ readonly brief: TurnRoutingBrief; readonly decision: RoutingDecision } | { readonly code: number }> {
   const briefResult = readBrief({ path: briefPath });
   if (briefResult.isErr()) {
     return { code: refuse({ code: EXIT_ERROR, errors: [briefResult.error.message] }) };
@@ -278,11 +355,11 @@ export function loadedAndAdmitted({
   if (responderRefused({ home, userId: brief.userId })) {
     return { code: EXIT_EXPECTED_EMPTY };
   }
-  const ignoredVerdict = ignoredEntranceVerdict({
-    askIdentity: brief,
-    ignoredAsks: currentlyIgnoredAsks({ home }),
-    ignoredConversations: currentlyIgnoredConversations({ home }),
-  });
+  const verdict = await ignoredVerdictOf({ brief, home, stores });
+  if (verdict.isErr()) {
+    return { code: refuse({ code: EXIT_ERROR, errors: [verdict.error.message] }) };
+  }
+  const ignoredVerdict = verdict.value;
   if (ignoredVerdict !== undefined) {
     logger.error({
       msg:
@@ -301,7 +378,16 @@ export function loadedAndAdmitted({
   // hands back to `turn brief --text`, where a stripped copy would fail the address test
   // `../../../live/listen/strandedSurvivors.ts` rejected a two-source lane over. Absent is honest; wrong is
   // not. In practice the listener's own row is already there and this call is a no-op.
-  ensureCapturedAskLifecycle({ askIdentity: brief, home, surface: brief.surface, userId: brief.userId });
+  const captured = await ensureCapturedAskLifecycle({
+    askIdentity: brief,
+    asks: stores.askLedgers.asks,
+    home,
+    surface: brief.surface,
+    userId: brief.userId,
+  });
+  if (captured.isErr()) {
+    return { code: refuse({ code: EXIT_ERROR, errors: [captured.error.message] }) };
+  }
   const decisionResult = readDecisionFile({ path: decisionPath });
   if (decisionResult.isErr()) {
     return { code: refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: decisionResult.error }) }) };

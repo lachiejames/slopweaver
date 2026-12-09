@@ -26,7 +26,9 @@ import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import type { TurnRoutingBrief } from "../../../live/turn/brief.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
 import { currentGenerationDispatchRecord } from "../../../live/turn/dispatchStore.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import { appendProgressLogEvent } from "../../../live/turn/progressLog.js";
+import type { TurnRecordError, TurnStoreError } from "../../../live/turn/turnRecordErrors.js";
 import {
   detectSupervisorSession,
   type SupervisorSession,
@@ -94,10 +96,21 @@ function loadTargetBrief({
  *
  * @param brief the brief being acted on
  * @param home the resolved state home
+ * @param stores the turn stores the ignored-asks registry sits in
  * @param verb the verb's own name, so the refusal names who refused
- * @returns `true` when this ask must not be touched, having already said why
+ * @returns the exit code a refusal already reported, or `undefined` when the ask may be touched
  */
-function askRefused({ brief, home, verb }: { brief: TurnRoutingBrief; home: string; verb: string }): boolean {
+async function askRefusal({
+  brief,
+  home,
+  stores,
+  verb,
+}: {
+  brief: TurnRoutingBrief;
+  home: string;
+  stores: TurnStores;
+  verb: string;
+}): Promise<number | undefined> {
   const responder = admitResponder({
     openOverride: responderHatchOpenNow({ home }),
     userId: brief.userId,
@@ -105,17 +118,22 @@ function askRefused({ brief, home, verb }: { brief: TurnRoutingBrief; home: stri
   });
   if (!responder.admitted) {
     logger.error({ msg: `${verb}: responder refused: ${responder.why}` });
-    return true;
+    return EXIT_EXPECTED_EMPTY;
   }
-  if (isIgnoredAsk({ askIdentity: brief, ignored: currentlyIgnoredAsks({ home }) })) {
+  const ignored = await currentlyIgnoredAsks({ home, ignoredAsks: stores.askLedgers.ignoredAsks });
+  if (ignored.isErr()) {
+    // A registry that cannot be read cannot say this ask is not ignored, so the card is not touched.
+    return refuseWith({ code: EXIT_ERROR, errors: [`${verb}: ${ignored.error.message}`] });
+  }
+  if (isIgnoredAsk({ askIdentity: brief, ignored: ignored.value })) {
     logger.error({
       msg:
         `${verb}: this exact ask is permanently ignored — ${brief.channel}/${brief.messageTs}; lift it with ` +
         `slopweaver turn ignore --remove --channel ${brief.channel} --message-ts ${brief.messageTs} --reason "<why>"`,
     });
-    return true;
+    return EXIT_EXPECTED_EMPTY;
   }
-  return false;
+  return undefined;
 }
 
 /**
@@ -237,25 +255,29 @@ export interface CardEditContext {
  * @param usage the verb's own usage text, printed when `--brief` was not given at all
  * @param values the parsed flag values
  * @param verb the verb's own name, so each refusal names who refused
+ * @param stores the turn stores, built once by the verb's composition root
  * @returns the brief, its ask identity, the home and the checklist ref, or the exit code a refusal reported
  */
-export function cardEditContext({
+export async function cardEditContext({
+  stores,
   usage,
   values,
   verb,
 }: {
+  stores: TurnStores;
   usage: string;
   values: Readonly<Record<string, string | boolean>>;
   verb: string;
-}): CardEditContext | { readonly code: number } {
+}): Promise<CardEditContext | { readonly code: number }> {
   const home = cardEditHome({ values });
   const loaded = loadTargetBrief({ usage, values });
   if ("code" in loaded) {
     return { code: loaded.code };
   }
   const { brief } = loaded;
-  if (askRefused({ brief, home, verb })) {
-    return { code: EXIT_EXPECTED_EMPTY };
+  const refused = await askRefusal({ brief, home, stores, verb });
+  if (refused !== undefined) {
+    return { code: refused };
   }
   const started = startedRefOrRefusal({ brief, verb });
   if ("code" in started) {
@@ -275,26 +297,32 @@ export function cardEditContext({
  * @param askIdentity the ask whose dispatch record names the worker
  * @param home the resolved state home
  * @param modelOverride the caller's own `--model`, when passed
+ * @param stores the turn stores the dispatch record is read from
  * @param supervisor the visible session this process is running under
- * @returns the provenance label to stamp on the card
+ * @returns the provenance label to stamp on the card, or the store's refusal — a card is never stamped with a
+ *   guessed author
  */
-export function cardAuthorLabel({
+export async function cardAuthorLabel({
   askIdentity,
   home,
   modelOverride,
+  stores,
   supervisor,
 }: {
   askIdentity: AskIdentity;
   home: string;
   modelOverride: string | undefined;
+  stores: TurnStores;
   supervisor: SupervisorSession;
-}): string {
-  const record = currentGenerationDispatchRecord({ askIdentity, home });
-  return answerProvenanceLabel({
-    modelOverride,
-    supervisor,
-    worker: record === undefined ? undefined : { host: record.session.host, session: record.session },
-  });
+}): Promise<Result<string, TurnStoreError>> {
+  const current = await currentGenerationDispatchRecord({ askIdentity, home, stores });
+  return current.map((record) =>
+    answerProvenanceLabel({
+      modelOverride,
+      supervisor,
+      worker: record === undefined ? undefined : { host: record.session.host, session: record.session },
+    }),
+  );
 }
 
 /**
@@ -307,21 +335,26 @@ export function cardAuthorLabel({
  * @param detail what the in-flight step said at that instant
  * @param home the resolved state home
  * @param stageCount how many stages stood behind it
+ * @param stores the turn stores the progress log sits in
+ * @returns nothing, or the store's refusal — the edit landed, so a caller reports this rather than undoing it
  */
 export function recordCardWrite({
   askIdentity,
   detail,
   home,
   stageCount,
+  stores,
 }: {
   askIdentity: AskIdentity;
   detail: string;
   home: string;
   stageCount: number;
-}): void {
-  appendProgressLogEvent({
+  stores: TurnStores;
+}): Promise<Result<void, TurnRecordError>> {
+  return appendProgressLogEvent({
     askIdentity,
     event: { detail, kind: "card-write", stageCount, tsIso: new Date().toISOString() },
     home,
+    turnRecords: stores.turnRecords,
   });
 }

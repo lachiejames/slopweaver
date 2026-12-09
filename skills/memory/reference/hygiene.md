@@ -140,7 +140,7 @@ refusal it is the only surviving record of why the memory stands.
 
 ## The schedule
 
-`memory-hygiene-weekly` is a `verb-run` row under `$SLOPWEAVER_HOME/live/recipe/definitions/`, Monday mornings,
+`memory-hygiene-weekly` is a `verb-run` row in the store's `recipe-definitions` register, Monday mornings,
 `onMissed: skip`. Skip rather than backfill because the pass judges the corpus and the tree as they are NOW: a
 missed week replayed would produce the same card twice, since the work is not scoped to its slot.
 

@@ -10,7 +10,7 @@
  */
 import { runningCheckoutBranch, runningCheckoutRoot } from "#lib/gitRepo.js";
 import { logger } from "#lib/logger.js";
-import { err, ok } from "#lib/result.js";
+import { err, ok, type Result } from "#lib/result.js";
 import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { acquireOperationLock } from "../../../admit/operationLock.js";
 import { readSlackDraftLines } from "../../../admit/slackDraftStore.js";
@@ -20,21 +20,22 @@ import type { SlackWriteTransport } from "../../../corpus/slack/writeTransport.j
 import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
 import { currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
 import { parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
+import { slackAskLedgers } from "../../../live/ask/ports.js";
 import { capturedMentionHandler } from "../../../live/listen/capture.js";
 import { type EmittedMention, emittedMention } from "../../../live/listen/handoff.js";
 import type { ListenLog } from "../../../live/listen/socket.js";
 import { admitResponder } from "../../../live/listen/whitelist.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
-import { readWitnessState } from "../../../live/listen/witnessStateStore.js";
+import { emptyWitnessState } from "../../../live/listen/witnessState.js";
+import { witnessStatePort } from "../../../live/listen/witnessStateStore.js";
 import { fetchCompleteSlackThread } from "../../../live/slack/pagination.js";
 import { bootCmuxWorkspaceSession, deliverCmuxWorkspacePickup } from "../../../live/turn/freshSession.js";
 import { closeWitnessWorkspace, type WitnessCloseTarget } from "../../../live/witness/close.js";
-import type { WitnessHelpDeps, WitnessHelpRequest } from "../../../live/witness/help.js";
-import { WitnessHelpErrors } from "../../../live/witness/helpErrors.js";
+import type { WitnessHelpDeps, WitnessHelpFacts, WitnessHelpRequest } from "../../../live/witness/help.js";
+import { type WitnessHelpError, WitnessHelpErrors } from "../../../live/witness/helpErrors.js";
 import { helpFactsFrom } from "../../../live/witness/helpFacts.js";
 import { helpThreadVerdict } from "../../../live/witness/helpThread.js";
-import { appendWitnessEvent, readWitnessJournal } from "../../../live/witness/journalStore.js";
+import { witnessJournalPort } from "../../../live/witness/journalStore.js";
 import { launchWitnessSession } from "../../../live/witness/launch.js";
 import { witnessReplyReserved } from "../../../live/witness/replyReserved.js";
 import type { WitnessReviseDeps } from "../../../live/witness/revise.js";
@@ -111,9 +112,10 @@ function lockHomeOf({ home }: { home: string | undefined }): string {
  * @returns the real journal, close and clock seams
  */
 export function productionWitnessJournalDeps({ home }: { home: string | undefined }): WitnessJournalDeps {
-  const homeArg = home === undefined ? {} : { home };
+  const journal = witnessJournalPort();
+  const journalHome = home === undefined ? slopweaverHome() : home;
   return {
-    append: ({ event }) => appendWitnessEvent({ event, ...homeArg }),
+    append: ({ event }) => journal.append({ event, home: journalHome }),
     closeWorkspace: (target) => closeWorkspaceRecorded({ home, target }),
     // Never aged out while its holder lives: a launch stalled past any threshold has read the journal and will
     // still append, so a second dispatch taking the lock over would pass the cap on the same empty read.
@@ -126,7 +128,7 @@ export function productionWitnessJournalDeps({ home }: { home: string | undefine
         staleAfterMs: Number.POSITIVE_INFINITY,
       }),
     nowIso: () => new Date().toISOString(),
-    readJournal: () => readWitnessJournal(homeArg),
+    readJournal: () => journal.read({ home: journalHome }),
   };
 }
 
@@ -171,7 +173,7 @@ export function productionWitnessHelpDeps({
       let emitted: EmittedMention | undefined;
       const handler = capturedMentionHandler({
         checklist,
-        lifecycle: { home, log },
+        lifecycle: { askLedgers: slackAskLedgers(), home, log },
         reaction,
         sink: async (captured) => {
           emitted = emittedMention({ mention: captured });
@@ -255,7 +257,7 @@ export function productionWitnessReviseDeps({ home }: { home: string }): Witness
 }
 
 /** The facts a help is judged on, read fresh off the home — the snapshot, both ignore registries, the lifecycle. */
-function helpFactsOfHome({
+async function helpFactsOfHome({
   home,
   nowIso,
   openOverride,
@@ -265,21 +267,42 @@ function helpFactsOfHome({
   nowIso: string;
   openOverride: boolean;
   request: WitnessHelpRequest;
-}): ReturnType<WitnessHelpDeps["facts"]> {
-  const witnessState = readWitnessState({ home });
+}): Promise<Result<WitnessHelpFacts, WitnessHelpError>> {
+  const witnessState = await witnessStatePort().read({ home });
   if (witnessState.isErr()) {
     return err(WitnessHelpErrors.state({ why: witnessState.error.message }));
   }
+  const askLedgers = slackAskLedgers();
+  const ignoredAsks = await currentlyIgnoredAsks({ home, ignoredAsks: askLedgers.ignoredAsks });
+  const ignoredConversations = await currentlyIgnoredConversations({
+    home,
+    ignoredConversations: askLedgers.ignoredConversations,
+  });
+  const asksText = await askLedgers.asks.readAll({ home });
+  // A ledger that cannot be read cannot say an ask is not ignored or already captured, so the help is refused naming it.
+  if (ignoredAsks.isErr()) {
+    return err(WitnessHelpErrors.state({ why: ignoredAsks.error.message }));
+  }
+  if (ignoredConversations.isErr()) {
+    return err(WitnessHelpErrors.state({ why: ignoredConversations.error.message }));
+  }
+  if (asksText.isErr()) {
+    return err(WitnessHelpErrors.state({ why: asksText.error.message }));
+  }
+  let snapshot = witnessState.value.state;
+  if (snapshot === undefined) {
+    snapshot = emptyWitnessState();
+  }
   return ok(
     helpFactsFrom({
-      ignoredAsks: currentlyIgnoredAsks({ home }),
-      ignoredConversations: currentlyIgnoredConversations({ home }),
-      lifecycleEvents: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events,
+      ignoredAsks: ignoredAsks.value,
+      ignoredConversations: ignoredConversations.value,
+      lifecycleEvents: parseAskLifecycleLog({ text: asksText.value }).events,
       nowIso,
       openOverride,
       request,
       whitelist: loadResponderWhitelist({ home }),
-      witnessState: witnessState.value,
+      witnessState: snapshot,
     }),
   );
 }

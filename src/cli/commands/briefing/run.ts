@@ -33,7 +33,8 @@ import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { readAskLifecycleText } from "../../../live/ask/store.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
+import { type AskLifecyclePort, slackAskLedgers } from "../../../live/ask/ports.js";
 import type { SilentRow } from "../../../live/automation/silentRows.js";
 import type { PrPremise } from "../../../live/github/prPremise.js";
 import { blockedAsks } from "../../../live/turn/blockedOnHuman.js";
@@ -46,6 +47,7 @@ import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { productionReadCardPremises, type ReadCardPremises, STALE_CARDS_HATCH } from "../../prPremiseDoor.js";
 import { briefingCheckPath, parseBriefingCheckArgs, VERB_ARG_OFFSET } from "./core.js";
 import { type BriefingCommandError, BriefingCommandErrors, briefingCommandErrorLines } from "./errors.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
 import { silentRecipeRows } from "./silentRowReader.js";
 import { BRIEFING_CHECK_USAGE } from "./usage.js";
 
@@ -89,9 +91,9 @@ export async function runBriefingCheck({
   applyBareRefs: (args: { home: string }) => boolean;
   applyFraming: boolean;
   applyPrPremise: (args: { home: string }) => boolean;
-  readBlockedAsks: (args: { home: string }) => readonly BlockedAskPremise[];
+  readBlockedAsks: (args: { home: string }) => Promise<Result<readonly BlockedAskPremise[], AskLedgerError>>;
   readPrPremises: ReadCardPremises;
-  readSilentRows: (args: { home: string; nowIso: string }) => readonly SilentRow[];
+  readSilentRows: (args: { home: string; nowIso: string }) => Promise<readonly SilentRow[]>;
   writeOut: (line: string) => void;
   writeDiagnostic: (line: string) => void;
 }): Promise<number> {
@@ -111,13 +113,18 @@ export async function runBriefingCheck({
     }
     return EXIT_ERROR;
   }
+  const blocked = await readBlockedAsks({ home });
+  if (blocked.isErr()) {
+    writeDiagnostic(`briefing check: ${blocked.error.message}`);
+    return EXIT_ERROR;
+  }
   const result = checkBriefing({
     applyBareRefs: applyBareRefs({ home }),
     applyFraming,
     applyVoice: applyVoice({ home }),
     html,
     rules: inputs.value.rules,
-    ...premiseInputs({ home, premises: inputs.value.premises, readBlockedAsks, readSilentRows }),
+    ...(await premiseInputs({ blocked: blocked.value, home, premises: inputs.value.premises, readSilentRows })),
   });
   for (const line of renderBriefingCheck({ result })) {
     writeOut(line);
@@ -136,31 +143,32 @@ export async function runBriefingCheck({
  *
  * @param home the resolved state home each read is scoped to
  * @param premises what the live pull-request read answered, or `undefined` when that leg did not run
- * @param readBlockedAsks reads every bot turn currently waiting on the owner
+ * @param blocked every bot turn currently waiting on the owner
  * @param readSilentRows reads every standing scheduled row that has stopped posting
  * @returns the premise half of {@link checkBriefing}'s arguments
  */
-function premiseInputs({
+async function premiseInputs({
+  blocked,
   home,
   premises,
-  readBlockedAsks,
   readSilentRows,
 }: {
+  blocked: readonly BlockedAskPremise[];
   home: string;
   premises: ReadonlyMap<string, PrPremise> | undefined;
-  readBlockedAsks: (args: { home: string }) => readonly BlockedAskPremise[];
-  readSilentRows: (args: { home: string; nowIso: string }) => readonly SilentRow[];
-}): {
+
+  readSilentRows: (args: { home: string; nowIso: string }) => Promise<readonly SilentRow[]>;
+}): Promise<{
   readonly blocked: readonly BlockedAskPremise[];
   readonly nowIso: string;
   readonly silent: readonly SilentRow[];
   readonly prStates?: ReadonlyMap<string, PrPremise>;
-} {
+}> {
   const nowIso = new Date().toISOString();
   return {
-    blocked: readBlockedAsks({ home }),
+    blocked,
     nowIso,
-    silent: readSilentRows({ home, nowIso }),
+    silent: await readSilentRows({ home, nowIso }),
     ...(premises === undefined ? {} : { prStates: premises }),
   };
 }
@@ -267,17 +275,30 @@ async function readPremises({
  * re-dispatch — carding it would ask the owner to do again what the owner has just done, which is the fastest way to
  * teach the owner to stop reading these cards.
  *
- * An unreadable or absent log yields an empty list, so this leg can only ever ADD a refusal: a briefing on a
- * machine that has never run the bot is not refused for failing to card blocks that do not exist.
+ * A home that never captured an ask yields an empty list, so this leg can only ever ADD a refusal: a briefing on a
+ * machine that has never run the bot is not refused for failing to card blocks that do not exist. A ledger the store
+ * cannot give is a refusal of the check, never an empty list.
  *
  * @param home the resolved state home
  * @returns one premise per ask waiting on the owner, oldest block first
  */
-function blockedAskPremises({ home }: { home: string }): readonly BlockedAskPremise[] {
-  const { events } = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
-  return blockedAsks({ folded: foldAskLifecycle({ events }) })
-    .filter((row) => row.standing === "waiting")
-    .map((row) => ({ channel: row.channel, messageTs: row.messageTs, what: row.blocked.what }));
+async function blockedAskPremises({
+  asks,
+  home,
+}: {
+  asks: AskLifecyclePort;
+  home: string;
+}): Promise<Result<readonly BlockedAskPremise[], AskLedgerError>> {
+  const text = await asks.readAll({ home });
+  if (text.isErr()) {
+    return err(text.error);
+  }
+  const { events } = parseAskLifecycleLog({ text: text.value });
+  return ok(
+    blockedAsks({ folded: foldAskLifecycle({ events }) })
+      .filter((row) => row.standing === "waiting")
+      .map((row) => ({ channel: row.channel, messageTs: row.messageTs, what: row.blocked.what })),
+  );
 }
 
 /** `slopweaver briefing check`. */
@@ -290,9 +311,9 @@ export const briefingCheckCommand = defineCommand({
       applyVoice: ({ home }) => !hatchOpenNow({ home, id: VOICE_RULES_HATCH }),
       exists: existsSync,
       readFile: (path) => readFileSync(path, "utf8"),
-      readBlockedAsks: ({ home }) => blockedAskPremises({ home }),
+      readBlockedAsks: ({ home }) => blockedAskPremises({ asks: slackAskLedgers().asks, home }),
       readPrPremises: productionReadCardPremises,
-      readSilentRows: ({ home, nowIso }) => silentRecipeRows({ home, nowIso }),
+      readSilentRows: ({ home, nowIso }) => silentRecipeRows({ home, nowIso, recipe: recipeStorePorts() }),
       rest: argv.slice(VERB_ARG_OFFSET),
       voiceRules: ({ home }) => readExactVoiceRules({ home }),
       writeDiagnostic: (line) => {

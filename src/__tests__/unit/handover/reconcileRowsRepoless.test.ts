@@ -41,7 +41,7 @@ describe("a RUN NOW row naming no repo", () => {
 
   it("is ranked but held as blocked, while its sibling with a repo stays ready", () => {
     const rows = rankedRows({
-      home,
+      tags: [],
       deferred: new Map(),
       disconnected: new Set(),
       priorities: [],
@@ -71,7 +71,7 @@ describe("a RUN NOW row naming no repo", () => {
   it("holds a ready row the trunk-moved read named, at the seam the fill reads, and only that row", () => {
     const docs = [ordinaryDoc({ slug: "answered-on-trunk" }), ordinaryDoc({ slug: "still-open" })];
     const rows = rankedRows({
-      home,
+      tags: [],
       deferred: new Map(),
       disconnected: new Set(),
       priorities: [],
@@ -91,7 +91,7 @@ describe("a RUN NOW row naming no repo", () => {
   it("holds only the doc whose path was named when two docs share a slug", () => {
     const docs = [ordinaryDoc({ slug: "dup" }), { ...ordinaryDoc({ slug: "dup" }), path: "/h/elsewhere/dup.md" }];
     const rows = rankedRows({
-      home,
+      tags: [],
       deferred: new Map(),
       disconnected: new Set(),
       priorities: [],

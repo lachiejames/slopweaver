@@ -20,9 +20,9 @@ const ROW = supersessionSettled({
 });
 
 describe("record", () => {
-  it("answers undefined and hands the built row to the seam when the append lands", () => {
+  it("answers undefined and hands the built row to the seam when the append lands", async () => {
     const written: unknown[] = [];
-    const unwritten = record({
+    const unwritten = await record({
       build: () => ROW,
       journal: ({ event }) => {
         written.push(event);
@@ -33,8 +33,8 @@ describe("record", () => {
     expect(written).toEqual([ROW]);
   });
 
-  it("answers the throw's own sentence rather than raising it", () => {
-    const unwritten = record({
+  it("answers the throw's own sentence rather than raising it", async () => {
+    const unwritten = await record({
       build: () => ROW,
       journal: () => {
         throw new Error("EROFS: read-only file system, mkdir '/live/slack'");
@@ -44,10 +44,10 @@ describe("record", () => {
     expect(unwritten).toBe("EROFS: read-only file system, mkdir '/live/slack'");
   });
 
-  it("contains a throw from BUILD too, so the clock is inside the try", () => {
+  it("contains a throw from BUILD too, so the clock is inside the try", async () => {
     // The reason the row is built in here rather than at the call site: `nowIso` is a seam, and a seam that
     // throws while the row is being constructed is exactly as fatal as one that throws while writing it.
-    const unwritten = record({
+    const unwritten = await record({
       build: (): never => {
         throw new Error("the clock seam is broken");
       },

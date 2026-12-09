@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { turnChecklist } from "../../../../../live/turn/answer.js";
 import { liveTurnPoster, NO_MENTIONS } from "../../../../../live/turn/poster.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import { CARD_CHROME, CHROME, CLEAN_VERDICT, DM_MENTION, judge, NO_ROW, PROVENANCE, READY } from "./fixtures.js";
 import { detailAs, fakeTransport, home, type Recorded, usePosterHome } from "./harness.js";
@@ -14,6 +15,7 @@ describe("liveTurnPoster — postWorking creates a metadata-bearing static frame
   it("posts through postTurn with ownership metadata present from the first visible frame", async () => {
     const log: Recorded[] = [];
     const poster = liveTurnPoster({
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       identityRoster: NO_ROW,
       askIdentity: DM_MENTION,

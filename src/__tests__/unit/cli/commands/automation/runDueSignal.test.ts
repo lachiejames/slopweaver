@@ -27,17 +27,21 @@ import type { RunDueVerbTermination } from "../../../../../cli/commands/automati
 import type { DeadLetterDeps } from "../../../../../cli/commands/automation/slotDeadLetter.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../../live/automation/definition.js";
 import {
+  RECIPE_DEFINITION_RUNS_SCHEMA_VERSION,
   readRecipeDefinitionRuns,
-  recordRecipeDefinitionRun,
 } from "../../../../../live/automation/definitionRunStore.js";
 import { failureFindingSlug } from "../../../../../live/automation/failureHold.js";
 import type { RecipeSlotAttempt } from "../../../../../live/automation/slotAttempt.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { beginSlotAttempt, readSlotAttempt } from "../../../../../live/automation/slotLedger.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 import { writeRegisteredRow } from "../../../../registeredRowFake.js";
 import { fakeRunDueSignalProcess } from "../../../../runDueSignalFake.js";
 
 const SLOT = "2026-09-27T07:00:00.000Z";
+/** A later firing, for a second attempt held in the same store beside SLOT's. */
+const NEXT_SLOT = "2026-09-27T08:00:00.000Z";
 const NOW = "2026-09-27T07:14:00.000Z";
 
 /** The real `store-backup-daily` row's shape: a keyless write, so an unknown outcome could never be retried. */
@@ -55,10 +59,14 @@ const BACKUP: RecipeDefinition = {
 
 const homes: string[] = [];
 
+/** The ONE in-memory recipe store a test's retirements write to, fresh for each test. */
+let store: RecipeStorePorts = memoryRecipeStorePorts();
+
 afterEach(() => {
   homes.splice(0).forEach((home) => {
     rmSync(home, { force: true, recursive: true });
   });
+  store = memoryRecipeStorePorts();
 });
 
 /**
@@ -67,29 +75,32 @@ afterEach(() => {
  * holds nothing (`live/automation/signalKillGrace.ts`, `./runDue/signal.test.ts`), and these cases are about the
  * retirement and its one finding.
  */
-function heldAttempt(): { readonly home: string; readonly attempt: RecipeSlotAttempt } {
+async function heldAttempt({ slotIso = SLOT }: { slotIso?: string } = {}): Promise<{
+  readonly home: string;
+  readonly attempt: RecipeSlotAttempt;
+}> {
   const home = mkdtempSync(join(tmpdir(), "rds-"));
   homes.push(home);
   const definitions = stateHomePaths({ home }).live.recipe.definitionsDir;
   mkdirSync(definitions, { recursive: true });
   writeFileSync(join(definitions, `${BACKUP.recipeId}.json`), JSON.stringify(BACKUP), "utf8");
-  unwrap(
-    recordRecipeDefinitionRun({
-      home,
-      nowIso: "2026-09-26T07:14:00.000Z",
-      path: stateHomePaths({ home }).live.recipe.definitionRunsJson,
-      recipeId: BACKUP.recipeId,
-      run: {
-        exitCode: 1,
-        failureCause: "KILLED_BY_SIGNAL: the previous day's firing received SIGTERM",
-        failureSlotIso: "2026-09-26T07:00:00.000Z",
-        lastRunAtIso: "2026-09-26T07:14:00.000Z",
-        watermarkIso: "2026-09-26T07:00:00.000Z",
-      },
-    }),
+  // The previous day's kill, as the retired runs file a build before the move left it: the in-memory register
+  // imports it on its first read, exactly as an install with an empty store does.
+  const previousKill = {
+    exitCode: 1,
+    failureCause: "KILLED_BY_SIGNAL: the previous day's firing received SIGTERM",
+    failureSlotIso: "2026-09-26T07:00:00.000Z",
+    lastRunAtIso: "2026-09-26T07:14:00.000Z",
+    watermarkIso: "2026-09-26T07:00:00.000Z",
+  };
+  writeFileSync(
+    stateHomePaths({ home }).live.recipe.definitionRunsJson,
+    JSON.stringify({ runs: { [BACKUP.recipeId]: previousKill }, schemaVersion: RECIPE_DEFINITION_RUNS_SCHEMA_VERSION }),
+    "utf8",
   );
   const taken = unwrap(
-    beginSlotAttempt({
+    await beginSlotAttempt({
+      slotAttempts: store.slotAttempts,
       holder: "recipe run-due",
       holderPid: 4242,
       holderToken: "tok-held",
@@ -98,7 +109,7 @@ function heldAttempt(): { readonly home: string; readonly attempt: RecipeSlotAtt
       nowIso: "2026-09-27T07:00:05.000Z",
       processAlive: () => true,
       recipeId: BACKUP.recipeId,
-      slotIso: SLOT,
+      slotIso,
     }),
   );
   if (taken.kind !== "taken") {
@@ -118,6 +129,7 @@ function recordingDeps(): DeadLetterDeps & {
     checkoutFor: () => ok("/checkouts/slopweaver"),
     diag,
     now: () => NOW,
+    recipe: store,
     register: ({ argv }) => {
       registered.push(argv);
       writeRegisteredRow({ argv });
@@ -156,16 +168,16 @@ describe("runDueSignalExitCode", () => {
 });
 
 describe("signalDeath", () => {
-  it("names the signal, the attempt and the no-deadline rule", () => {
-    const { attempt } = heldAttempt();
+  it("names the signal, the attempt and the no-deadline rule", async () => {
+    const { attempt } = await heldAttempt();
     expect(signalDeath({ attempt, signal: "SIGTERM", termination: { kind: "none-running" } })).toEqual({
       detail: SIGTERM_DETAIL,
       what: `KILLED BY SIGTERM · attempt 1 was retired as its process exits 143 — ${RUN_DUE_NO_DEADLINE_RULE}`,
     });
   });
 
-  it("says on the record whether the verb child was killed, had already exited, or could not be confirmed dead", () => {
-    const { attempt } = heldAttempt();
+  it("says on the record whether the verb child was killed, had already exited, or could not be confirmed dead", async () => {
+    const { attempt } = await heldAttempt();
     const detailFor = ({ termination }: { termination: RunDueVerbTermination }): string =>
       signalDeath({ attempt, signal: "SIGTERM", termination }).detail;
     expect(detailFor({ termination: { kind: "killed", pid: 4242, scope: "group" } })).toContain(
@@ -190,8 +202,8 @@ describe("signalDeath", () => {
 });
 
 describe("openRunDueSignalTrap", () => {
-  it("installs nothing until the first arm, then one handler per signal that no later arm or disarm adds to or removes", () => {
-    const { attempt, home } = heldAttempt();
+  it("installs nothing until the first arm, then one handler per signal that no later arm or disarm adds to or removes", async () => {
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess();
     const trap = openRunDueSignalTrap({ signalProcess: fake.edge });
     expect(fake.installed).toEqual([]);
@@ -206,7 +218,7 @@ describe("openRunDueSignalTrap", () => {
   });
 
   it("retires the held attempt KILLED_BY_SIGNAL on the first SIGTERM, says so on stderr, then exits 143", async () => {
-    const { attempt, home } = heldAttempt();
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess();
     const deps = recordingDeps();
     const guard = openRunDueSignalTrap({ signalProcess: fake.edge }).arm({ attempt, definition: BACKUP, deps, home });
@@ -220,7 +232,7 @@ describe("openRunDueSignalTrap", () => {
     expect(settlement).toEqual({ failed: true, line });
     expect(deps.diag).toEqual([line]);
     expect(fake.exits).toEqual([143]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
       detail: SIGTERM_DETAIL,
       kind: "dead",
       reason: "KILLED_BY_SIGNAL",
@@ -228,7 +240,7 @@ describe("openRunDueSignalTrap", () => {
     });
     expect(deps.registered.length).toBe(1);
     expect(deps.registered[0]![1]).toBe(sigtermSummary({ home }));
-    const runs = unwrap(readRecipeDefinitionRuns({ path: join(home, "live", "recipe", "definition-runs.json") }));
+    const runs = unwrap(await readRecipeDefinitionRuns({ definitionRuns: store.definitionRuns, home }));
     expect(runs[BACKUP.recipeId]).toEqual({
       exitCode: 1,
       failureCause: `KILLED_BY_SIGNAL: ${SIGTERM_DETAIL}`,
@@ -239,7 +251,7 @@ describe("openRunDueSignalTrap", () => {
   });
 
   it("still retires, names the by-hand row and exits 143 when registering the board row THROWS", async () => {
-    const { attempt, home } = heldAttempt();
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess();
     const deps = { ...recordingDeps(), register: () => Promise.reject(new Error("board unavailable")) };
     const guard = openRunDueSignalTrap({ signalProcess: fake.edge }).arm({ attempt, definition: BACKUP, deps, home });
@@ -261,12 +273,13 @@ describe("openRunDueSignalTrap", () => {
     );
     expect(deps.diag[1]).toBe(line);
     expect(fake.exits).toEqual([143]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome!.kind).toBe("dead");
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome!.kind).toBe("dead");
   });
 
   it("gives a NESTED arm an inert guard, so one signal retires only the outermost attempt and exits once", async () => {
-    const outer = heldAttempt();
-    const inner = heldAttempt();
+    // Both attempts sit in this test's one store, so the nested one holds the row's NEXT firing.
+    const outer = await heldAttempt();
+    const inner = await heldAttempt({ slotIso: NEXT_SLOT });
     const fake = fakeRunDueSignalProcess();
     const deps = recordingDeps();
     const trap = openRunDueSignalTrap({ signalProcess: fake.edge });
@@ -283,14 +296,18 @@ describe("openRunDueSignalTrap", () => {
 
     expect(fake.exits).toEqual([143]);
     expect(deps.registered.length).toBe(1);
-    expect(unwrap(readSlotAttempt({ home: outer.home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome!.kind).toBe(
-      "dead",
-    );
-    expect(unwrap(readSlotAttempt({ home: inner.home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toBe(null);
+    const slotAttempts = store.slotAttempts;
+    const recipeId = BACKUP.recipeId;
+    expect(
+      unwrap(await readSlotAttempt({ home: outer.home, recipeId, slotAttempts, slotIso: SLOT }))!.outcome!.kind,
+    ).toBe("dead");
+    expect(
+      unwrap(await readSlotAttempt({ home: inner.home, recipeId, slotAttempts, slotIso: NEXT_SLOT }))!.outcome,
+    ).toBe(null);
   });
 
   it("maps SIGINT to exit 130 and names it on the record", async () => {
-    const { attempt, home } = heldAttempt();
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess();
     const guard = openRunDueSignalTrap({ signalProcess: fake.edge }).arm({
       attempt,
@@ -303,7 +320,7 @@ describe("openRunDueSignalTrap", () => {
     await guard.chooseSettlement();
 
     expect(fake.exits).toEqual([130]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
       detail: SIGTERM_DETAIL.replace("received SIGTERM", "received SIGINT"),
       kind: "dead",
       reason: "KILLED_BY_SIGNAL",
@@ -311,14 +328,21 @@ describe("openRunDueSignalTrap", () => {
     });
   });
 
-  it("exits at once on a second signal while a board registration that never settles holds the retirement, retiring and registering once", () => {
-    const { attempt, home } = heldAttempt();
+  it("exits at once on a second signal while a board registration that never settles holds the retirement, retiring and registering once", async () => {
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess();
     const registered: (readonly string[])[] = [];
+    // The retirement's ledger half is a store write now, so the registration it reaches next is awaited here
+    // rather than assumed already made.
+    let reachedRegistration: () => void = () => undefined;
+    const registrationReached = new Promise<void>((resolve) => {
+      reachedRegistration = resolve;
+    });
     const deps: DeadLetterDeps = {
       ...recordingDeps(),
       register: ({ argv }) => {
         registered.push(argv);
+        reachedRegistration();
         return new Promise<number>(() => undefined);
       },
     };
@@ -329,17 +353,19 @@ describe("openRunDueSignalTrap", () => {
     fake.fire({ signal: "SIGINT" });
     guard.disarm();
     fake.fire({ signal: "SIGTERM" });
+    await registrationReached;
 
     expect(guard.chooseSettlement()).toBe(first);
     expect(registered.length).toBe(1);
     expect(fake.exits).toEqual([130]);
     expect(fake.diag).toEqual([insistedSignalLine({ signal: "SIGINT" })]);
-    // The ledger half of the first retirement is synchronous, so the insisted exit leaves it already written.
-    expect(unwrap(readSlotAttempt({ home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome!.kind).toBe("dead");
+    // The ledger half of the first retirement runs before its registration, so the registration that never settles
+    // leaves the attempt already retired.
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome!.kind).toBe("dead");
   });
 
   it("requests no second exit when a retirement finishes after an insisted exit", async () => {
-    const { attempt, home } = heldAttempt();
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess();
     const deps = recordingDeps();
     const guard = openRunDueSignalTrap({ signalProcess: fake.edge }).arm({ attempt, definition: BACKUP, deps, home });
@@ -352,8 +378,8 @@ describe("openRunDueSignalTrap", () => {
     expect(deps.registered.length).toBe(1);
   });
 
-  it("keeps a signal that arrives once the ordinary settlement is chosen, and exits with it at disarm", () => {
-    const { attempt, home } = heldAttempt();
+  it("keeps a signal that arrives once the ordinary settlement is chosen, and exits with it at disarm", async () => {
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess();
     const deps = recordingDeps();
     const guard = openRunDueSignalTrap({ signalProcess: fake.edge }).arm({ attempt, definition: BACKUP, deps, home });
@@ -368,11 +394,11 @@ describe("openRunDueSignalTrap", () => {
     expect(fake.exits).toEqual([143]);
     expect(fake.diag).toEqual([lateSignalLine({ signal: "SIGTERM" })]);
     expect(deps.registered).toEqual([]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toBe(null);
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toBe(null);
   });
 
-  it("exits at once on a SECOND signal while an ordinary settlement is still writing, never touching the ledger", () => {
-    const { attempt, home } = heldAttempt();
+  it("exits at once on a SECOND signal while an ordinary settlement is still writing, never touching the ledger", async () => {
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess();
     const deps = recordingDeps();
     const guard = openRunDueSignalTrap({ signalProcess: fake.edge }).arm({ attempt, definition: BACKUP, deps, home });
@@ -386,11 +412,11 @@ describe("openRunDueSignalTrap", () => {
     expect(fake.exits).toEqual([129]);
     expect(fake.diag).toEqual([insistedSignalLine({ signal: "SIGHUP" })]);
     expect(deps.registered).toEqual([]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toBe(null);
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toBe(null);
   });
 
   it("SIGKILLs the verb child before the retirement is written, once, however many signals follow", async () => {
-    const { attempt, home } = heldAttempt();
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess({ child: { kind: "killed", pid: 4242, scope: "group" } });
     const guard = openRunDueSignalTrap({ signalProcess: fake.edge }).arm({
       attempt,
@@ -405,7 +431,7 @@ describe("openRunDueSignalTrap", () => {
 
     expect(fake.childEnds).toEqual([{ kind: "killed", pid: 4242, scope: "group" }]);
     expect(fake.exits).toEqual([130]);
-    expect(unwrap(readSlotAttempt({ home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
+    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
       detail: SIGTERM_DETAIL.replace(
         "no verb child was running, so the effect ran in this process",
         "its verb child (pid 4242) and that child's process group were sent SIGKILL",
@@ -432,8 +458,8 @@ describe("openRunDueSignalTrap", () => {
     ]);
   });
 
-  it("exits at once on a signal dispatched after disarm, rather than dropping it", () => {
-    const { attempt, home } = heldAttempt();
+  it("exits at once on a signal dispatched after disarm, rather than dropping it", async () => {
+    const { attempt, home } = await heldAttempt();
     const fake = fakeRunDueSignalProcess();
     const guard = openRunDueSignalTrap({ signalProcess: fake.edge }).arm({
       attempt,

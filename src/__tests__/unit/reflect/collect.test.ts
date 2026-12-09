@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { DoorStoreErrors } from "../../../admit/doorStoreErrors.js";
-import { err, ok } from "../../../lib/result.js";
+import { err, ok, type Result } from "../../../lib/result.js";
+import { type TurnRecordError, TurnRecordErrors } from "../../../live/turn/turnRecordErrors.js";
 import { collectDevGateFriction, collectPainPointFriction } from "../../../reflect/collect.js";
 import { collectDoorHolds, collectFeedbackDrafts } from "../../../reflect/collectArtifacts.js";
-import { collectReviewClaimClasses } from "../../../reflect/collectReview.js";
+import { type AskReviewVerdicts, collectReviewClaimClasses } from "../../../reflect/collectReview.js";
 import { collectRunJournalFriction } from "../../../reflect/collectRunJournal.js";
 import { EVIDENCE_LINES, inWindow } from "../../../reflect/substrate.js";
 import { fakeReader, journalLine, window } from "./substrateFixture.js";
@@ -244,16 +245,44 @@ describe("collectReviewClaimClasses", () => {
       outcome,
     });
 
+  /**
+   * The stored verdicts as the store read hands them over, from `<ask>/<file name>` keys.
+   *
+   * @param files each stored verdict's `<ask>/<file name>` and its text
+   * @param spawnedAt the one ask's standing record's spawn instant, every other ask's being `""`
+   * @returns one entry per ask, as `readReviewVerdictsForReflect` returns them
+   */
+  const reviewsFrom = ({
+    files,
+    spawnedAt = { ask: "", at: "" },
+  }: {
+    files: Readonly<Record<string, string>>;
+    spawnedAt?: { readonly ask: string; readonly at: string };
+  }): Result<readonly AskReviewVerdicts[], TurnRecordError> => {
+    const byAsk = new Map<string, { fileName: string; text: string }[]>();
+    for (const [key, text] of Object.entries(files)) {
+      const [ask, fileName] = key.split("/") as [string, string];
+      byAsk.set(ask, [...(byAsk.has(ask) ? byAsk.get(ask)! : []), { fileName, text }]);
+    }
+    return ok(
+      [...byAsk.entries()].map(([ask, verdicts]) => ({
+        ask,
+        spawnedAt: ask === spawnedAt.ask ? spawnedAt.at : "",
+        verdicts,
+      })),
+    );
+  };
+
   it("names a check that only appeared in a late round", () => {
-    const reader = fakeReader({
+    const reviews = reviewsFrom({
       files: {
-        "/reviews/ask-one/verdict-superseded-A-2026-08-27T01-00-00-000Z.json": verdict({ claims: ["the lead holds"] }),
-        "/reviews/ask-one/verdict-superseded-B-2026-08-27T02-00-00-000Z.json": verdict({
+        "ask-one/verdict-superseded-A-2026-08-27T01-00-00-000Z.json": verdict({ claims: ["the lead holds"] }),
+        "ask-one/verdict-superseded-B-2026-08-27T02-00-00-000Z.json": verdict({
           claims: ["the lead holds", "the answer tags the asker"],
         }),
       },
     });
-    const reading = collectReviewClaimClasses({ reader, reviewsDir: "/reviews", window });
+    const reading = collectReviewClaimClasses({ reviews, window });
     const late = reading.findings.find((one) => one.classKey === "a-check-first-performed-in-a-late-review-round")!;
     expect(late.occurrences).toBe(1);
     expect(late.evidence[0]).toContain("the answer tags the asker");
@@ -263,15 +292,15 @@ describe("collectReviewClaimClasses", () => {
   });
 
   it("collapses many late checks into ONE class rather than one finding each", () => {
-    const reader = fakeReader({
+    const reviews = reviewsFrom({
       files: {
-        "/reviews/ask-one/verdict-superseded-A-2026-08-27T01-00-00-000Z.json": verdict({ claims: ["first"] }),
-        "/reviews/ask-one/verdict-superseded-B-2026-08-27T02-00-00-000Z.json": verdict({
+        "ask-one/verdict-superseded-A-2026-08-27T01-00-00-000Z.json": verdict({ claims: ["first"] }),
+        "ask-one/verdict-superseded-B-2026-08-27T02-00-00-000Z.json": verdict({
           claims: ["alpha check", "beta check", "gamma check"],
         }),
       },
     });
-    const late = collectReviewClaimClasses({ reader, reviewsDir: "/reviews", window }).findings.filter(
+    const late = collectReviewClaimClasses({ reviews, window }).findings.filter(
       (one) => one.classKey === "a-check-first-performed-in-a-late-review-round",
     );
     expect(late).toHaveLength(1);
@@ -283,13 +312,13 @@ describe("collectReviewClaimClasses", () => {
 
   it("finds a claim class left unresolved across two different asks", () => {
     const shared = verdict({ claims: ["the answer obeys every voice rule above"] });
-    const reader = fakeReader({
+    const reviews = reviewsFrom({
       files: {
-        "/reviews/ask-one/verdict-superseded-A-2026-08-27T01-00-00-000Z.json": shared,
-        "/reviews/ask-two/verdict-superseded-A-2026-08-27T02-00-00-000Z.json": shared,
+        "ask-one/verdict-superseded-A-2026-08-27T01-00-00-000Z.json": shared,
+        "ask-two/verdict-superseded-A-2026-08-27T02-00-00-000Z.json": shared,
       },
     });
-    const repeated = collectReviewClaimClasses({ reader, reviewsDir: "/reviews", window }).findings.find(
+    const repeated = collectReviewClaimClasses({ reviews, window }).findings.find(
       (one) => one.locus === "turn review claims",
     )!;
     expect(repeated.occurrences).toBe(1);
@@ -301,14 +330,14 @@ describe("collectReviewClaimClasses", () => {
       claims: [{ evidence: "checked", impact: "high", support: "supported", text: "the answer is fine" }],
       outcome: "clean",
     });
-    const reader = fakeReader({
+    const reviews = reviewsFrom({
       files: {
-        "/reviews/ask-one/verdict-superseded-A-2026-08-27T01-00-00-000Z.json": supported,
-        "/reviews/ask-two/verdict-superseded-A-2026-08-27T02-00-00-000Z.json": supported,
+        "ask-one/verdict-superseded-A-2026-08-27T01-00-00-000Z.json": supported,
+        "ask-two/verdict-superseded-A-2026-08-27T02-00-00-000Z.json": supported,
       },
     });
     expect(
-      collectReviewClaimClasses({ reader, reviewsDir: "/reviews", window }).findings.filter(
+      collectReviewClaimClasses({ reviews, window }).findings.filter(
         (one) => one.locus === "turn review claims",
       ),
     ).toStrictEqual([]);
@@ -317,31 +346,43 @@ describe("collectReviewClaimClasses", () => {
   it("names an ask that needed three or more rounds", () => {
     const files = Object.fromEntries(
       ["01", "02", "03"].map((hour) => [
-        `/reviews/ask-one/verdict-superseded-${hour}-2026-08-27T${hour}-00-00-000Z.json`,
+        `ask-one/verdict-superseded-${hour}-2026-08-27T${hour}-00-00-000Z.json`,
         verdict({ claims: ["same"] }),
       ]),
     );
-    const rounds = collectReviewClaimClasses({
-      reader: fakeReader({ files }),
-      reviewsDir: "/reviews",
-      window,
-    }).findings.find((one) => one.classKey === "review-rounds-repeat-on-one-ask")!;
+    const rounds = collectReviewClaimClasses({ reviews: reviewsFrom({ files }), window }).findings.find(
+      (one) => one.classKey === "review-rounds-repeat-on-one-ask",
+    )!;
     expect(rounds.evidence[0]).toContain("3 rounds");
   });
 
   it("dates a current verdict from the ask's own record when the filename carries no instant", () => {
-    const reader = fakeReader({
-      files: {
-        "/reviews/ask-one/record.json": JSON.stringify({ spawnedAt: "2026-08-27T04:00:00.000Z" }),
-        "/reviews/ask-one/verdict.json": verdict({ claims: ["one"] }),
-      },
+    const reviews = reviewsFrom({
+      files: { "ask-one/verdict.json": verdict({ claims: ["one"] }) },
+      spawnedAt: { ask: "ask-one", at: "2026-08-27T04:00:00.000Z" },
     });
-    expect(collectReviewClaimClasses({ reader, reviewsDir: "/reviews", window }).rowsRead).toBe(1);
+    expect(collectReviewClaimClasses({ reviews, window }).rowsRead).toBe(1);
+  });
+
+  it("leaves a current verdict with no record to date it outside the window", () => {
+    const reviews = reviewsFrom({ files: { "ask-one/verdict.json": verdict({ claims: ["one"] }) } });
+    expect(collectReviewClaimClasses({ reviews, window }).rowsRead).toBe(0);
   });
 
   it("says so when no verdict fell inside the window", () => {
-    const reading = collectReviewClaimClasses({ reader: fakeReader({ files: {} }), reviewsDir: "/reviews", window });
+    const reading = collectReviewClaimClasses({ reviews: ok([]), window });
     expect(reading.residue[0]).toContain("no review verdict fell inside the window");
+  });
+
+  it("reports a store that could not be read as residue, never as no verdicts", () => {
+    const outage = TurnRecordErrors.storeUnavailable({
+      doing: "be opened",
+      reason: "connect ECONNREFUSED",
+      register: "slack-review-verdicts",
+    });
+    const reading = collectReviewClaimClasses({ reviews: err(outage), window });
+    expect(reading.rowsRead).toBe(0);
+    expect(reading.residue).toEqual([`the review verdicts could not be read: ${outage.message}`]);
   });
 });
 

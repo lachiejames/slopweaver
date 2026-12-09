@@ -52,7 +52,7 @@
  */
 import { err, ok } from "../../lib/result.js";
 import { fetchCompleteSlackThread } from "../../live/slack/pagination.js";
-import { appendPlacementRow } from "../../live/slack/placementJournal.js";
+import type { PlacementJournalPort } from "../../live/slack/placementJournal.js";
 import type { ReadSlackMessage } from "../../outbound/slack/lifecycleGuards.js";
 import {
   addressedToPerson,
@@ -311,18 +311,23 @@ export function guardPlacement({
  *
  * @param token the token the transport writes as
  * @param home the state home whose placement journal the rows go to
+ * @param placements the placement journal port the rows are appended through
  * @returns the seams {@link guardPlacement} runs over in production
  */
-export function productionPlacementSeams({ token, home }: { token: string; home: string }): PlacementGuardSeams {
+export function productionPlacementSeams({
+  token,
+  home,
+  placements,
+}: {
+  token: string;
+  home: string;
+  placements: PlacementJournalPort;
+}): PlacementGuardSeams {
   const api = makeSlackApi({ token });
   return {
-    appendRow: ({ row }) => {
-      try {
-        appendPlacementRow({ home, row });
-        return ok(undefined);
-      } catch (cause) {
-        return err(causeText({ cause }));
-      }
+    appendRow: async ({ row }) => {
+      const appended = await placements.append({ home, row });
+      return appended.isErr() ? err(appended.error.message) : ok(undefined);
     },
     nowIso: () => new Date().toISOString(),
     pause: ({ ms }) =>

@@ -13,10 +13,10 @@ import { firingToExplain, runRecipeExplain } from "../../../../../cli/commands/a
 import { RecipeCommandExplainErrors } from "../../../../../cli/commands/automation/explainErrors.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
-import { readFailureExplanations } from "../../../../../live/automation/failureExplanation.js";
-import type { RecipeSlotOutcome } from "../../../../../live/automation/slotAttempt.js";
-import { beginSlotAttempt } from "../../../../../live/automation/slotLedger.js";
-import { settleSlotAttempt } from "../../../../../live/automation/slotSettlement.js";
+import { type FailureExplanation, readFailureExplanations } from "../../../../../live/automation/failureExplanation.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
+import { openSlotAttempt, type RecipeSlotOutcome } from "../../../../../live/automation/slotAttempt.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 const RECIPE = "acme-digest";
 const NOW = "2026-11-03T09:00:00.000Z";
@@ -25,34 +25,35 @@ const WORKED_SLOT = "2026-11-02T02:00:00.000Z";
 const WHY = "The sign-in expired, so reconnecting it in Setup fixes it.";
 
 let home: string;
+let recipe: RecipeStorePorts = memoryRecipeStorePorts();
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "explain-"));
+  recipe = memoryRecipeStorePorts();
 });
 
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
 
-/** Take and settle one firing of the row at `slotIso` with `outcome`. */
-function seedFiring({ slotIso, outcome }: { slotIso: string; outcome: RecipeSlotOutcome }): void {
-  const slot = { home, nowIso: NOW, recipeId: RECIPE, slotIso };
-  unwrap(
-    beginSlotAttempt({
-      ...slot,
-      holder: "recipe run-due",
-      holderPid: null,
-      holderToken: `token-${slotIso}`,
-      leaseExpiresIso: "2026-11-04T02:00:00.000Z",
-      processAlive: () => true,
-    }),
-  );
-  unwrap(settleSlotAttempt({ ...slot, holderToken: `token-${slotIso}`, outcome }));
+/** Record one settled firing of the row at `slotIso` with `outcome`, as `run-due` leaves it in the slot ledger. */
+async function seedFiring({ slotIso, outcome }: { slotIso: string; outcome: RecipeSlotOutcome }): Promise<void> {
+  const opened = openSlotAttempt({
+    attempt: 1,
+    holder: "recipe run-due",
+    holderPid: null,
+    holderToken: `token-${slotIso}`,
+    leaseExpiresIso: "2026-11-04T02:00:00.000Z",
+    nowIso: NOW,
+    recipeId: RECIPE,
+    slotIso,
+  });
+  unwrap(await recipe.slotAttempts.compareAndSet({ attempt: { ...opened, outcome }, expectedRevision: null, home }));
 }
 
 /** One failure and one success, a day apart. */
-function seedLedger(): void {
-  seedFiring({
+async function seedLedger(): Promise<void> {
+  await seedFiring({
     outcome: {
       detail: "linear read: HTTP 401 Unauthorized",
       exitCode: 1,
@@ -62,20 +63,30 @@ function seedLedger(): void {
     },
     slotIso: FAILED_SLOT,
   });
-  seedFiring({
+  await seedFiring({
     outcome: { exitCode: 0, kind: "succeeded", settledAtIso: "2026-11-02T02:05:00.000Z" },
     slotIso: WORKED_SLOT,
   });
 }
 
+/** Every explanation the register holds. */
+async function filed(): Promise<readonly FailureExplanation[]> {
+  return unwrap(await readFailureExplanations({ failureExplanations: recipe.failureExplanations, home })).explanations;
+}
+
 /** Run the verb against the temp home, collecting what it printed. */
-function explain({ tail }: { tail: readonly string[] }): { code: number; out: string[]; diagnostic: string[] } {
+async function explain({
+  tail,
+}: {
+  tail: readonly string[];
+}): Promise<{ code: number; out: string[]; diagnostic: string[] }> {
   const out: string[] = [];
   const diagnostic: string[] = [];
-  const code = runRecipeExplain({
+  const code = await runRecipeExplain({
     argv: ["node", "slopweaver", "automation", "explain", ...tail, "--home", home],
     deps: {
       now: () => NOW,
+      recipe,
       writeDiagnostic: (line) => {
         diagnostic.push(line);
       },
@@ -88,10 +99,10 @@ function explain({ tail }: { tail: readonly string[] }): { code: number; out: st
 }
 
 describe("runRecipeExplain", () => {
-  it("files the sentence under the named slot and attempt, and says it was recorded, never that the page changed", () => {
-    seedLedger();
+  it("files the sentence under the named slot and attempt, and says it was recorded, never that the page changed", async () => {
+    await seedLedger();
 
-    const { code, out } = explain({ tail: [RECIPE, "--slot", FAILED_SLOT, "--attempt", "1", "--why", WHY] });
+    const { code, out } = await explain({ tail: [RECIPE, "--slot", FAILED_SLOT, "--attempt", "1", "--why", WHY] });
 
     expect([code, out]).toEqual([
       EXIT_OK,
@@ -100,16 +111,16 @@ describe("runRecipeExplain", () => {
           "leads that row with it only while this firing is the run that finished last and its history reads whole",
       ],
     ]);
-    expect(unwrap(readFailureExplanations({ home })).explanations).toEqual([
-      { attempt: 1, recipeId: RECIPE, recordedIso: NOW, slotIso: FAILED_SLOT, why: WHY },
-    ]);
+    expect(await filed()).toEqual([{ attempt: 1, recipeId: RECIPE, recordedIso: NOW, slotIso: FAILED_SLOT, why: WHY }]);
   });
 
-  it("refuses a named firing that succeeded, and a slot with no firing, writing nothing", () => {
-    seedLedger();
+  it("refuses a named firing that succeeded, and a slot with no firing, writing nothing", async () => {
+    await seedLedger();
 
-    const worked = explain({ tail: [RECIPE, "--why", WHY, "--slot", WORKED_SLOT, "--attempt", "1"] });
-    const absent = explain({ tail: [RECIPE, "--why", WHY, "--slot", "2026-10-01T02:00:00.000Z", "--attempt", "1"] });
+    const worked = await explain({ tail: [RECIPE, "--why", WHY, "--slot", WORKED_SLOT, "--attempt", "1"] });
+    const absent = await explain({
+      tail: [RECIPE, "--why", WHY, "--slot", "2026-10-01T02:00:00.000Z", "--attempt", "1"],
+    });
 
     expect([worked.code, worked.diagnostic, absent.code, absent.diagnostic]).toEqual([
       EXIT_ERROR,
@@ -119,25 +130,25 @@ describe("runRecipeExplain", () => {
       EXIT_ERROR,
       [`automation explain · ${RECIPE} was not explained: no firing is recorded at 2026-10-01T02:00:00.000Z`],
     ]);
-    expect(unwrap(readFailureExplanations({ home })).explanations).toEqual([]);
+    expect(await filed()).toEqual([]);
   });
 
-  it("refuses a missing --why and one that is the raw record, as usage, before reading the ledger", () => {
-    const missing = explain({ tail: [RECIPE] });
-    const pasted = explain({ tail: [RECIPE, "--why", "exit 1: linear read: HTTP 401 Unauthorized"] });
-    const worded = explain({ tail: [RECIPE, "--why", "Linear returned 401, so the read stopped."] });
+  it("refuses a missing --why and one that is the raw record, as usage, before reading the ledger", async () => {
+    const missing = await explain({ tail: [RECIPE] });
+    const pasted = await explain({ tail: [RECIPE, "--why", "exit 1: linear read: HTTP 401 Unauthorized"] });
+    const worded = await explain({ tail: [RECIPE, "--why", "Linear returned 401, so the read stopped."] });
 
     expect([missing.code, pasted.code, worded.code]).toEqual([EXIT_USAGE, EXIT_USAGE, EXIT_USAGE]);
     expect(pasted.diagnostic[0]).toContain('--why refused: the explanation carries ":"');
     expect(worded.diagnostic[0]).toContain("--why refused: the explanation reads like the raw record");
   });
 
-  it("never guesses the firing: a missing --slot or --attempt, or one not whole, is usage, and nothing is written", () => {
-    seedLedger();
+  it("never guesses the firing: a missing --slot or --attempt, or one not whole, is usage, and nothing is written", async () => {
+    await seedLedger();
 
-    const noSlot = explain({ tail: [RECIPE, "--attempt", "1", "--why", WHY] });
-    const noAttempt = explain({ tail: [RECIPE, "--slot", FAILED_SLOT, "--why", WHY] });
-    const notWhole = explain({ tail: [RECIPE, "--slot", FAILED_SLOT, "--attempt", "0", "--why", WHY] });
+    const noSlot = await explain({ tail: [RECIPE, "--attempt", "1", "--why", WHY] });
+    const noAttempt = await explain({ tail: [RECIPE, "--slot", FAILED_SLOT, "--why", WHY] });
+    const notWhole = await explain({ tail: [RECIPE, "--slot", FAILED_SLOT, "--attempt", "0", "--why", WHY] });
 
     expect([noSlot, noAttempt, notWhole].map((run) => [run.code, run.diagnostic[0]])).toEqual([
       [EXIT_USAGE, "automation explain needs --slot: the slot your own `run-due` printed for the firing that failed"],
@@ -147,7 +158,7 @@ describe("runRecipeExplain", () => {
       ],
       [EXIT_USAGE, "--attempt takes a whole number, at least 1 — `0` is not one"],
     ]);
-    expect(unwrap(readFailureExplanations({ home })).explanations).toEqual([]);
+    expect(await filed()).toEqual([]);
   });
 });
 

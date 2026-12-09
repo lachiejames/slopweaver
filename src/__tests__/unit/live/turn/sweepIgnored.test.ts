@@ -28,12 +28,14 @@ import { appendIgnoredAsk } from "../../../../live/ask/ignoreStore.js";
 import type { AppendableDispatchedEvent, AskLifecycle } from "../../../../live/ask/lifecycle.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent, readAskLifecycleText } from "../../../../live/ask/store.js";
+import { ok, unwrap } from "../../../../lib/result.js";
 import type { FreshDispatchRecord } from "../../../../live/turn/dispatch.js";
 import { dispatchIdOf } from "../../../../live/turn/dispatch.js";
-import { writeDispatchRecord } from "../../../../live/turn/dispatchStore.js";
+import type { TurnStores } from "../../../../live/turn/ports.js";
 import { ignoredSweepLine, partitionIgnoredSweepAsks } from "../../../../live/turn/sweepIgnored.js";
 import { emptySweepCounts } from "../../../../live/turn/sweepSummary.js";
 import { quietReviewerSweepDeps } from "../../../reviewerSweepFakes.js";
+import { inMemoryTurnStores } from "../../../turnStoresFake.js";
 
 /** The ask the owner killed — the channel and ts of the measurement. */
 const KILLED: AskIdentity = {
@@ -103,30 +105,38 @@ function dispatchRecord({ askIdentity, home }: { askIdentity: AskIdentity; home:
   };
 }
 
-/** A temp home carrying both asks captured and dispatched, with the killed one in the ignore registry. */
-function twoAskHome(): string {
+/** A temp home and stores carrying both asks captured and dispatched, with the killed one in the ignore registry. */
+async function twoAskWorld(): Promise<{ home: string; stores: TurnStores }> {
   const home = mkdtempSync(join(tmpdir(), "sweep-ignored-"));
   fixtureDirs.push(home);
+  const { stores } = inMemoryTurnStores({ now: () => new Date(NOW_ISO) });
+  const asks = stores.askLedgers.asks;
   for (const askIdentity of [KILLED, LIVE]) {
-    appendAskLifecycleEvent({
-      event: { ...askIdentity, kind: "captured", surface: "channel", tsIso: "2026-09-15T02:59:00.000Z", userId: "U1" },
-      home,
-    });
-    appendAskLifecycleEvent({ event: dispatchedEvent({ askIdentity }), home });
-    writeDispatchRecord({ home, record: dispatchRecord({ askIdentity, home }) });
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: { ...askIdentity, kind: "captured", surface: "channel", tsIso: "2026-09-15T02:59:00.000Z", userId: "U1" },
+        home,
+      }),
+    );
+    unwrap(await appendAskLifecycleEvent({ asks, event: dispatchedEvent({ askIdentity }), home }));
+    unwrap(await stores.turnRecords.dispatches.write({ home, record: dispatchRecord({ askIdentity, home }) }));
   }
-  appendIgnoredAsk({
-    entry: { ...KILLED, ignoredAtIso: IGNORED_AT, reason: "the owner killed this one", schemaVersion: 1 },
-    home,
-  });
-  return home;
+  unwrap(
+    await appendIgnoredAsk({
+      entry: { ...KILLED, ignoredAtIso: IGNORED_AT, reason: "the owner killed this one", schemaVersion: 1 },
+      home,
+      ignoredAsks: stores.askLedgers.ignoredAsks,
+    }),
+  );
+  return { home, stores };
 }
 
 /** Sweep deps whose every ask reads READY — the exact arm that was inviting the re-answer. */
 function readySweepDeps({ home, lines }: { home: string; lines: string[] }): DispatchSweepDeps {
   return {
-    freshScreenRead: ({ entry }) =>
-      Promise.resolve({
+    freshScreenRead: async ({ entry }) =>
+      ok({
         record: dispatchRecord({ askIdentity: entry, home }),
         screen: "",
         truth: {
@@ -147,18 +157,22 @@ function readySweepDeps({ home, lines }: { home: string; lines: string[] }): Dis
   };
 }
 
+/** The ask log's text as the stores hold it. */
+async function askLogOf({ home, stores }: { home: string; stores: TurnStores }): Promise<string> {
+  return unwrap(await readAskLifecycleText({ asks: stores.askLedgers.asks, home }));
+}
+
 /** The folded lifecycles of a home, in log order — what the sweep's own selection is built from. */
-function lifecyclesOf({ home }: { home: string }): readonly AskLifecycle[] {
-  return [
-    ...foldAskLifecycle({ events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events }).values(),
-  ];
+async function lifecyclesOf({ home, stores }: { home: string; stores: TurnStores }): Promise<readonly AskLifecycle[]> {
+  const text = await askLogOf({ home, stores });
+  return [...foldAskLifecycle({ events: parseAskLifecycleLog({ text }).events }).values()];
 }
 
 describe("turn dispatch --sweep over a permanently ignored ask", () => {
   it("prints no ready line for the ignored ask, and still prints one for the live ask beside it", async () => {
-    const home = twoAskHome();
+    const { home, stores } = await twoAskWorld();
     const lines: string[] = [];
-    const code = await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines }), home });
+    const code = await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines }), home, stores });
     expect(code).toBe(0);
     expect(lines).toStrictEqual([
       `ignored (not swept): D0SYN000001/1789422881.103369 — this exact ask is permanently ignored since ` +
@@ -176,16 +190,16 @@ describe("turn dispatch --sweep over a permanently ignored ask", () => {
   });
 
   it("leaves the ignored ask's lifecycle untouched — a suppression settles nothing", async () => {
-    const home = twoAskHome();
-    const before = readAskLifecycleText({ home });
-    await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines: [] }), home });
-    expect(readAskLifecycleText({ home })).toBe(before);
+    const { home, stores } = await twoAskWorld();
+    const before = await askLogOf({ home, stores });
+    await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines: [] }), home, stores });
+    expect(await askLogOf({ home, stores })).toBe(before);
   });
 
   it("still names an ignored ask the operator asked about by hand, rather than refusing as unknown", async () => {
-    const home = twoAskHome();
+    const { home, stores } = await twoAskWorld();
     const lines: string[] = [];
-    const code = await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines }), home, only: KILLED });
+    const code = await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines }), home, only: KILLED, stores });
     expect(code).toBe(0);
     expect(lines).toStrictEqual([
       `ignored (not swept): D0SYN000001/1789422881.103369 — this exact ask is permanently ignored since ` +
@@ -197,19 +211,22 @@ describe("turn dispatch --sweep over a permanently ignored ask", () => {
   });
 
   it("suppresses an ask whose whole CONVERSATION is ignored, the same as every other entrance", async () => {
-    const home = twoAskHome();
-    appendIgnoredConversation({
-      entry: {
-        channel: LIVE.channel,
-        ignoredAtIso: IGNORED_AT,
-        kind: "ignore",
-        reason: "the owner's DM",
-        schemaVersion: 1,
-      },
-      home,
-    });
+    const { home, stores } = await twoAskWorld();
+    unwrap(
+      await appendIgnoredConversation({
+        entry: {
+          channel: LIVE.channel,
+          ignoredAtIso: IGNORED_AT,
+          kind: "ignore",
+          reason: "the owner's DM",
+          schemaVersion: 1,
+        },
+        home,
+        ignoredConversations: stores.askLedgers.ignoredConversations,
+      }),
+    );
     const lines: string[] = [];
-    await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines }), home });
+    await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines }), home, stores });
     expect(lines.filter((line) => line.startsWith("ready:"))).toStrictEqual([]);
     expect(lines.filter((line) => line.startsWith("ignored (not swept): C1/"))).toStrictEqual([
       `ignored (not swept): C1/1789500000.111111 — this whole conversation is permanently ignored since ` +
@@ -219,22 +236,24 @@ describe("turn dispatch --sweep over a permanently ignored ask", () => {
   });
 
   it("lifts cleanly — an unignored ask is swept again with no other change", async () => {
-    const home = twoAskHome();
-    appendIgnoredAsk({
-      entry: { ...KILLED, ignoredAtIso: NOW_ISO, kind: "unignore", reason: "reopened", schemaVersion: 1 },
-      home,
-    });
+    const { home, stores } = await twoAskWorld();
+    unwrap(
+      await appendIgnoredAsk({
+        entry: { ...KILLED, ignoredAtIso: NOW_ISO, kind: "unignore", reason: "reopened", schemaVersion: 1 },
+        home,
+        ignoredAsks: stores.askLedgers.ignoredAsks,
+      }),
+    );
     const lines: string[] = [];
-    await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines }), home });
+    await sweepDispatchedAsks({ deps: readySweepDeps({ home, lines }), home, stores });
     expect(lines.filter((line) => line.startsWith("ignored (not swept):"))).toStrictEqual([]);
     expect(lines.filter((line) => line.startsWith("ready:")).length).toBe(2);
   });
 });
 
 describe("partitionIgnoredSweepAsks", () => {
-  it("keeps both halves in log order, so the sweep's two-pass ordering is untouched", () => {
-    const home = twoAskHome();
-    const entries = lifecyclesOf({ home });
+  it("keeps both halves in log order, so the sweep's two-pass ordering is untouched", async () => {
+    const entries = await lifecyclesOf(await twoAskWorld());
     expect(entries.map((entry) => entry.messageTs)).toStrictEqual([KILLED.messageTs, LIVE.messageTs]);
     const ignoredAsks = new Map<string, IgnoredAsk>([
       [
@@ -254,9 +273,9 @@ describe("partitionIgnoredSweepAsks", () => {
     expect(partition.ignored[0]!.reason).toBe("killed");
   });
 
-  it("suppresses nothing when both registries are empty", () => {
+  it("suppresses nothing when both registries are empty", async () => {
     const partition = partitionIgnoredSweepAsks({
-      entries: lifecyclesOf({ home: twoAskHome() }),
+      entries: await lifecyclesOf(await twoAskWorld()),
       ignoredAsks: new Map<string, IgnoredAsk>(),
       ignoredConversations: new Map<string, IgnoredConversation>(),
     });
@@ -266,9 +285,8 @@ describe("partitionIgnoredSweepAsks", () => {
 });
 
 describe("ignoredSweepLine", () => {
-  it("names the ask-registry lift command, so a wrong suppression is not a dead end", () => {
-    const home = twoAskHome();
-    const entry = lifecyclesOf({ home }).find((ask) => ask.messageTs === KILLED.messageTs)!;
+  it("names the ask-registry lift command, so a wrong suppression is not a dead end", async () => {
+    const entry = (await lifecyclesOf(await twoAskWorld())).find((ask) => ask.messageTs === KILLED.messageTs)!;
     expect(ignoredSweepLine({ ask: { entry, reason: "000-12", registry: "ask", since: IGNORED_AT } })).toBe(
       `ignored (not swept): D0SYN000001/1789422881.103369 — this exact ask is permanently ignored since ` +
         `${IGNORED_AT} (000-12); lift it with slopweaver turn ignore --remove --channel D0SYN000001 ` +
@@ -276,9 +294,8 @@ describe("ignoredSweepLine", () => {
     );
   });
 
-  it("names the conversation-registry lift command instead when that is what caught it", () => {
-    const home = twoAskHome();
-    const entry = lifecyclesOf({ home }).find((ask) => ask.messageTs === LIVE.messageTs)!;
+  it("names the conversation-registry lift command instead when that is what caught it", async () => {
+    const entry = (await lifecyclesOf(await twoAskWorld())).find((ask) => ask.messageTs === LIVE.messageTs)!;
     expect(
       ignoredSweepLine({ ask: { entry, reason: "the owner's DM", registry: "conversation", since: IGNORED_AT } }),
     ).toBe(
@@ -290,16 +307,19 @@ describe("ignoredSweepLine", () => {
 });
 
 describe("admittedSweepAsks", () => {
-  it("returns only the live ask, writes one line for the suppressed one, and counts it", () => {
-    const home = twoAskHome();
+  it("returns only the live ask, writes one line for the suppressed one, and counts it", async () => {
+    const { home, stores } = await twoAskWorld();
     const lines: string[] = [];
     const counts = emptySweepCounts();
-    const admitted = admittedSweepAsks({
-      counts,
-      entries: lifecyclesOf({ home }),
-      home,
-      writeLine: ({ line }) => lines.push(line),
-    });
+    const admitted = unwrap(
+      await admittedSweepAsks({
+        askLedgers: stores.askLedgers,
+        counts,
+        entries: await lifecyclesOf({ home, stores }),
+        home,
+        writeLine: ({ line }) => lines.push(line),
+      }),
+    );
     expect(admitted.map((ask) => `${ask.channel}/${ask.messageTs}`)).toStrictEqual(["C1/1789500000.111111"]);
     expect(counts.ignored).toBe(1);
     expect(lines).toStrictEqual([
@@ -309,21 +329,28 @@ describe("admittedSweepAsks", () => {
     ]);
   });
 
-  it("admits everything, silently, in a home whose registries have never been written", () => {
+  it("admits everything, silently, in a home whose registries have never been written", async () => {
     const home = mkdtempSync(join(tmpdir(), "sweep-ignored-empty-"));
     fixtureDirs.push(home);
-    appendAskLifecycleEvent({
-      event: { ...LIVE, kind: "captured", surface: "channel", tsIso: "2026-09-15T02:59:00.000Z", userId: "U1" },
-      home,
-    });
+    const { stores } = inMemoryTurnStores({ now: () => new Date(NOW_ISO) });
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks: stores.askLedgers.asks,
+        event: { ...LIVE, kind: "captured", surface: "channel", tsIso: "2026-09-15T02:59:00.000Z", userId: "U1" },
+        home,
+      }),
+    );
     const lines: string[] = [];
     const counts = emptySweepCounts();
-    const admitted = admittedSweepAsks({
-      counts,
-      entries: lifecyclesOf({ home }),
-      home,
-      writeLine: ({ line }) => lines.push(line),
-    });
+    const admitted = unwrap(
+      await admittedSweepAsks({
+        askLedgers: stores.askLedgers,
+        counts,
+        entries: await lifecyclesOf({ home, stores }),
+        home,
+        writeLine: ({ line }) => lines.push(line),
+      }),
+    );
     expect(admitted.map((ask) => `${ask.channel}/${ask.messageTs}`)).toStrictEqual(["C1/1789500000.111111"]);
     expect(counts.ignored).toBe(0);
     expect(lines).toStrictEqual([]);

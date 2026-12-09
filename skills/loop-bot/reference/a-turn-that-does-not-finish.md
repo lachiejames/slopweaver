@@ -14,16 +14,17 @@ re-investigated from nothing and only answered much later.
 
 ## What is checkpointed, and when
 
-**Every draft that passes validate.** `turn resume --dispatch <id> --answer <path>` copies the bytes into
-`live/slack/checkpoints/<channel>-<messageTs>/draft-<digest>.json` and appends a row to that directory's
-`log.jsonl`. You do nothing to opt in. The `answerPath` the marker records is a path you chose, typically a
-session scratchpad that goes when the session does, so the bytes, not the path, are what survives.
+**Every draft that passes validate.** `turn resume --dispatch <id> --answer <path>` stores the bytes as the
+ask's `slack-checkpoint-drafts` row (`<channel>-<messageTs>/draft-<digest>.json`) and appends a row to its
+`slack-checkpoint-log` stream. You do nothing to opt in. The `answerPath` the marker records is a path you chose,
+typically a session scratchpad that goes when the session does, so the bytes, not the path, are what survives.
 
-**Every round's verdict.** `reviews/<key>/` holds `verdict.json` plus one
-`verdict-superseded-<reviewer>-<spawnedAt>.json` per displaced round, and one `answer-reviewed-<digest>.json`
-per round; the resume brief below reads them back.
+**Every round's verdict.** The ask's `slack-review-verdicts` rows hold `verdict.json` plus one
+`verdict-superseded-<reviewer>-<spawnedAt>.json` per displaced round, and `slack-reviewed-answers` one
+`answer-reviewed-<digest>.json` per round; the resume brief below writes the latest draft and each round's verdict
+into the ask's drop (`<runtime>/turn-drops/<channel>-<messageTs>/checkpoint/`) and names those files.
 
-The checkpoint write is best-effort: it can never fail your validate. A disk problem costs the insurance, not
+The checkpoint write is best-effort: it can never fail your validate. A store problem costs the insurance, not
 the answer.
 
 ## What a fresh session is handed

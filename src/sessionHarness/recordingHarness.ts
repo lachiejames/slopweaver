@@ -142,8 +142,8 @@ export function recordingSessionLauncher({
         ...(resolveInitialMessage === undefined
           ? {}
           : {
-              resolveInitialMessage: ({ address }) =>
-                resolveInitialMessage({ address }).map((resolved) => {
+              resolveInitialMessage: async ({ address }) =>
+                (await resolveInitialMessage({ address })).map((resolved) => {
                   resolvedOperation = resolved.operation;
                   return resolved;
                 }),

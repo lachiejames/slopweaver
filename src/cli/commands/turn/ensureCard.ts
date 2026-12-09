@@ -68,6 +68,7 @@
  */
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { StartedChecklist } from "../../../live/ask/checklist.js";
+import type { AskLedgerError } from "../../../live/ask/errors.js";
 import { type AskIdentity, askIdentityOf } from "../../../live/ask/identity.js";
 import type { ParentCard } from "../../../live/ask/sharedCard.js";
 import type { TurnRoutingBrief } from "../../../live/turn/brief.js";
@@ -117,11 +118,25 @@ interface LiveCardPostFailedError {
   readonly cause: string;
 }
 
+/** The ask ledger could not be read or appended, so whether this ask already has a card cannot be known or recorded. */
+interface LiveCardLedgerRefusedError {
+  readonly code: "LIVE_CARD_LEDGER_REFUSED";
+  readonly message: string;
+  readonly cause: string;
+}
+
 /** Every way {@link ensureLiveCard} can fail. */
-export type LiveCardError = LiveCardPostFailedError;
+export type LiveCardError = LiveCardPostFailedError | LiveCardLedgerRefusedError;
 
 /** Builds {@link LiveCardError} values. Not exported: the union is this module's contract, the factory is its own. */
 const LiveCardErrors = {
+  ledgerRefused: ({ cause }: { cause: string }): LiveCardLedgerRefusedError => ({
+    cause,
+    code: "LIVE_CARD_LEDGER_REFUSED",
+    message:
+      `no worker was started: the ask lifecycle could not say or record whether this ask has a card — ${cause}. ` +
+      "Re-run the dispatch once the store answers; posting blind could put a second card in the thread.",
+  }),
   postFailed: ({ cause, why }: { cause: string; why: string | undefined }): LiveCardPostFailedError => ({
     cause,
     code: "LIVE_CARD_POST_FAILED",
@@ -136,15 +151,20 @@ const LiveCardErrors = {
 /** Everything {@link ensureLiveCard} needs from the world, injected so the decision runs against fakes. */
 export interface LiveCardDeps {
   /** Whether the parent ask the brief names can be ridden right now — `../../../live/ask/sharedCard.ts`. */
-  readonly parentCard: (args: { askIdentity: AskIdentity; parentMessageTs: string }) => ParentCard;
-  /** The `checklist-posted` ref this ask's lifecycle log already carries, when it carries one. */
-  readonly recordedStarted: (args: { askIdentity: AskIdentity }) => StartedChecklist | undefined;
+  readonly parentCard: (args: { askIdentity: AskIdentity; parentMessageTs: string }) => Promise<ParentCard>;
+  /** The `checklist-posted` ref this ask's lifecycle log already carries, when it carries one, or the ledger's refusal. */
+  readonly recordedStarted: (args: {
+    askIdentity: AskIdentity;
+  }) => Promise<Result<StartedChecklist | undefined, AskLedgerError>>;
   /** Mints the turn's id for a card this call posts; injected so a test can pin it. */
   readonly mintTurnId: () => string;
   /** Post the first card frame for this ask, answering the ts it landed on. Rejects when Slack refused it. */
   readonly postCard: (args: { brief: TurnRoutingBrief; turnId: string }) => Promise<{ readonly ts: string }>;
   /** Append the durable `checklist-posted` event, so a later brief can recover this ref on its own. */
-  readonly recordChecklistPosted: (args: { askIdentity: AskIdentity; started: StartedChecklist }) => void;
+  readonly recordChecklistPosted: (args: {
+    askIdentity: AskIdentity;
+    started: StartedChecklist;
+  }) => Promise<Result<void, AskLedgerError>>;
   /** Write the ref onto the brief on disk, which is what every card verb downstream reads. */
   readonly persistStarted: (args: { started: StartedChecklist }) => void;
   /**
@@ -154,7 +174,7 @@ export interface LiveCardDeps {
    */
   readonly advanceCard: (args: { brief: TurnRoutingBrief; started: StartedChecklist }) => Promise<"stands" | "gone">;
   /** Whether this ask is the shared card's writer now — `../../../live/ask/sharedCard.ts`'s `mayWriteCard`. */
-  readonly mayWriteCard: (args: { askIdentity: AskIdentity; workingTs: string }) => boolean;
+  readonly mayWriteCard: (args: { askIdentity: AskIdentity; workingTs: string }) => Promise<boolean>;
   /**
    * Ask Slack whether a card this ask may NOT write still stands, without editing it (an open holder in the log does not prove the card stands, because recovery re-opens holders of a
    * card that was already deleted). Same answers and rejection as {@link LiveCardDeps.advanceCard}.
@@ -184,7 +204,7 @@ async function advanceOrReport({
   // rejected edit. The shipped seam is an async function and cannot do that, but the asymmetry documented on
   // `advanceFailed` has to hold for every implementation of this dep, not only the one standing today.
   try {
-    const writes = deps.mayWriteCard({ askIdentity, workingTs: started.workingTs });
+    const writes = await deps.mayWriteCard({ askIdentity, workingTs: started.workingTs });
     const advanced = writes ? await deps.advanceCard({ brief, started }) : await deps.readCard({ brief, started });
     return advanced === "gone" ? { kind: "gone" } : { kind: "stands", refused: undefined };
   } catch (cause: unknown) {
@@ -210,16 +230,22 @@ export async function ensureLiveCard({
   if (brief.started !== undefined) {
     return reuseKnownCard({ askIdentity, brief, deps, origin: "on-the-brief", started: brief.started });
   }
-  const recorded = deps.recordedStarted({ askIdentity });
-  if (recorded !== undefined) {
-    return reuseKnownCard({ askIdentity, brief, deps, origin: "recovered", started: recorded });
+  const recorded = await deps.recordedStarted({ askIdentity });
+  if (recorded.isErr()) {
+    return err(LiveCardErrors.ledgerRefused({ cause: recorded.error.message }));
   }
-  const parent = parentOf({ askIdentity, brief, deps });
+  if (recorded.value !== undefined) {
+    return reuseKnownCard({ askIdentity, brief, deps, origin: "recovered", started: recorded.value });
+  }
+  const parent = await parentOf({ askIdentity, brief, deps });
   if (parent?.kind === "ride") {
     // Recorded under THIS ask's identity, with the parent's whole ref — the same two writes a posted card
     // makes, in the same order, so a lost brief write recovers through the branch above rather than riding
     // twice, and every card verb this ask's worker runs finds the card exactly as it would its own.
-    deps.recordChecklistPosted({ askIdentity, started: parent.started });
+    const rode = await deps.recordChecklistPosted({ askIdentity, started: parent.started });
+    if (rode.isErr()) {
+      return err(LiveCardErrors.ledgerRefused({ cause: rode.error.message }));
+    }
     deps.persistStarted({ started: parent.started });
     const advance = await advanceOrReport({ askIdentity, brief, deps, started: parent.started });
     if (advance.kind === "gone") {
@@ -260,9 +286,14 @@ async function reuseKnownCard({
   if (advance.kind === "gone") {
     // A replacement this gate already posted and recorded, whose brief write was lost to a crash: the log names a DIFFERENT card than the dead one on the brief, so that one is reused —
     // and checked against Slack in turn — rather than a third card posted beside it.
-    const recorded = origin === "on-the-brief" ? deps.recordedStarted({ askIdentity }) : undefined;
-    if (recorded !== undefined && recorded.workingTs !== started.workingTs) {
-      return reuseKnownCard({ askIdentity, brief, deps, origin: "recovered", started: recorded });
+    if (origin === "on-the-brief") {
+      const recorded = await deps.recordedStarted({ askIdentity });
+      if (recorded.isErr()) {
+        return err(LiveCardErrors.ledgerRefused({ cause: recorded.error.message }));
+      }
+      if (recorded.value !== undefined && recorded.value.workingTs !== started.workingTs) {
+        return reuseKnownCard({ askIdentity, brief, deps, origin: "recovered", started: recorded.value });
+      }
     }
     return postOwnCard({ askIdentity, brief, deps, notRidden: undefined, replaced: started.workingTs });
   }
@@ -298,7 +329,10 @@ async function postOwnCard({
     return err(LiveCardErrors.postFailed({ cause: posted.error, why: postedBecause({ notRidden, replaced }) }));
   }
   const started: StartedChecklist = { turnId, workingTs: posted.value.ts };
-  deps.recordChecklistPosted({ askIdentity, started });
+  const recordedPost = await deps.recordChecklistPosted({ askIdentity, started });
+  if (recordedPost.isErr()) {
+    return err(LiveCardErrors.ledgerRefused({ cause: recordedPost.error.message }));
+  }
   deps.persistStarted({ started });
   // Advanced here too, for the second Slack write it costs, because the alternative is a branch: this path
   // could post the dispatched frame outright, and then the ONE place that knows what frame a dispatched card
@@ -338,7 +372,7 @@ function postedBecause({
 }
 
 /** The parent the brief names, judged — `undefined` when it names none. */
-function parentOf({
+async function parentOf({
   askIdentity,
   brief,
   deps,
@@ -346,7 +380,7 @@ function parentOf({
   askIdentity: AskIdentity;
   brief: TurnRoutingBrief;
   deps: LiveCardDeps;
-}): ParentCard | undefined {
+}): Promise<ParentCard | undefined> {
   if (brief.ridesOn === undefined) {
     return undefined;
   }

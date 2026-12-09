@@ -10,8 +10,8 @@ import { EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../../cli/exitCodes.js
 import { unwrapErr } from "../../../../../../lib/result.js";
 import type { TriageCardStanding } from "../../../../../../live/gmail/triageCarded.js";
 import type { TriageCardedKeysRead } from "../../../../../../live/gmail/triageCardedStore.js";
-import { readTriageCard } from "../../../../../../live/gmail/triageCards.js";
 import { renderGmailTriageJson } from "../../../../../../live/gmail/triageRender.js";
+import { memoryTriageCardPort } from "../../../../../triageCardFixture.js";
 import { DOCUMENT, depsFor, fresh, newHome, useHomes } from "./harness.js";
 
 useHomes();
@@ -99,8 +99,9 @@ describe("gmail triage — a group an open card already stands for", () => {
   it("--pin for a group an open card already stands for pins nothing, captures nothing, and names that card", async () => {
     const home = newHome();
     const recorded = fresh();
+    const { port: cards } = memoryTriageCardPort({ now: () => new Date("2026-10-29T08:00:00.000Z") });
     const code = await runGmailTriage({
-      deps: depsFor({ ambientHome: home, carded: SCAN, recorded }),
+      deps: depsFor({ ambientHome: home, cards, carded: SCAN, recorded }),
       rest: ["--key", "from:a@example.test", "--pin", "inbox-triage-20261029-from-a-example-test"],
     });
     expect([code, recorded.out, recorded.effects]).toEqual([EXIT_EXPECTED_EMPTY, [], []]);
@@ -110,7 +111,7 @@ describe("gmail triage — a group an open card already stands for", () => {
         `${FILED_INTO} and still open, so --pin inbox-triage-20261029-from-a-example-test pinned nothing; settle that ` +
         "card before carding the group again",
     ]);
-    expect(unwrapErr(readTriageCard({ home, slug: "inbox-triage-20261029-from-a-example-test" })).code).toBe(
+    expect(unwrapErr(await cards.read({ home, slug: "inbox-triage-20261029-from-a-example-test" })).code).toBe(
       "CARD_NOT_PINNED",
     );
   });

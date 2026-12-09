@@ -1,87 +1,104 @@
 /**
- * Where one turn's own journal lives on disk — append-only, keyed exactly like `./dispatchStore.ts` keys a
- * dispatch record, so an ask's worker, its dispatch, its review and its text history all answer to one name.
+ * Where one turn's own journal lives — the `slack-turn-journal` ledger, one stream per ask, keyed exactly like
+ * `./dispatchStore.ts` keys a dispatch record, so an ask's worker, its dispatch, its review and its text history all
+ * answer to one name.
  *
- * An append (`appendLines`) rather than a read-modify-write, for the same reason `./progressLog.ts` uses it: more
- * than one process may write this file — every `turn resume` the worker runs — and a read-modify-write
- * between two loses whichever row lost the race. A single append of one line under the platform's own
- * atomic-append guarantee cannot.
+ * An append rather than a read-modify-write, for the same reason `./progressLog.ts` appends: more than one process may
+ * write the journal — every `turn resume` the worker runs — and each append is one ledger line that cannot lose
+ * another's. The retired `live/slack/turn-journal/<askKey>.jsonl` files are imported once and never read again.
  *
  * The pure half — the row shape, the parse and the line rendering — is `./turnJournal.ts`.
  */
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { err, ok, type Result } from "#lib/result.js";
 
-import { readJsonlLines } from "../../corpus/corpusStore.js";
-import { appendLines } from "../../lib/appendSeparator.js";
-import { stateHomePaths } from "../../stateHome.js";
 import type { AskIdentity } from "../ask/identity.js";
 import { parseTurnJournalLine, type TurnJournalRow, turnJournalLine } from "./turnJournal.js";
+import type { TurnRecordError } from "./turnRecordErrors.js";
+import { appendTurnLine, askKeyOf, ledgerStreamText, type TurnLedgerOps } from "./turnRecordStore.js";
 
-/**
- * Where one ask's journal file lands.
- *
- * @param askIdentity the exact ask
- * @param home the resolved state home
- * @returns the absolute path
- */
-export function turnJournalPath({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): string {
-  return join(stateHomePaths({ home }).live.slack.turnJournal, `${askIdentity.channel}-${askIdentity.messageTs}.jsonl`);
+/** The turn journals, one ledger stream per ask. */
+export interface TurnJournalPort {
+  /** Append one row to the ask's journal. */
+  readonly append: (request: {
+    readonly home: string;
+    readonly identity: AskIdentity;
+    readonly row: TurnJournalRow;
+  }) => Promise<Result<void, TurnRecordError>>;
+  /** Every row of the ask's journal that parses, in stream order. */
+  readonly read: (request: {
+    readonly home: string;
+    readonly identity: AskIdentity;
+  }) => Promise<Result<readonly TurnJournalRow[], TurnRecordError>>;
 }
 
 /**
- * Append one row to an ask's journal, creating the directory on first write.
+ * The turn-journal port over one ledger.
+ *
+ * @param ledger the `slack-turn-journal` ledger's operations
+ * @returns the port
+ */
+export function turnJournalPortOver({ ledger }: { ledger: TurnLedgerOps }): TurnJournalPort {
+  return {
+    append: ({ home, identity, row }) =>
+      appendTurnLine({ home, ledger, line: turnJournalLine({ row }).trimEnd(), stream: askKeyOf({ identity }) }),
+    read: async ({ home, identity }) => {
+      const read = await ledgerStreamText({ home, ledger, stream: askKeyOf({ identity }) });
+      if (read.isErr()) {
+        return err(read.error);
+      }
+      const rows: TurnJournalRow[] = [];
+      for (const line of read.value.text.split("\n")) {
+        const row = parseTurnJournalLine({ line });
+        if (row !== undefined) {
+          rows.push(row);
+        }
+      }
+      return ok(rows);
+    },
+  };
+}
+
+/**
+ * Append one row to an ask's journal.
  *
  * @param askIdentity the exact ask
  * @param home the resolved state home
  * @param row the row to append
+ * @param turnRecords the turn records the journal port sits in
+ * @returns nothing, or the store's refusal
  */
 export function appendTurnJournalRow({
   askIdentity,
   home,
   row,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   home: string;
   row: TurnJournalRow;
-}): void {
-  const path = turnJournalPath({ askIdentity, home });
-  mkdirSync(dirname(path), { recursive: true });
-  appendLines({ path, text: turnJournalLine({ row }) });
+  turnRecords: { readonly journal: TurnJournalPort };
+}): Promise<Result<void, TurnRecordError>> {
+  return turnRecords.journal.append({ home, identity: askIdentity, row });
 }
 
 /**
- * Read one ask's whole journal back. An absent or unreadable file is an EMPTY journal, never an error — a
- * turn that has never edited a reviewed answer has nothing to say here, which is the ordinary case.
- *
- * The read STREAMS, through `readJsonlLines`. A journal's size is a property of how long its turn ran and
- * how often its author rewrote, never of anything in the code that shaped it, which is exactly the class
- * `.claude/rules/typescript-patterns.md` keeps out of a single JS string.
+ * Read one ask's whole journal back. An ask with no journal is an EMPTY journal — a turn that has never edited a
+ * reviewed answer has nothing to say here, which is the ordinary case — but a store that cannot be reached refuses
+ * rather than reading as empty.
  *
  * @param askIdentity the exact ask
  * @param home the resolved state home
- * @returns every row that parsed, in file order
+ * @param turnRecords the turn records the journal port sits in
+ * @returns every row that parsed, in stream order, or the outage
  */
 export function readTurnJournal({
   askIdentity,
   home,
+  turnRecords,
 }: {
   askIdentity: AskIdentity;
   home: string;
-}): readonly TurnJournalRow[] {
-  const rows: TurnJournalRow[] = [];
-  try {
-    readJsonlLines({
-      onLine: ({ line }) => {
-        const row = parseTurnJournalLine({ line });
-        if (row !== undefined) {
-          rows.push(row);
-        }
-      },
-      path: turnJournalPath({ askIdentity, home }),
-    });
-  } catch {
-    return [];
-  }
-  return rows;
+  turnRecords: { readonly journal: TurnJournalPort };
+}): Promise<Result<readonly TurnJournalRow[], TurnRecordError>> {
+  return turnRecords.journal.read({ home, identity: askIdentity });
 }

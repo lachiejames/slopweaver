@@ -1,7 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { type RefreshResult, refreshStreamEvents } from "../../../../../cli/commands/refresh/core.js";
 import type { RefreshDeps } from "../../../../../cli/commands/refresh/deps.js";
-import { emitRefreshSummary, emitSummaryLine } from "../../../../../cli/commands/refresh/summary.js";
+import {
+  emitRefreshSummary,
+  emitSummaryLine,
+  publishRefreshEvents,
+} from "../../../../../cli/commands/refresh/summary.js";
+import { SupervisorEventStoreErrors } from "../../../../../events/errors.js";
+import { unwrap } from "../../../../../lib/result.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../../ledgerFake.js";
+import { inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
+
+/** The instant every published event is stamped with. */
+const NOW_ISO = "2026-12-09T01:02:03.000Z";
 
 /** One logger call, tagged with the channel it arrived on, so cross-channel ORDER is assertable too. */
 type LoggerCall =
@@ -167,5 +182,49 @@ describe("emitRefreshSummary", () => {
     const { calls, sink } = capturingLogger();
     emitRefreshSummary({ home, lines: [], numbersOnly: true, sink });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("publishRefreshEvents", () => {
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "slop-refresh-events-"));
+  });
+  afterEach(() => {
+    rmSync(home, { force: true, recursive: true });
+  });
+
+  const results = [
+    { deduped: 0, errors: [], ok: true, projected: 0, source: "slack", warnings: [], written: 12 },
+    { deduped: 0, errors: ["token revoked"], ok: false, projected: 0, source: "linear", warnings: [], written: 0 },
+  ] satisfies RefreshResult[];
+
+  it("appends one event per source to the supervisor stream, in run order, and warns about nothing", async () => {
+    const { calls, sink } = capturingLogger();
+    const events = inMemorySupervisorEvents();
+
+    await publishRefreshEvents({ deps: { events: events.port, logger: sink }, home, nowIso: NOW_ISO, results });
+
+    const read = unwrap(await events.port.readAfter({ afterSeq: 0, home, limit: 10 }));
+    expect(read.entries.map((entry) => entry.event)).toEqual(refreshStreamEvents({ nowIso: NOW_ISO, results }));
+    expect(calls).toEqual([]);
+  });
+
+  it("narrates a store outage as a warning naming the event, and carries on to the next source", async () => {
+    const { calls, sink } = capturingLogger();
+    const events = inMemorySupervisorEvents();
+    events.ledger.failNext({ code: "storeUnavailable" });
+
+    await publishRefreshEvents({ deps: { events: events.port, logger: sink }, home, nowIso: NOW_ISO, results });
+
+    const refused = SupervisorEventStoreErrors.storeUnavailable({
+      doing: "be opened",
+      reason: LEDGER_FAKE_OUTAGE_REASON,
+    });
+    expect(calls).toEqual([
+      { channel: "warn", msg: `refresh could not publish its committed event for slack: ${refused.message}` },
+    ]);
+    const read = unwrap(await events.port.readAfter({ afterSeq: 0, home, limit: 10 }));
+    expect(read.entries.map((entry) => entry.event.kind)).toEqual(["write-refused"]);
   });
 });

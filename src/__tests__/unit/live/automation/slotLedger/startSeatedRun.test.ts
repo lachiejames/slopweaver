@@ -10,17 +10,22 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { unwrap } from "#lib/result.js";
 
+import type { RecipeSlotAttemptPort } from "../../../../../live/automation/slotAttemptPort.js";
+import { memoryRecipeSlotAttemptPort } from "../../../../recipeStore/slotAttemptFake.js";
+
 import { beginSlotAttempt, readSlotAttempt } from "../../../../../live/automation/slotLedger.js";
 import { startSeatedRun } from "../../../../../live/automation/slotSeatedRun.js";
 import { LEASE, RECIPE, SEATED_PID, SLOT, takeSlot } from "./harness.js";
 
 let home: string;
+let slotAttempts: RecipeSlotAttemptPort;
 
 const take = ({ holderToken, nowIso }: { holderToken: string; nowIso: string }) =>
-  takeSlot({ holderToken, home, nowIso });
+  takeSlot({ holderToken, home, nowIso, slotAttempts });
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "slot-ledger-"));
+  slotAttempts = memoryRecipeSlotAttemptPort();
 });
 
 afterEach(() => {
@@ -28,10 +33,11 @@ afterEach(() => {
 });
 
 describe("startSeatedRun", () => {
-  it("admits the seated session once and REFUSES a second invocation of the same command", () => {
-    unwrap(take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
+  it("admits the seated session once and REFUSES a second invocation of the same command", async () => {
+    unwrap(await take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
     const first = unwrap(
-      startSeatedRun({
+      await startSeatedRun({
+        slotAttempts,
         holderPid: SEATED_PID,
         holderToken: "seat-tok",
         home,
@@ -41,7 +47,8 @@ describe("startSeatedRun", () => {
       }),
     );
     const second = unwrap(
-      startSeatedRun({
+      await startSeatedRun({
+        slotAttempts,
         holderPid: SEATED_PID,
         holderToken: "seat-tok",
         home,
@@ -54,10 +61,11 @@ describe("startSeatedRun", () => {
     expect(second.kind).toBe("refused");
   });
 
-  it("stamps when the run began, which is what makes admission a compare-and-set", () => {
-    unwrap(take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
+  it("stamps when the run began, which is what makes admission a compare-and-set", async () => {
+    unwrap(await take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
     unwrap(
-      startSeatedRun({
+      await startSeatedRun({
+        slotAttempts,
         holderPid: SEATED_PID,
         holderToken: "seat-tok",
         home,
@@ -66,16 +74,19 @@ describe("startSeatedRun", () => {
         slotIso: SLOT,
       }),
     );
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.runStartedAtIso).toBe(
-      "2026-09-16T12:02:00.000Z",
-    );
+    expect(
+      unwrap(await readSlotAttempt({ slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.runStartedAtIso,
+    ).toBe("2026-09-16T12:02:00.000Z");
   });
 
-  it("stamps the running process's pid over the seat's PID-less take", () => {
-    unwrap(take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.holderPid).toBe(null);
+  it("stamps the running process's pid over the seat's PID-less take", async () => {
+    unwrap(await take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
+    expect(unwrap(await readSlotAttempt({ slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.holderPid).toBe(
+      null,
+    );
     unwrap(
-      startSeatedRun({
+      await startSeatedRun({
+        slotAttempts,
         holderPid: SEATED_PID,
         holderToken: "seat-tok",
         home,
@@ -84,15 +95,18 @@ describe("startSeatedRun", () => {
         slotIso: SLOT,
       }),
     );
-    expect(unwrap(readSlotAttempt({ home, recipeId: RECIPE, slotIso: SLOT }))!.holderPid).toBe(SEATED_PID);
+    expect(unwrap(await readSlotAttempt({ slotAttempts, home, recipeId: RECIPE, slotIso: SLOT }))!.holderPid).toBe(
+      SEATED_PID,
+    );
   });
 
-  it("lets the next take read a seated run whose process is gone as abandoned, not HELD to its lease", () => {
+  it("lets the next take read a seated run whose process is gone as abandoned, not HELD to its lease", async () => {
     // MEASURED: a seated resync-corpus-slack run died of a heap-OOM abort mid-morning with a
     // PID-less attempt, and every take read it HELD until its lease ran out.
-    unwrap(take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
+    unwrap(await take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
     unwrap(
-      startSeatedRun({
+      await startSeatedRun({
+        slotAttempts,
         holderPid: SEATED_PID,
         holderToken: "seat-tok",
         home,
@@ -101,9 +115,10 @@ describe("startSeatedRun", () => {
         slotIso: SLOT,
       }),
     );
-    const nextTake = ({ alive }: { alive: boolean }) =>
+    const nextTake = async ({ alive }: { alive: boolean }) =>
       unwrap(
-        beginSlotAttempt({
+        await beginSlotAttempt({
+          slotAttempts,
           holder: "next-seat",
           holderPid: null,
           holderToken: "next-tok",
@@ -115,16 +130,17 @@ describe("startSeatedRun", () => {
           slotIso: SLOT,
         }),
       );
-    expect(nextTake({ alive: true })).toMatchObject({ kind: "refused", verdict: { kind: "held" } });
-    expect(nextTake({ alive: false })).toMatchObject({
+    expect(await nextTake({ alive: true })).toMatchObject({ kind: "refused", verdict: { kind: "held" } });
+    expect(await nextTake({ alive: false })).toMatchObject({
       kind: "refused",
       verdict: { abandonment: { holderPid: SEATED_PID, kind: "holder-gone" }, kind: "abandoned" },
     });
   });
 
-  it("refuses a token that is not the seat's, so a stale board row cannot start a run", () => {
-    unwrap(take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
-    const started = startSeatedRun({
+  it("refuses a token that is not the seat's, so a stale board row cannot start a run", async () => {
+    unwrap(await take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
+    const started = await startSeatedRun({
+      slotAttempts,
       holderPid: SEATED_PID,
       holderToken: "some-other-token",
       home,
@@ -136,8 +152,9 @@ describe("startSeatedRun", () => {
     expect(started._unsafeUnwrapErr().code).toBe("SLOT_TOKEN_MISMATCH");
   });
 
-  it("refuses a firing nothing holds at all", () => {
-    const started = startSeatedRun({
+  it("refuses a firing nothing holds at all", async () => {
+    const started = await startSeatedRun({
+      slotAttempts,
       holderPid: SEATED_PID,
       holderToken: "seat-tok",
       home,
@@ -149,10 +166,11 @@ describe("startSeatedRun", () => {
     expect(started._unsafeUnwrapErr().code).toBe("SLOT_NOT_HELD");
   });
 
-  it("refuses a firing whose lease has expired, rather than running for a schedule that moved on", () => {
-    unwrap(take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
+  it("refuses a firing whose lease has expired, rather than running for a schedule that moved on", async () => {
+    unwrap(await take({ holderToken: "seat-tok", nowIso: "2026-09-16T12:01:00.000Z" }));
     const started = unwrap(
-      startSeatedRun({
+      await startSeatedRun({
+        slotAttempts,
         holderPid: SEATED_PID,
         holderToken: "seat-tok",
         home,

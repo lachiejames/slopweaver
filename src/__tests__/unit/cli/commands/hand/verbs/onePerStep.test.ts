@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runHandList } from "../../../../../../cli/commands/hand/list.js";
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { runHandPush } from "../../../../../../cli/commands/hand/push.js";
+import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 import { runHandShow } from "../../../../../../cli/commands/hand/show.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import { CLOSED_BEAT } from "../../../../../../hand/note/liveness.js";
@@ -54,7 +55,9 @@ describe("one note per step", () => {
     stampAtNow({ path: wantPath() });
     out = [];
     commands = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ askLedgers: inMemoryAskLedgers().ledgers, deps: deps(), rest: ["--home", home] })).toBe(
+      EXIT_OK,
+    );
     expect(commands.filter((command) => command.file === "open")).toEqual([]);
     expect(commands.filter((command) => command.file === "osascript").length).toBe(1);
     expect(out[1]).toBe("  notified, and gcloud-signin was already floating top right");

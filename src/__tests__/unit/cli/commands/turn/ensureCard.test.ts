@@ -16,8 +16,9 @@
 import { describe, expect, it } from "vitest";
 
 import { ensureLiveCard, type LiveCardDeps, liveCardLine } from "../../../../../cli/commands/turn/ensureCard.js";
-import { unwrap } from "../../../../../lib/result.js";
+import { err, ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import type { StartedChecklist } from "../../../../../live/ask/checklist.js";
+import { AskLedgerErrors } from "../../../../../live/ask/errors.js";
 import type { AskLifecycleEvent } from "../../../../../live/ask/lifecycle.js";
 import { mayWriteCard, type ParentCard } from "../../../../../live/ask/sharedCard.js";
 import { buildTurnRoutingBrief, type TurnRoutingBrief } from "../../../../../live/turn/brief.js";
@@ -73,7 +74,7 @@ function recordingDeps({
   parent,
   postFails,
   recovered,
-  writes = () => true,
+  writes = async () => true,
 }: {
   advanceFails?: string | undefined;
   gone?: string | undefined;
@@ -95,7 +96,7 @@ function recordingDeps({
       },
       mayWriteCard: writes,
       mintTurnId: () => "turn-minted-here",
-      parentCard: ({ parentMessageTs }) => {
+      parentCard: async ({ parentMessageTs }) => {
         calls.parentAsked.push(parentMessageTs);
         if (parent === undefined) {
           throw new Error("the parent judgement was consulted for a brief that names no parent");
@@ -116,10 +117,11 @@ function recordingDeps({
         calls.read.push(started);
         return started.workingTs === gone ? "gone" : "stands";
       },
-      recordChecklistPosted: ({ started }) => {
+      recordChecklistPosted: async ({ started }) => {
         calls.recorded.push(started);
+        return ok(undefined);
       },
-      recordedStarted: () => recovered,
+      recordedStarted: async () => ok(recovered),
     },
   };
 }
@@ -185,6 +187,22 @@ describe("ensureLiveCard — the brief lost the ref the lifecycle log still has"
     // Nothing new happened in Slack, so nothing new is appended to the ask's lifecycle log either.
     expect(calls.recorded).toEqual([]);
     expect(calls.advanced).toEqual([recovered]);
+  });
+
+  it("REFUSES, posting nothing, when the ask ledger cannot say whether a card was already recorded", async () => {
+    const { calls, deps } = recordingDeps();
+    const refusing: LiveCardDeps = {
+      ...deps,
+      recordedStarted: async () =>
+        err(AskLedgerErrors.storeUnavailable({ doing: "read", ledger: "slack-asks", reason: "connection refused" })),
+    };
+
+    const refused = unwrapErr(await ensureLiveCard({ brief: briefFor(), deps: refusing }));
+
+    expect(refused.code).toBe("LIVE_CARD_LEDGER_REFUSED");
+    expect(refused.message).toContain("posting blind could put a second card in the thread");
+    expect(calls.posts).toEqual([]);
+    expect(calls.persisted).toEqual([]);
   });
 });
 
@@ -349,7 +367,7 @@ describe("ensureLiveCard — a sub-ask whose brief names the ask it was dispatch
     ];
     const { calls, deps } = recordingDeps({
       gone: parentCard.workingTs,
-      writes: ({ askIdentity, workingTs }) => mayWriteCard({ askIdentity, events, workingTs }),
+      writes: async ({ askIdentity, workingTs }) => mayWriteCard({ askIdentity, events, workingTs }),
     });
 
     const card = unwrap(await ensureLiveCard({ brief: briefFor({ started: parentCard }), deps }));

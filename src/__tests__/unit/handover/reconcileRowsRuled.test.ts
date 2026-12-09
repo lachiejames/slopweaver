@@ -53,7 +53,7 @@ function ranked({
   return rankedRows({
     deferred: new Map(),
     disconnected,
-    home,
+    tags: [],
     models,
     nowIso,
     priorities: [],

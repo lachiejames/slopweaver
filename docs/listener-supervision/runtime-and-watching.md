@@ -6,7 +6,7 @@ Part of [Listener supervision](../listener-supervision.md).
 
 ```
 mkdir -p <runtime>/listener/logs && …/bin/slopweaver listen --follow --heartbeat <armId> \
-  --queue …/live/listener/queue.jsonl --home … \
+  --queue --home … \
   >> <runtime>/listener/logs/<armId>.jsonl  2> <runtime>/listener/logs/<armId>.err  &
 ```
 
@@ -87,7 +87,7 @@ still counted as a death.
 
 **`listen arm` prints what Slack last said about the count, before it prints the command.** The number is
 observable in exactly one place — the `hello` frame's `num_connections`, which `live/listen/connections.ts`
-reads — and it is written whole to `$SLOPWEAVER_HOME/live/listener/connections.json` with the instant it was observed, and `listen arm` renders
+reads — and it is written whole to the store's `listener-connections` register with the instant it was observed, and `listen arm` renders
 it with its AGE, on stderr, above every other line it prints.
 
 What it is NOT is a live gauge, and every line says so. **Nothing local can compute this count**: the arm

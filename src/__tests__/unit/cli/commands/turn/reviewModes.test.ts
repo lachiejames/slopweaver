@@ -16,6 +16,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runClose } from "../../../../../cli/commands/turn/reviewClose.js";
 import { runPoll } from "../../../../../cli/commands/turn/reviewPollRun.js";
 import { EXIT_ERROR } from "../../../../../cli/exitCodes.js";
+import type { TurnRecordPorts } from "../../../../../live/turn/ports.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const ASK = { channel: "C1", messageTs: "1785000000.000100", threadTs: "1785000000.000100" };
 
@@ -33,6 +35,11 @@ function emptyHome(): string {
   return home;
 }
 
+/** Turn records over an empty in-memory store — no review on record. */
+function emptyRecords(): TurnRecordPorts {
+  return inMemoryTurnStores({ now: () => new Date("2026-10-01T00:00:00.000Z") }).stores.turnRecords;
+}
+
 /** Every module specifier one of this verb's own files imports, read off the committed source. */
 function importedSpecifiers({ module }: { module: string }): readonly string[] {
   const source = readFileSync(new URL(`../../../../../cli/commands/turn/${module}`, import.meta.url), "utf8");
@@ -41,13 +48,18 @@ function importedSpecifiers({ module }: { module: string }): readonly string[] {
 
 describe("the reading modes over a home with no review on record", () => {
   it("refuses a --poll rather than reporting an absent verdict as one still coming", async () => {
-    expect(await runPoll({ askIdentity: ASK, home: emptyHome(), wait: { timeoutSeconds: 1, wait: false } })).toBe(
-      EXIT_ERROR,
-    );
+    expect(
+      await runPoll({
+        askIdentity: ASK,
+        home: emptyHome(),
+        turnRecords: emptyRecords(),
+        wait: { timeoutSeconds: 1, wait: false },
+      }),
+    ).toBe(EXIT_ERROR);
   });
 
   it("refuses a --close rather than closing something it never found", async () => {
-    expect(await runClose({ askIdentity: ASK, home: emptyHome() })).toBe(EXIT_ERROR);
+    expect(await runClose({ askIdentity: ASK, home: emptyHome(), turnRecords: emptyRecords() })).toBe(EXIT_ERROR);
   });
 });
 

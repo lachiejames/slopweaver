@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { turnChecklist } from "../../../../../live/turn/answer.js";
 import { liveChecklistAdvancer } from "../../../../../live/turn/poster.js";
 import type { SlackTurnPayload } from "../../../../../outbound/slack/types.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
 import { CHROME, DM_MENTION, POSTED, PROVENANCE } from "./fixtures.js";
 import { detailAs, fakeTransport, home, type Recorded, usePosterHome } from "./harness.js";
@@ -18,6 +19,7 @@ describe("liveChecklistAdvancer", () => {
     const log: Recorded[] = [];
     const advancer = liveChecklistAdvancer({
       askIdentity: DM_MENTION,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home,
       provenance: PROVENANCE,
@@ -39,6 +41,7 @@ describe("liveChecklistAdvancer", () => {
     const log: Recorded[] = [];
     const advancer = liveChecklistAdvancer({
       askIdentity: DM_MENTION,
+      asks: inMemoryAskLedgers().ledgers.asks,
       doorLedger: memoryDoorLedger().port,
       home,
       provenance: PROVENANCE,

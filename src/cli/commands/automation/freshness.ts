@@ -12,6 +12,7 @@ import { FETCHABLE_SOURCES } from "../../../integrations/corpusSources.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
+import { recipeStorePorts } from "../../../live/automation/ports.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
@@ -51,7 +52,7 @@ export async function runRecipeFreshness({ argv }: { readonly argv: readonly str
   const home = typeof homeFlag === "string" ? homeFlag : slopweaverHome();
   // ONE instant for the whole read, so every age in the report is measured against the same clock.
   const nowIso = new Date().toISOString();
-  const { projection, rosterProblems } = await gatherCorpusFreshness({ home, nowIso });
+  const { projection, rosterProblems } = await gatherCorpusFreshness({ home, nowIso, recipe: recipeStorePorts() });
   const report = projectSourceFreshness({ nowIso, rosterProblems, rows: projection.rows, sources: FETCHABLE_SOURCES });
   if (parsed.value.values["json"] === true) {
     logger.out({ line: safeJsonStringify({ label: "automation freshness", value: report }) });
