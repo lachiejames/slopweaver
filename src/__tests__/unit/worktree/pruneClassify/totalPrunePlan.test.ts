@@ -1,6 +1,6 @@
 /*
  * `totalPrunePlan`: each class counted and its footprint summed, an unmeasured footprint read as zero, the
- * detached class counted alongside the older ones, and an empty plan totalled to zeroes.
+ * detached and archived classes counted alongside the older ones, and an empty plan totalled to zeroes.
  */
 import { describe, expect, it } from "vitest";
 
@@ -18,6 +18,7 @@ describe("totalPrunePlan", () => {
       ],
     });
     expect(totals.counts).toEqual({
+      archived: 0,
       detached: 0,
       gone: 0,
       hold: 1,
@@ -50,8 +51,27 @@ describe("totalPrunePlan", () => {
     expect(totals.reclaimableKib.detached).toBe(500_000);
   });
 
+  it("counts the archived class on its own line, never folded into another", () => {
+    const totals = totalPrunePlan({
+      verdicts: [
+        classify({
+          archivedBy: { branch: "refs/heads/main", head: "86144d588", remote: "archive" },
+          branch: "pre-cut-work",
+          foreignHistory: true,
+          mergedIntoTrunk: false,
+          path: "/pre-cut",
+          unbackedCommits: 1,
+        }),
+      ],
+    });
+    expect(totals.counts.archived).toBe(1);
+    expect(totals.reclaimableKib.archived).toBe(500_000);
+    expect(totals.counts.hold).toBe(0);
+  });
+
   it("totals an empty plan to zeroes rather than to nothing", () => {
     expect(totalPrunePlan({ verdicts: [] }).counts).toEqual({
+      archived: 0,
       detached: 0,
       gone: 0,
       hold: 0,

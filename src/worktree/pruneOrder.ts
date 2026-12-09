@@ -79,8 +79,9 @@ export function interleave<T>({ lists }: { lists: readonly (readonly T[])[] }): 
  * `salvaged`; the same header carries both.
  * `snapshot` joined under the owner's evergreen-prune ruling: a leaked one-off Codex snapshot past the
  * longest pass, its reasoning in `freshSnapshotPath.ts`. `lap` is a spent `github lap` tree, its reasoning in
- * `pruneLapClass.ts`.
- * `--merged-only` is the way back to the narrowest pass, and it is the way back past all five.
+ * `pruneLapClass.ts`. `archived` is a clean pre-cut tree another remote carries, its reasoning in
+ * `pruneArchivedClass.ts`.
+ * `--merged-only` is the way back to the narrowest pass, and it is the way back past all six.
  *
  * @param verdict the classified worktree
  * @param mergedOnly whether the caller narrowed the run to the absorbed classes
@@ -93,7 +94,7 @@ export function applicable({ verdict, mergedOnly }: { verdict: PruneVerdict; mer
   if (mergedOnly) {
     return false;
   }
-  const removable: readonly PruneVerdict["cls"][] = ["pushed", "detached", "snapshot", "lap", "salvaged"];
+  const removable: readonly PruneVerdict["cls"][] = ["pushed", "detached", "snapshot", "lap", "archived", "salvaged"];
   return removable.includes(verdict.cls);
 }
 

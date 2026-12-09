@@ -7,6 +7,7 @@ between them, 378 GB**, on a volume that was 93% full.
 
 - [Why a verb and not another cleanup](./worktree-prune/classes.md)
   - [The classes](./worktree-prune/classes.md#the-classes)
+  - [`archived`: a pre-cut tree another remote carries](./worktree-prune/archived.md)
   - [The three widenings, and the witness each rests on](./worktree-prune/classes.md#the-three-widenings-and-the-witness-each-rests-on)
   - [The reclaims, and what the disk was actually holding](./worktree-prune/classes.md#the-reclaims-and-what-the-disk-was-actually-holding)
 - [The salvage capture](./worktree-prune/salvage.md)

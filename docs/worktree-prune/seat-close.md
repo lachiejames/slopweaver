@@ -31,7 +31,9 @@ its scan instead, because its swap is what holds the disk under the floor.
   tree, `pushed` keeps its branch and a remote carries every commit on it, and `detached` is only ever removed
   once the remote itself, asked with `ls-remote`, carries the sha, and with that sha kept under
   `refs/slopweaver/pruned-detached/`. `interrupted` forces a removal git is refusing and `gone` frees no disk;
-  both stay the hourly row's, which has the whole picture and prints an audit.
+  both stay the hourly row's, which has the whole picture and prints an audit. So does `archived`, a pre-cut tree
+  another remote carries: its removal asks two remotes over the wire first, and the seat's reclaim line says it is
+  left to the daily `worktree prune`.
 - **A removal that did not finish is printed as one.** The seat's reclaim line is judged the same way as the
   hourly row's ([the owner's word](classes.md#the-owners-word-work-committed-nowhere-is-never-destroyed)):
   a path still there after git answered reads `the removal FAILED part-way`, never `git declined`.

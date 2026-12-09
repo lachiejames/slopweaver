@@ -153,7 +153,7 @@ export function pinDetached({
   repoRoot: string;
 }): { headSha: string } | { declined: string } {
   const headSha = detachedHead({ path, repoRoot }).headSha;
-  if (headSha === null || !remoteStillCarries({ git: realGit, headSha, repoRoot })) {
+  if (headSha === null || !remoteStillCarries({ git: realGit, headSha, remote: PRUNE_REMOTE, repoRoot })) {
     return {
       declined:
         "no live remote branch carries its HEAD — it moved after the scan read it, or the branch is gone " +

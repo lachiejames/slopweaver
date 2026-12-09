@@ -32,6 +32,13 @@ push-root gate, which passes whenever no register exists:
   the same trunk, so a reset or a merge by another process after the capture sends nothing.
 - **The push goes to the url the trunk was read from**, or nowhere.
 
+**That decline stays, and a CLEAN pre-cut tree never reaches it.** A tree whose history is foreign to `origin`'s
+trunk and whose HEAD a branch of another configured remote already contains is `archived` before the waiver
+applies ([`archived`](archived.md)): nothing is pushed, and its apply
+reuses this check's `FOREIGN_ROOT` verdict, which names the exact sha it judged. A dirty one is still `salvaged` and
+still declined here. The archived path refuses a shallow repository outright, because a boundary that only costs a
+salvage a decline would admit a removal there.
+
 Replace refs and the commit graph are off for every ancestry read. A deprecated `info/grafts` file has no
 per-command switch, so its presence DECLINES: it rewires the parents `rev-list` reports, and the root test could
 pass on a history the server would refuse. A shallow boundary only ever costs a decline, never a pass: it makes a
