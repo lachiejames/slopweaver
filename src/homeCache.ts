@@ -11,8 +11,8 @@
  * Several of these hold a third party's PRIVATE, UNREDACTED bytes (a mail attachment, a Slack file), so every writer
  * makes its directories owner-only (`0700`) exactly as it did under the home.
  */
-import { realpathSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { errorMessage } from "#lib/errorMessage.js";
 import { err, ok, type Result } from "#lib/result.js";
@@ -133,7 +133,37 @@ export function homeCachePaths({
       message: `the home cache directory is unavailable: the home ${home} has no real path: ${errorMessage({ error: cause })}`,
     });
   }
+  // A cache root inside the home (a `$SLOPWEAVER_CACHE_HOME` under it) would put the home's rebuildable files back in
+  // it, as `../stateRuntime.ts` refuses for the runtime root. Measured by `relative` on real paths where the root
+  // exists, never a prefix, so a home of `/` contains everything.
+  const fromHome = relative(realHome, realOrResolved({ path: cacheRoot }));
+  if (fromHome === "" || (!fromHome.startsWith("..") && !isAbsolute(fromHome))) {
+    return err({
+      code: "HOME_CACHE_UNAVAILABLE",
+      message: `the home cache directory is unavailable: the cache root ${cacheRoot} is inside the home ${realHome}`,
+    });
+  }
   return ok(homeCachePathsUnder({ directory: join(cacheRoot, "homes", homeKeyOf({ realHome })) }));
+}
+
+/**
+ * A path's real path, read through its nearest existing ancestor when it is not made yet: a cache root a writer has
+ * not created still lands wherever that ancestor's links point (on macOS `/var` is a link to `/private/var`).
+ *
+ * @returns the absolute real spelling of the path
+ */
+function realOrResolved({ path }: { path: string }): string {
+  const absolute = resolve(path);
+  let ancestor = absolute;
+  while (!existsSync(ancestor) && dirname(ancestor) !== ancestor) {
+    ancestor = dirname(ancestor);
+  }
+  try {
+    return join(realpathSync(ancestor), relative(ancestor, absolute));
+  } catch {
+    // an ancestor that vanished between the two reads: its resolved spelling is the nearest honest answer
+    return absolute;
+  }
 }
 
 /**

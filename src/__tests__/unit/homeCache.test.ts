@@ -2,7 +2,7 @@
  * The rebuildable files that left `$SLOPWEAVER_HOME/live` (`../../homeCache.ts`): every one resolves under
  * `<cache>/homes/<home key>`, keyed exactly as the runtime directory is, and none under the home.
  */
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
@@ -96,6 +96,21 @@ describe("homeCachePaths", () => {
     const theirs = unwrap(homeCachePaths({ cacheRoot, home: other })).root;
     rmSync(other, { force: true, recursive: true });
     expect(mine).not.toBe(theirs);
+  });
+
+  it("refuses a cache root inside the home, made or not yet made, which would write the home's files back into it", () => {
+    const made = join(home, "live");
+    mkdirSync(made);
+    const refusedMade = unwrapErr(homeCachePaths({ cacheRoot: made, home }));
+    const refusedUnmade = unwrapErr(homeCachePaths({ cacheRoot: join(home, "later", "cache"), home }));
+    const refusedHome = unwrapErr(homeCachePaths({ cacheRoot: home, home }));
+    expect([refusedMade.code, refusedUnmade.code, refusedHome.code]).toEqual([
+      "HOME_CACHE_UNAVAILABLE",
+      "HOME_CACHE_UNAVAILABLE",
+      "HOME_CACHE_UNAVAILABLE",
+    ]);
+    expect(refusedMade.message).toContain("is inside the home");
+    expect(existsSync(join(home, "later"))).toBe(false);
   });
 
   it("refuses a home with no real path", () => {
