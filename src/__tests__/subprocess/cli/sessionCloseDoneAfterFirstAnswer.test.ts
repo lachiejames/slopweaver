@@ -38,13 +38,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { dispatchSessionName, dispatchWorkspaceName } from "../../../cmux/planNames.js";
 import type { AskLifecycleEvent } from "../../../live/ask/lifecycle.js";
 import { type SessionEvent, sessionEventLine } from "../../../sessions/session.js";
+import { STORE_URL_ENV } from "../../../store/config.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { type FakeCmuxServer, startFakeCmuxServer } from "../cmux/fakeCmuxServer.js";
+import { openProofTemplate, type ProofDatabase, type ProofTemplate, requiredProofAdminUrl } from "../proofDatabase.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -129,6 +131,20 @@ let sandbox: string;
 let home: string;
 let cwd: string;
 let server: FakeCmuxServer;
+/**
+ * The ask ledger lives in the store, so each case runs over its own freshly migrated one: the retired
+ * `live/slack/asks.jsonl` the case seeds is what that fresh store imports, once, on the verb's first read.
+ */
+let template: ProofTemplate;
+let database: ProofDatabase;
+
+beforeAll(async () => {
+  template = await openProofTemplate({ adminUrl: requiredProofAdminUrl(), prefix: "close_done_first_answer" });
+}, 120_000);
+
+afterAll(async () => {
+  await template.drop();
+});
 
 beforeEach(async () => {
   sandbox = mkdtempSync(join(tmpdir(), "slop-cd-firstanswer-"));
@@ -136,11 +152,13 @@ beforeEach(async () => {
   cwd = join(sandbox, "checkout");
   mkdirSync(cwd, { recursive: true });
   server = await startFakeCmuxServer({ onLine: ({ connection, line }) => answer({ connection, line }) });
-});
+  database = await template.open();
+}, 60_000);
 
 afterEach(async () => {
   await server.close();
   rmSync(sandbox, { force: true, recursive: true });
+  await database.drop();
 });
 
 /**
@@ -224,6 +242,7 @@ async function closeDone(): Promise<{ status: number; stdout: string; stderr: st
       HOME: sandbox,
       PATH: process.env["PATH"]!,
       SLOPWEAVER_HOME: home,
+      [STORE_URL_ENV]: database.storeUrl,
       TMPDIR: process.env["TMPDIR"]!,
     },
   });

@@ -33,9 +33,8 @@ import { absentAsNumber } from "#lib/absent.js";
 import { openStore } from "../../../store/client.js";
 import { STORE_URL_ENV } from "../../../store/config.js";
 import { ledgerLineTable } from "../../../store/schema/ledgerLine.js";
-import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../proofDatabase.js";
+import { openProofTemplate, type ProofDatabase, type ProofTemplate, requiredProofAdminUrl } from "../proofDatabase.js";
 
-const ADMIN_URL = proofAdminUrl();
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
 
@@ -138,12 +137,12 @@ function briefTheAsk(): void {
   expect(existsSync(briefPath)).toBe(true);
 }
 
-describe.skipIf(ADMIN_URL === undefined)("a bot turn blocked on the owner, driven by the real verbs", () => {
-  // Built in the hooks, never at collection: `skipIf` still runs this body.
+describe("a bot turn blocked on the owner, driven by the real verbs", () => {
+  // Built in the hooks, never at collection.
   let template: ProofTemplate;
 
   beforeAll(async () => {
-    template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "blocked_on_human_proof" });
+    template = await openProofTemplate({ adminUrl: requiredProofAdminUrl(), prefix: "blocked_on_human_proof" });
   }, 120_000);
 
   afterAll(async () => {

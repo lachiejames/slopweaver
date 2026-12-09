@@ -28,9 +28,12 @@ import { absentAsNumber } from "#lib/absent.js";
 import { STORE_URL_ENV } from "../../../../../store/config.js";
 import { accountSandboxChildEnv } from "../../../../accountHomeSandboxChild.js";
 import { grantedEnv } from "../../../../hatchGrantFixture.js";
-import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../../../proofDatabase.js";
-
-const ADMIN_URL = proofAdminUrl();
+import {
+  openProofTemplate,
+  type ProofDatabase,
+  type ProofTemplate,
+  requiredProofAdminUrl,
+} from "../../../proofDatabase.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -137,13 +140,13 @@ function run({ args, stdin, storeUrl }: { args: readonly string[]; stdin: string
 
 // `briefing check` reads the slack-asks ledger for its blocked-on-the-owner leg, which lives in the store, so the
 // case that expects the gate to pass runs over a real one.
-describe.skipIf(ADMIN_URL === undefined)("bin/slopweaver briefing render, then check, over a real store", () => {
-  // Built in the hooks, never at collection: `skipIf` still runs this body.
+describe("bin/slopweaver briefing render, then check, over a real store", () => {
+  // Built in the hooks, never at collection, so a missing service fails this case and no others.
   let template: ProofTemplate;
   let database: ProofDatabase;
 
   beforeAll(async () => {
-    template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "briefing_check_proof" });
+    template = await openProofTemplate({ adminUrl: requiredProofAdminUrl(), prefix: "briefing_check_proof" });
   }, 120_000);
 
   afterAll(async () => {

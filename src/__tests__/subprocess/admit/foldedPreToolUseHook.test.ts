@@ -37,9 +37,7 @@ import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { seedProfileDelivered } from "../../profileDeliveredFixture.js";
 import { relayFixture } from "../../relayWordsFixture.js";
 import { dispatchAsk, ENGINEER, freshHome, OWNER } from "../../unit/admit/botTurnFixture.js";
-import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../proofDatabase.js";
-
-const ADMIN_URL = proofAdminUrl();
+import { openProofTemplate, type ProofDatabase, type ProofTemplate, requiredProofAdminUrl } from "../proofDatabase.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const SHIM = join(repoRoot, "scripts", "pretooluse.sh");
@@ -215,56 +213,52 @@ function bash({ command }: { command: string }): Record<string, unknown> {
  * store, so its two cases run over a real one: each case's fresh database imports the retired `live/slack/` files
  * `dispatchAsk` writes, exactly as a hook pointed at a fresh store does.
  */
-describe.skipIf(ADMIN_URL === undefined)(
-  "the bot-live-write guard, over a real store",
-  { timeout: HOOK_TIMEOUT_MS },
-  () => {
-    // Built in the hooks, never at collection: `skipIf` still runs this body.
-    let template: ProofTemplate;
-    let database: ProofDatabase;
+describe("the bot-live-write guard, over a real store", { timeout: HOOK_TIMEOUT_MS }, () => {
+  // Built in the hooks, never at collection, so a missing service fails these two cases and no others.
+  let template: ProofTemplate;
+  let database: ProofDatabase;
 
-    beforeAll(async () => {
-      template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "folded_hook_proof" });
-    }, 120_000);
+  beforeAll(async () => {
+    template = await openProofTemplate({ adminUrl: requiredProofAdminUrl(), prefix: "folded_hook_proof" });
+  }, 120_000);
 
-    afterAll(async () => {
-      await template.drop();
+  afterAll(async () => {
+    await template.drop();
+  });
+
+  beforeEach(async () => {
+    database = await template.open();
+  }, 60_000);
+
+  afterEach(async () => {
+    await database.drop();
+  });
+
+  it("bot-live-write-guard: holds a colleague's bot turn rerunning a production migration", () => {
+    const home = freshHome({ dirs, ownerUserId: OWNER });
+    dispatchAsk({ announcedAs: SESSION, asker: ENGINEER, home, messageTs: "1791000001.000100" });
+    const { status, stderr } = runHook({
+      home,
+      payload: bash({ command: "yarn prisma migrate deploy" }),
+      storeUrl: database.storeUrl,
     });
+    expect(status).toBe(2);
+    expect(stderr).toContain(`this turn was asked by <@${ENGINEER}>, not the owner`);
+  });
 
-    beforeEach(async () => {
-      database = await template.open();
-    }, 60_000);
-
-    afterEach(async () => {
-      await database.drop();
+  it("gives a bot turn the owner's live-write ruling, not the raw-tool refusal and the hatches that one offers", () => {
+    const home = freshHome({ dirs, ownerUserId: OWNER });
+    dispatchAsk({ announcedAs: SESSION, asker: ENGINEER, home, messageTs: "1791000002.000100" });
+    const { status, stderr } = runHook({
+      home,
+      payload: bash({ command: "kubectl -n production delete pod api-7d9" }),
+      storeUrl: database.storeUrl,
     });
-
-    it("bot-live-write-guard: holds a colleague's bot turn rerunning a production migration", () => {
-      const home = freshHome({ dirs, ownerUserId: OWNER });
-      dispatchAsk({ announcedAs: SESSION, asker: ENGINEER, home, messageTs: "1791000001.000100" });
-      const { status, stderr } = runHook({
-        home,
-        payload: bash({ command: "yarn prisma migrate deploy" }),
-        storeUrl: database.storeUrl,
-      });
-      expect(status).toBe(2);
-      expect(stderr).toContain(`this turn was asked by <@${ENGINEER}>, not the owner`);
-    });
-
-    it("gives a bot turn the owner's live-write ruling, not the raw-tool refusal and the hatches that one offers", () => {
-      const home = freshHome({ dirs, ownerUserId: OWNER });
-      dispatchAsk({ announcedAs: SESSION, asker: ENGINEER, home, messageTs: "1791000002.000100" });
-      const { status, stderr } = runHook({
-        home,
-        payload: bash({ command: "kubectl -n production delete pod api-7d9" }),
-        storeUrl: database.storeUrl,
-      });
-      expect(status).toBe(2);
-      expect(stderr).toContain("held because a bot turn never runs or reruns a migration");
-      expect(stderr).not.toContain("SLOPWEAVER_ALLOW_RAW");
-    });
-  },
-);
+    expect(status).toBe(2);
+    expect(stderr).toContain("held because a bot turn never runs or reruns a migration");
+    expect(stderr).not.toContain("SLOPWEAVER_ALLOW_RAW");
+  });
+});
 
 describe("every folded check still refuses through the one shim", { timeout: HOOK_TIMEOUT_MS }, () => {
   it("admit: refuses a Python interpreter", () => {
