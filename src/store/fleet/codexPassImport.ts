@@ -184,26 +184,32 @@ export async function retireSourceGone({
     sql`NOT coalesce(jsonb_exists(${codexPassTable.record}, ${SOURCE_GONE_KEY}), false)`,
   );
   // One text parameter however many directories there are, so the statement never outgrows a bind-parameter limit.
-  const sourceless = sql`NOT (${codexPassTable.id} = ANY(string_to_array(${present.join(",")}, ',')::uuid[]))`;
+  // Compared as text, so an id that is somehow not a UUID can never fail a cast and abort the import.
+  const sourceless = sql`NOT (${codexPassTable.id}::text = ANY(string_to_array(${present.join(",")}, ',')))`;
   const candidates = present.length === 0 ? byteless : and(byteless, sourceless);
   try {
     return ok(
-      await client.db.transaction(async (tx): Promise<SourceGoneRetirement> => {
-        const [counted] = await tx
-          .select({ n: sql<number>`count(*)::int` })
-          .from(codexPassTable)
-          .where(candidates);
-        const found = counted!.n;
-        if (expected !== undefined && found !== expected) {
-          return { expected, found, kind: "mismatch" };
-        }
-        const retired = await tx
-          .update(codexPassTable)
-          .set({ record: sql`coalesce(${codexPassTable.record}, '{}'::jsonb) || ${stamp}::jsonb` })
-          .where(candidates)
-          .returning({ id: codexPassTable.id });
-        return { kind: "retired", retired: retired.length };
-      }),
+      await client.db.transaction(
+        async (tx): Promise<SourceGoneRetirement> => {
+          const [counted] = await tx
+            .select({ n: sql<number>`count(*)::int` })
+            .from(codexPassTable)
+            .where(candidates);
+          const found = counted!.n;
+          if (expected !== undefined && found !== expected) {
+            return { expected, found, kind: "mismatch" };
+          }
+          const retired = await tx
+            .update(codexPassTable)
+            .set({ record: sql`coalesce(${codexPassTable.record}, '{}'::jsonb) || ${stamp}::jsonb` })
+            .where(candidates)
+            .returning({ id: codexPassTable.id });
+          return { kind: "retired", retired: retired.length };
+        },
+        // One snapshot for the count and the update: a concurrent fill aborts the retirement rather than letting it
+        // commit a set other than the one counted.
+        { isolationLevel: "repeatable read" },
+      ),
     );
   } catch (cause) {
     return err(StoreErrors.queryFailed({ cause, what: "retire Codex passes whose legacy directory is gone" }));

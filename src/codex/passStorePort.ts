@@ -44,7 +44,8 @@ export interface StoredPassRow {
   /**
    * Whether the legacy import retired this byte-less row because its `state:orchestration/<id>/` directory is gone
    * (`../store/fleet/codexPassSourceGone.ts`): a pass main never counted, so the scan skips it and a read refuses
-   * with `CODEX_PASS_SOURCE_GONE`, naming no command. Absent on a row no import ever judged.
+   * with `CODEX_PASS_SOURCE_GONE`, naming no command. Set only on a row whose byte columns are BOTH NULL
+   * (`./passStoreRows.ts` decides it in SQL): a stamp on a byte-bearing row never hides it.
    */
   readonly sourceGone?: true;
 }

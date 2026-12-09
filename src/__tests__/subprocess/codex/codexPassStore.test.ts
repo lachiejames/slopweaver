@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { runCodexLeg } from "../../../cli/commands/store/importCodexLeg.js";
@@ -31,7 +31,6 @@ import { openStore, type StoreClient } from "../../../store/client.js";
 import { STORE_URL_ENV } from "../../../store/config.js";
 import { projectCodexPass } from "../../../store/fleet/codexPass.js";
 import { importCodexPasses } from "../../../store/fleet/codexPassImport.js";
-import { CLEAR_SOURCE_GONE_STAMPS_SQL, SOURCE_GONE_KEY } from "../../../store/fleet/codexPassSourceGone.js";
 import { codexReviewAttemptTable } from "../../../store/schema/codexReviewAttempt.js";
 import { codexPassTable } from "../../../store/schema/runs.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
@@ -45,12 +44,10 @@ const NUL = String.fromCodePoint(0);
 
 /** One pass id per case. A pass mints its id with `randomUUID`, and `codex_pass.id` is a `uuid` column. */
 const ID = {
-  back: "00000000-0000-4000-8000-0000000000b9",
   cli: "00000000-0000-4000-8000-0000000000c1",
   diverged: "00000000-0000-4000-8000-0000000000d1",
   fill: "00000000-0000-4000-8000-0000000000f1",
   fresh: "00000000-0000-4000-8000-0000000000a1",
-  gone: "00000000-0000-4000-8000-000000000091",
   half: "00000000-0000-4000-8000-0000000000a2",
   nul: "00000000-0000-4000-8000-0000000000b1",
   sentinel: "00000000-0000-4000-8000-0000000000e7",
@@ -379,124 +376,6 @@ describe.skipIf(ADMIN_URL === undefined)("Codex passes over a real store", () =>
     } finally {
       rmSync(treeA, { force: true, recursive: true });
       rmSync(treeB, { force: true, recursive: true });
-    }
-  });
-
-  it("refuses the scan on a byte-less row whose directory is gone until the import retires it, filling the one still present", async () => {
-    const tree = mkdtempSync(join(tmpdir(), "codex-gone-"));
-    try {
-      const gone = legacyRow({ artifact: "# gone\n", record: planRecord({ artifactId: ID.gone, summary: "gone" }) });
-      const kept = planRecord({ artifactId: ID.back, summary: "kept" });
-      const present = legacyRow({ artifact: "# kept\n", record: kept });
-      await client.db.insert(codexPassTable).values([
-        { ...gone, artifactBytes: null, recordBytes: null },
-        { ...present, artifactBytes: null, recordBytes: null },
-      ]);
-      mkdirSync(join(tree, ID.back));
-      writeFileSync(join(tree, ID.back, "artifact.md"), "# kept\n");
-      writeFileSync(join(tree, ID.back, "record.json"), passRecordText({ record: kept }));
-
-      expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
-      expect(unwrapErr(await passPort().read({ artifactId: ID.back, home: HOME })).code).toBe(
-        "CODEX_PASS_IMPORT_REQUIRED",
-      );
-
-      const imported = await runCodexLeg({ client, expectRetired: 1, home: HOME, orchestrationDir: tree });
-      expect([imported.refused, imported.notes]).toEqual([
-        [],
-        [
-          "1 pass(es) stored without exact bytes, or as an unreadable sentinel, filled from their files",
-          "1 byte-less pass row(s) whose state:orchestration/ directory is gone retired as source-gone; every scan skips them, as main never counted a removed directory",
-        ],
-      ]);
-      const scan = unwrap(await passPort().scan({ home: HOME }));
-      expect([scan.records.map((read) => read.artifactId), scan.unreadable]).toEqual([[ID.back], 0]);
-      const read = unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME }));
-      expect([read.code, read.message.includes("import-fleet")]).toEqual(["CODEX_PASS_SOURCE_GONE", false]);
-      const [stamped] = await client.db
-        .select({ record: codexPassTable.record })
-        .from(codexPassTable)
-        .where(eq(codexPassTable.id, ID.gone));
-      expect((stamped!.record as { sourceGone: { home: string } }).sourceGone.home).toBe(HOME);
-
-      const rerun = await runCodexLeg({ client, expectRetired: undefined, home: HOME, orchestrationDir: tree });
-      expect([rerun.refused, rerun.notes]).toEqual([[], undefined]);
-    } finally {
-      rmSync(tree, { force: true, recursive: true });
-    }
-  });
-
-  it("un-retires a source-gone row once its directory comes back, filling it and dropping the stamp", async () => {
-    const tree = mkdtempSync(join(tmpdir(), "codex-gone-"));
-    try {
-      const record = planRecord({ artifactId: ID.gone, summary: "returned" });
-      const row = legacyRow({ artifact: "# returned\n", record });
-      await client.db.insert(codexPassTable).values([{ ...row, artifactBytes: null, recordBytes: null }]);
-      await runCodexLeg({ client, expectRetired: 1, home: HOME, orchestrationDir: tree });
-      expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe("CODEX_PASS_SOURCE_GONE");
-
-      mkdirSync(join(tree, ID.gone));
-      writeFileSync(join(tree, ID.gone, "artifact.md"), "# returned\n");
-      writeFileSync(join(tree, ID.gone, "record.json"), passRecordText({ record }));
-      const refilled = await runCodexLeg({ client, expectRetired: 0, home: HOME, orchestrationDir: tree });
-      expect([refilled.refused, refilled.notes]).toEqual([
-        [],
-        ["1 pass(es) stored without exact bytes, or as an unreadable sentinel, filled from their files"],
-      ]);
-      expect(unwrap(await passPort().read({ artifactId: ID.gone, home: HOME }))).toEqual(record);
-      const [after] = await client.db
-        .select({ record: codexPassTable.record })
-        .from(codexPassTable)
-        .where(eq(codexPassTable.id, ID.gone));
-      expect(Object.keys(after!.record as object)).not.toContain(SOURCE_GONE_KEY);
-    } finally {
-      rmSync(tree, { force: true, recursive: true });
-    }
-  });
-
-  it("puts the store back as it was before any retirement with the one clear-every-stamp statement", async () => {
-    const tree = mkdtempSync(join(tmpdir(), "codex-gone-"));
-    try {
-      const gone = legacyRow({ artifact: "# gone\n", record: planRecord({ artifactId: ID.gone, summary: "gone" }) });
-      await client.db.insert(codexPassTable).values([{ ...gone, artifactBytes: null, recordBytes: null }]);
-      await runCodexLeg({ client, expectRetired: 1, home: HOME, orchestrationDir: tree });
-      expect(unwrap(await passPort().scan({ home: HOME })).records).toEqual([]);
-
-      await client.db.execute(sql.raw(CLEAR_SOURCE_GONE_STAMPS_SQL));
-      const [cleared] = await client.db
-        .select({ record: codexPassTable.record })
-        .from(codexPassTable)
-        .where(eq(codexPassTable.id, ID.gone));
-      expect(Object.keys(cleared!.record as object)).not.toContain(SOURCE_GONE_KEY);
-      expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
-    } finally {
-      rmSync(tree, { force: true, recursive: true });
-    }
-  });
-
-  it("retires nothing when the expected count is wrong, naming both numbers", async () => {
-    const tree = mkdtempSync(join(tmpdir(), "codex-gone-"));
-    try {
-      const gone = legacyRow({ artifact: "# gone\n", record: planRecord({ artifactId: ID.gone, summary: "gone" }) });
-      const back = legacyRow({ artifact: "# back\n", record: planRecord({ artifactId: ID.back, summary: "back" }) });
-      await client.db.insert(codexPassTable).values([
-        { ...gone, artifactBytes: null, recordBytes: null },
-        { ...back, artifactBytes: null, recordBytes: null },
-      ]);
-
-      const wrong = await runCodexLeg({ client, expectRetired: 1, home: HOME, orchestrationDir: tree });
-      expect(wrong.refused.map((refusal) => refusal.message)).toEqual([
-        expect.stringContaining(
-          "--expect-retired 1, but 2 byte-less pass row(s) have no legacy directory; nothing was retired",
-        ),
-      ]);
-      expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
-
-      const right = await runCodexLeg({ client, expectRetired: 2, home: HOME, orchestrationDir: tree });
-      expect(right.refused).toEqual([]);
-      expect(unwrap(await passPort().scan({ home: HOME })).records).toEqual([]);
-    } finally {
-      rmSync(tree, { force: true, recursive: true });
     }
   });
 

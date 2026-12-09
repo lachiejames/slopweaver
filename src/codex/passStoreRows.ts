@@ -41,8 +41,11 @@ async function attempt<T>({
   }
 }
 
-/** Whether a row's `record` carries the import's source-gone stamp; a NULL `record` carries none. */
-const SOURCE_GONE = sql<boolean>`coalesce(jsonb_exists(${codexPassTable.record}, ${SOURCE_GONE_KEY}), false)`;
+/**
+ * Whether a row is RETIRED: both byte columns NULL and its `record` carrying the import's source-gone stamp. A stamp
+ * on a row holding either byte column means nothing, so no byte-bearing row can ever be hidden by one.
+ */
+const SOURCE_GONE = sql<boolean>`(${codexPassTable.recordBytes} IS NULL AND ${codexPassTable.artifactBytes} IS NULL AND coalesce(jsonb_exists(${codexPassTable.record}, ${SOURCE_GONE_KEY}), false))`;
 
 /** A selected row as a read returns it, its sentinel marker read off the outcome column. */
 function storedRowOf({

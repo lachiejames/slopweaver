@@ -5,7 +5,7 @@
  * whose record will not project is refused by id AND stored as an unreadable sentinel, so the scan keeps counting it
  * the way main's filesystem scan did (`../../../store/fleet/codexPassSentinel.ts`).
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { isStoredPassIdShape } from "../../../codex/ledgerStore.js";
@@ -320,10 +320,10 @@ export async function runCodexLeg({
     return withNotes({ counts, outcome: outcomeOf({ leg: "codex", tally }) });
   }
   const pending: NewCodexPassRecord[] = [];
+  for (const id of presentPassIds({ orchestrationDir })) {
+    counts.present.add(id);
+  }
   for (const dir of codexPassDirs({ orchestrationDir })) {
-    if (isStoredPassIdShape({ artifactId: basename(dir) })) {
-      counts.present.add(basename(dir));
-    }
     readPassDir({ counts, dir, home, pending, tally });
     if (pending.length >= FLUSH_ROWS) {
       await flushCodexRows({ client, counts, orchestrationDir, pending, tally });
@@ -333,6 +333,20 @@ export async function runCodexLeg({
   await clearSentinels({ client, counts, home, orchestrationDir, tally });
   await retireGone({ client, counts, expectRetired, home, orchestrationDir, tally });
   return withNotes({ counts, outcome: outcomeOf({ leg: "codex", tally }) });
+}
+
+/**
+ * Every pass id this tree holds a directory for, read off a RAW listing rather than the importable-directory list: a
+ * directory without `record.json` or `artifact.md` still proves its pass was here, so its row is never retired. A file,
+ * a `.scratch` sibling and a name that is no UUID are not pass directories. Lowercased, as Postgres prints a uuid.
+ *
+ * @param orchestrationDir the legacy tree, which the caller has seen exists
+ * @returns the ids present
+ */
+function presentPassIds({ orchestrationDir }: { orchestrationDir: string }): string[] {
+  return readdirSync(orchestrationDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && isStoredPassIdShape({ artifactId: entry.name }))
+    .map((entry) => entry.name.toLowerCase());
 }
 
 /** The leg's outcome with its notes, when it has any. */
