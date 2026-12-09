@@ -20,7 +20,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { type DispatchSweepDeps, sweepDispatchedAsks } from "../../../../cli/commands/turn/dispatchSweep.js";
+import { sweepDispatchedAsks } from "../../../../cli/commands/turn/dispatchSweep.js";
+import type { DispatchSweepDeps } from "../../../../cli/commands/turn/sweepOne.js";
 import { CMUX_SUBMITTED_MESSAGE_MAX_CHARS } from "../../../../cmux/sendEvidence.js";
 import { ok, unwrap } from "../../../../lib/result.js";
 import { activeAsks } from "../../../../live/ask/burst.js";

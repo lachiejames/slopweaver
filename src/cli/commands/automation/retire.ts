@@ -26,19 +26,14 @@
 import { join } from "node:path";
 
 import { logger } from "#lib/logger.js";
-import { err, ok, type Result } from "#lib/result.js";
-import { type RawWords, resolveRawWords } from "../../../handover/hisWordsResolve.js";
+import type { Result } from "#lib/result.js";
+import { resolveRawWords } from "../../../handover/hisWordsResolve.js";
 import { slopweaverHome } from "../../../homeDir.js";
-import { declaredStandingRows } from "../../../live/automation/declaredStandingRows.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../live/automation/failureHoldStore.js";
 import { clearFindingDebt, readFindingDebts } from "../../../live/automation/findingDebt.js";
 import type { FindingDebtPort } from "../../../live/automation/findingDebtPort.js";
 import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
-import {
-  AutomationRetirementRuleErrors,
-  declaredForRetirement,
-  retirementFromWords,
-} from "../../../live/automation/retirement.js";
+import { AutomationRetirementRuleErrors } from "../../../live/automation/retirement.js";
 import {
   type AutomationRetirement,
   addAutomationRetirement,
@@ -57,6 +52,7 @@ import { parseRetireArgs, type RetireOptions } from "./retireArgs.js";
 import { definitionTarget, settleDefinition } from "./retireDefinitionFile.js";
 import { recipeTreeEscape } from "./retireHomeCheck.js";
 import { RECIPE_RETIRE_USAGE } from "./retireUsage.js";
+import { composeRetirement, retirableUniverse, wholeRecordText } from "./retireWord.js";
 
 /** Where the flag tail starts: past the runtime, the script, the `automation` noun and the `retire` verb. */
 const VERB_ARG_OFFSET = 4;
@@ -70,23 +66,6 @@ export interface RetireDeps {
   readonly readRecord: (options: { readonly anchor: string; readonly home: string }) => Result<string, string>;
   /** Every recipe register's port — `recipeStorePorts()` in production, one in-memory bundle per unit test. */
   readonly recipe: RecipeStorePorts;
-}
-
-/**
- * The owner's record text, only when it holds every word they said there: a record cut at either end, or one that does
- * not say whether it was, may hold the "no, keep it" beside the words a retirement quotes.
- *
- * @param raw the record as the shared resolver read it
- * @returns the whole text, or why the record cannot stand as the owner's word
- */
-export function wholeRecordText({ raw }: { raw: RawWords }): Result<string, string> {
-  const cut = raw.headLost || raw.tailLost;
-  const unknown = !raw.headKnown || !raw.tailKnown;
-  if (cut || unknown) {
-    const why = cut ? "holds only part of what the owner said there" : "predates saying whether the words were cut";
-    return err(`the record ${why} — name the call's own stretch instead`);
-  }
-  return ok(raw.text);
 }
 
 /**
@@ -134,52 +113,6 @@ async function clearDebtsOf({
   return lines;
 }
 
-/**
- * Every standing row the home declares, retired ones included, and every managed resync id the roster derives — what a
- * retirement may name.
- */
-async function retirableUniverse({
-  home,
-  managedResyncIds,
-  recipe,
-}: {
-  readonly home: string;
-  readonly managedResyncIds: readonly string[];
-  readonly recipe: RecipeStorePorts;
-}): Promise<Result<readonly string[], string>> {
-  return (await declaredStandingRows({ home, recipe }))
-    .map((declared) => [...new Set([...declared.universe.map((row) => row.definition.recipeId), ...managedResyncIds])])
-    .mapErr((error) => error.message);
-}
-
-/** The owner's retirement entry, checked against the declaration and composed off the owner's record — read BEFORE the lock. */
-function composeRetirement({
-  declaredIds,
-  deps,
-  options,
-}: {
-  readonly declaredIds: readonly string[];
-  readonly deps: RetireDeps;
-  readonly options: Extract<RetireOptions, { kind: "retire" }>;
-}): Result<AutomationRetirement, string> {
-  const declared = declaredForRetirement({ recipeId: options.recipeId, retirableIds: declaredIds });
-  if (declared.isErr()) {
-    return err(declared.error.message);
-  }
-  const record = deps.readRecord({ anchor: options.anchor, home: options.home });
-  if (record.isErr()) {
-    return err(`their record at ${options.anchor} did not read: ${record.error}`);
-  }
-  return retirementFromWords({
-    anchor: options.anchor,
-    recipeId: options.recipeId,
-    recordText: record.value,
-    retiredAtIso: deps.now(),
-    why: options.why,
-    words: options.words,
-  }).mapErr((error) => error.message);
-}
-
 /** The retirement, the lock held. */
 async function retireLocked({
   deps,
@@ -219,6 +152,30 @@ async function retireLocked({
       return fail({ line: `${written.error.message} — nothing retired` });
     }
   }
+  return settleRetired({ added, deps, fail, options, standing: target.value });
+}
+
+/**
+ * Once the retirement is recorded: clear the row's owed finding debt, remove its definition, and report both.
+ *
+ * @param added the registry after the entry was added, and whether this run added it
+ * @param standing the definition the retirement removes, as `definitionTarget` found it
+ * @param fail reports one refusal line and answers the error exit
+ * @returns the process exit code
+ */
+async function settleRetired({
+  added,
+  deps,
+  fail,
+  options,
+  standing,
+}: {
+  readonly added: ReturnType<typeof addAutomationRetirement>;
+  readonly deps: RetireDeps;
+  readonly fail: (request: { readonly line: string }) => number;
+  readonly options: Extract<RetireOptions, { kind: "retire" }>;
+  readonly standing: Parameters<typeof settleDefinition>[0]["standing"];
+}): Promise<number> {
   const debtLines = await clearDebtsOf({
     findingDebts: deps.recipe.findingDebts,
     home: options.home,
@@ -229,12 +186,12 @@ async function retireLocked({
     home: options.home,
     recipeId: options.recipeId,
     resyncOwned: deps.recipe.resyncOwned,
-    standing: target.value,
+    standing,
   });
-  const standing = added.retirements.find((retirement) => retirement.recipeId === options.recipeId)!;
+  const entry = added.retirements.find((retirement) => retirement.recipeId === options.recipeId)!;
   const head = added.added ? "RETIRED" : "ALREADY RETIRED";
   deps.writeOut(
-    `automation retire · ${head} ${options.recipeId} on this install · on ${standing.anchor} ("${standing.words}") · ${standing.why}`,
+    `automation retire · ${head} ${options.recipeId} on this install · on ${entry.anchor} ("${entry.words}") · ${entry.why}`,
   );
   if (settled.isErr()) {
     return fail({

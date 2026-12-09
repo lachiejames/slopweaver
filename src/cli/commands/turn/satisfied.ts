@@ -135,6 +135,54 @@ function reportNonSettling({ args, plan }: { args: SatisfiedAskArgs; plan: Satis
 }
 
 /**
+ * Converge a settled ask's indicators to its recorded terminal, reporting — never failing on — what would not
+ * settle: the terminal is already durable by the time this runs.
+ *
+ * `explicit` rather than a model host, exactly as `./ignoreIndicators.ts` and `./triagedIndicators.ts`
+ * reason: a session decided this, and stamping a model that composed nothing would put a false provenance
+ * line on the very indicators being corrected.
+ *
+ * @param args the four required flag values, naming the ask in each reported failure
+ * @param asks the ask lifecycle port
+ * @param home the resolved state home
+ * @param plan what {@link satisfiedElsewherePlan} decided: the turn, its steps and its indicator state
+ * @param transport the bot's Slack write transport the indicators are converged through
+ */
+async function convergeSettledIndicators({
+  args,
+  asks,
+  home,
+  plan,
+  transport,
+}: {
+  args: SatisfiedAskArgs;
+  asks: AskLifecyclePort;
+  home: string;
+  plan: SatisfiedSettlePlan;
+  transport: ReturnType<typeof makeSlackWriteTransport>;
+}): Promise<void> {
+  const supervisor = { host: "explicit" as const, id: "turn satisfied" };
+  const finalisation = await finaliseIndicators({
+    seams: liveIndicatorSeams({
+      askIdentity: plan.askIdentity,
+      asks,
+      doorLedger: doorLedgerPort(),
+      home,
+      provenance: { modelId: supervisorModelLabel({ session: supervisor }), supervisor },
+      steps: plan.steps,
+      task: "answering",
+      transport,
+      turnChrome: turnChromeFrom({ chrome: chromeFromProfile({ home }) }),
+      turnId: plan.turnId,
+    }),
+    state: plan.state,
+  });
+  for (const failure of finalisation.failures) {
+    logger.error({ msg: `turn satisfied: ${args.channel}/${args.messageTs} — ${failure}` });
+  }
+}
+
+/**
  * Perform the settle: reap, then record, then converge the indicators, then say nothing.
  *
  * The ORDER is this module's whole contract — see the file header. Nothing is written until every card is
@@ -187,28 +235,7 @@ async function performSettle({
     });
     return EXIT_ERROR;
   }
-  // `explicit` rather than a model host, exactly as `./ignoreIndicators.ts` and `./triagedIndicators.ts`
-  // reason: a session decided this, and stamping a model that composed nothing would put a false provenance
-  // line on the very indicators being corrected.
-  const supervisor = { host: "explicit" as const, id: "turn satisfied" };
-  const finalisation = await finaliseIndicators({
-    seams: liveIndicatorSeams({
-      askIdentity,
-      asks,
-      doorLedger: doorLedgerPort(),
-      home,
-      provenance: { modelId: supervisorModelLabel({ session: supervisor }), supervisor },
-      steps: plan.steps,
-      task: "answering",
-      transport,
-      turnChrome: turnChromeFrom({ chrome: chromeFromProfile({ home }) }),
-      turnId: plan.turnId,
-    }),
-    state: plan.state,
-  });
-  for (const failure of finalisation.failures) {
-    logger.error({ msg: `turn satisfied: ${args.channel}/${args.messageTs} — ${failure}` });
-  }
+  await convergeSettledIndicators({ args, asks, home, plan, transport });
   logger.out({
     line: `${args.channel}/${args.messageTs} is answered at ts ${args.answeredByTs} — ${String(plan.cards.length)} card(s) retracted, nothing posted`,
   });

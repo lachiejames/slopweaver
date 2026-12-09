@@ -17,8 +17,8 @@ import {
 import { unwrap } from "../../../../../lib/result.js";
 import type { AskIdentity } from "../../../../../live/ask/identity.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
+import { ingestWaitingVerdict, reviewPaths } from "../../../../../live/turn/reviewDrop.js";
 import type { CarriedForward } from "../../../../../live/turn/reviewRounds.js";
-import { ingestWaitingVerdict, reviewPaths } from "../../../../../live/turn/reviewStore.js";
 import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 let home: string;

@@ -12,7 +12,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { reviewAfterCleanRefusal } from "../../../../../cli/commands/turn/reviewAfterClean.js";
 import { unwrap } from "../../../../../lib/result.js";
 import type { TurnRecordPorts } from "../../../../../live/turn/ports.js";
-import { reviewPaths, writeReviewedAnswer } from "../../../../../live/turn/reviewStore.js";
+import { reviewPaths } from "../../../../../live/turn/reviewDrop.js";
+import { writeReviewedAnswer } from "../../../../../live/turn/reviewStore.js";
 import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const dirs: string[] = [];

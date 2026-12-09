@@ -18,8 +18,9 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { type DispatchSweepDeps, sweepDispatchedAsks } from "../../../../cli/commands/turn/dispatchSweep.js";
+import { sweepDispatchedAsks } from "../../../../cli/commands/turn/dispatchSweep.js";
 import { admittedSweepAsks } from "../../../../cli/commands/turn/sweepEntrance.js";
+import type { DispatchSweepDeps } from "../../../../cli/commands/turn/sweepOne.js";
 import { ok, unwrap } from "../../../../lib/result.js";
 import type { AskIdentity } from "../../../../live/ask/identity.js";
 import type { IgnoredAsk } from "../../../../live/ask/ignore.js";

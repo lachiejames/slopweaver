@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { isRecord } from "../../lib/parsers.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { stateHomePaths } from "../../stateHome.js";
-import { type RecoverySweepStateError, RecoverySweepStateErrors } from "./errors.js";
 import { parseRecoverySweepState, type RecoverySweepState } from "./recoverSchedule.js";
+import { type RecoverySweepStateError, RecoverySweepStateErrors } from "./recoveryErrors.js";
 
 /**
  * The retired file's cadence state: `undefined` when this home never swept, or why the file cannot be trusted. A

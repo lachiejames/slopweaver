@@ -22,7 +22,8 @@ import {
 import { unwrap } from "../../../../../lib/result.js";
 import type { TurnRecordPorts } from "../../../../../live/turn/ports.js";
 import { type ReviewRecord } from "../../../../../live/turn/review.js";
-import { markReviewerReleased, reviewPaths, writeReview } from "../../../../../live/turn/reviewStore.js";
+import { reviewPaths } from "../../../../../live/turn/reviewDrop.js";
+import { markReviewerReleased, writeReview } from "../../../../../live/turn/reviewStore.js";
 import type { FreshVisibleSessionRef } from "../../../../../live/turn/tier.js";
 import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 

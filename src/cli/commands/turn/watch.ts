@@ -48,34 +48,20 @@
  * triaged to no response — and on its own `--max-seconds` bound.
  */
 
-import { unsetFieldAsNull } from "#lib/absent.js";
 import type { Result } from "#lib/result.js";
-import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
-import { slackBotToken } from "../../../config.js";
-import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { logger } from "../../../lib/logger.js";
 import type { AskLedgerError } from "../../../live/ask/errors.js";
-import { askIdentityOf } from "../../../live/ask/identity.js";
+import type { askIdentityOf } from "../../../live/ask/identity.js";
 import type { AskLifecycleState } from "../../../live/ask/lifecycle.js";
 import { capturedAskFor } from "../../../live/ask/store.js";
-import { readBrief } from "../../../live/turn/briefStore.js";
-import type { FreshDispatchRecord } from "../../../live/turn/dispatch.js";
-import { currentGenerationDispatchRecord } from "../../../live/turn/dispatchStore.js";
 import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
-import { liveChecklistAdvancer } from "../../../live/turn/poster.js";
-import {
-  detectSupervisorSession,
-  type SupervisorSession,
-  supervisorSessionProblem,
-} from "../../../supervisor/session.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
-import { resolveHome } from "../../optionParsers.js";
-import { chromeFromProfile, turnChromeFrom } from "../slack/wiring.js";
-import { answerProvenanceLabel, str, TURN_WATCH_USAGE } from "./core.js";
+import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { TURN_WATCH_USAGE } from "./core.js";
 import { orphanedTickerVerdict } from "./tickerOwner.js";
-import { parseTurnWatchArgs, watchCadence } from "./watchArgs.js";
-import { claimTurnWatch, type TurnWatchHold, turnWatchStaleAfterMs } from "./watchLock.js";
+import { parseTurnWatchArgs } from "./watchArgs.js";
+import { claimTurnWatch, type TurnWatchHold } from "./watchLock.js";
+import { type ResolvedWatch, resolveWatch } from "./watchResolve.js";
 import { watchTick } from "./watchTick.js";
 
 /** Where this verb's own arguments start in `process.argv`: `[node, cli, turn, watch, …]`, so FOUR. */
@@ -158,169 +144,6 @@ async function pause({ ms }: { ms: number }): Promise<void> {
   });
 }
 
-/** Everything one watch needs, resolved once: who to edit, how often, and for how long. */
-interface ResolvedWatch {
-  readonly advancer: Pick<ReturnType<typeof liveChecklistAdvancer>, "advanceWorking">;
-  readonly askIdentity: ReturnType<typeof askIdentityOf>;
-  readonly deadlineMs: number;
-  readonly home: string;
-  readonly intervalMs: number;
-  readonly question: string;
-  readonly sessionId: string;
-  /** How old a claim on this card may be before it is not a live ticker's (`turnWatchStaleAfterMs`). */
-  readonly staleAfterMs: number;
-  /** The turn stores, built once by the verb's composition root and read every tick. */
-  readonly stores: TurnStores;
-  readonly workerCwd: string;
-  readonly workingTs: string;
-}
-
-/**
- * Where the watched worker runs: the directory its dispatch record says it booted in, or this process's own
- * when there is no current record, or one written before records carried a cwd.
- *
- * @param record the ask's current-generation dispatch record, `undefined` when there is none
- * @returns the worker's directory
- */
-function workerCwdOf({ record }: { record: FreshDispatchRecord | undefined }): string {
-  const booted = unsetFieldAsNull({ key: "cwd", record: record?.session });
-  if (booted === null) {
-    return process.cwd();
-  }
-  return booted;
-}
-
-/**
- * Resolve every flag, file and credential this watch needs — or the exact exit code a refusal already
- * reported. Split from the loop so the loop is only the loop: the gate order here is the same one
- * `./status.ts`'s `readyPush` uses, and one function doing both was over this repo's own line cap.
- *
- * @param stores the turn stores, built once by the verb's composition root
- * @param values the parsed flag values
- * @returns the resolved watch, or the code a refusal already printed
- */
-async function resolveWatch({
-  stores,
-  values,
-}: {
-  stores: TurnStores;
-  values: Readonly<Record<string, string | boolean>>;
-}): Promise<ResolvedWatch | { readonly code: number }> {
-  const home = resolveHome({ named: str({ key: "home", values }) });
-  const briefPath = str({ key: "brief", values });
-  if (briefPath === undefined) {
-    logger.error({ msg: "--brief is required" });
-    logger.error({ msg: TURN_WATCH_USAGE });
-    return { code: EXIT_USAGE };
-  }
-  const brief = readBrief({ path: briefPath });
-  if (brief.isErr()) {
-    logger.error({ msg: brief.error.message });
-    return { code: EXIT_ERROR };
-  }
-  const cadence = watchCadence({ values });
-  if ("code" in cadence) {
-    return cadence;
-  }
-  const started = brief.value.started;
-  if (started === undefined) {
-    logger.error({
-      msg: "turn watch: this brief carries no capture-time checklist, so there is no card to keep current",
-    });
-    return { code: EXIT_EXPECTED_EMPTY };
-  }
-  const token = slackBotToken({ home });
-  if (token === undefined) {
-    logger.error({ msg: "no Slack bot token — run `slopweaver connect slack` first" });
-    return { code: EXIT_ERROR };
-  }
-  const detected = detectSupervisorSession({ env: process.env });
-  if (detected.kind !== "active") {
-    logger.error({ msg: supervisorSessionProblem({ detection: detected }) });
-    return { code: EXIT_USAGE };
-  }
-  const askIdentity = askIdentityOf({ source: brief.value });
-  const current = await currentGenerationDispatchRecord({ askIdentity, home, stores });
-  if (current.isErr()) {
-    logger.error({ msg: `turn watch: ${current.error.message}` });
-    return { code: EXIT_ERROR };
-  }
-  const record = current.value;
-  return {
-    advancer: watchAdvancer({
-      askIdentity,
-      home,
-      record,
-      session: detected.session,
-      stores,
-      token,
-      turnId: started.turnId,
-    }),
-    askIdentity,
-    deadlineMs: Date.now() + cadence.boundSeconds * 1000,
-    home,
-    intervalMs: cadence.intervalSeconds * 1000,
-    question: brief.value.question,
-    sessionId: detected.session.id,
-    staleAfterMs: turnWatchStaleAfterMs({ intervalSeconds: cadence.intervalSeconds }),
-    stores,
-    workerCwd: workerCwdOf({ record }),
-    workingTs: started.workingTs,
-  };
-}
-
-/**
- * The card writer this watch edits through, provenance and all.
- *
- * The label comes from `answerProvenanceLabel` with the dispatch record's own worker, so the card names the
- * session that is DOING the work rather than whichever host variable happens to be set in this process — the
- * mislabel the owner read off a live card.
- *
- * @param askIdentity the ask whose card this edits
- * @param home the resolved state home
- * @param record this generation's dispatch record, when the ask has one
- * @param session the visible session this process is running under
- * @param stores the turn stores the advancer's lifecycle reads go through
- * @param token the Slack bot token
- * @param turnId the id correlating every edit with this turn
- * @returns the advancer
- */
-function watchAdvancer({
-  askIdentity,
-  home,
-  record,
-  session,
-  stores,
-  token,
-  turnId,
-}: {
-  askIdentity: ReturnType<typeof askIdentityOf>;
-  home: string;
-  record: FreshDispatchRecord | undefined;
-  session: SupervisorSession;
-  stores: TurnStores;
-  token: string;
-  turnId: string;
-}): Pick<ReturnType<typeof liveChecklistAdvancer>, "advanceWorking"> {
-  return liveChecklistAdvancer({
-    askIdentity,
-    asks: stores.askLedgers.asks,
-    doorLedger: doorLedgerPort(),
-    home,
-    provenance: {
-      modelId: answerProvenanceLabel({
-        modelOverride: undefined,
-        supervisor: session,
-        worker: record === undefined ? undefined : { host: record.session.host, session: record.session },
-      }),
-      supervisor: session,
-    },
-    transport: makeSlackWriteTransport({ home, token }),
-    turnChrome: turnChromeFrom({ chrome: chromeFromProfile({ home }) }),
-    turnId,
-  });
-}
-
 /** What one pass of the loop decided: tick again, or stop after printing `line` (none after a `--once` probe). */
 type WatchStep = { readonly kind: "continue" } | { readonly kind: "stop"; readonly line: string | undefined };
 
@@ -380,17 +203,40 @@ async function watchStep({
   if (once) {
     return { kind: "stop", line: undefined };
   }
-  // AFTER the tick, and only on the looping path. The reap needs the worker's last activity instant,
-  // which the tick has just read out of the transcript; `--once` is a probe and reaps nothing.
-  //
-  // `blockedOnHuman` suppresses it entirely, and that is the one case that would otherwise make this a
-  // defect rather than a fix: a turn waiting on THE OWNER is a first-class resumable state
-  // (`../../../live/ask/lifecycle.ts`'s `BlockedOnHumanEvent`), its worker sits idle making no tool
-  // calls for as long as the owner takes, and its card is the surface telling the thread what the owner owes. Silence
-  // there is the turn working as designed, never a death.
+  return reapStep({ blockedOnHuman: posture.blockedOnHuman, done, latestActivityIso: tick.latestActivityIso, nowIso });
+}
+
+/**
+ * Whether the looping ticker reaps itself as orphaned, judged AFTER the tick and only on the looping path: the reap
+ * needs the worker's last activity instant, which the tick has just read out of the transcript; `--once` is a probe
+ * and reaps nothing.
+ *
+ * `blockedOnHuman` suppresses it entirely, and that is the one case that would otherwise make this a
+ * defect rather than a fix: a turn waiting on THE OWNER is a first-class resumable state
+ * (`../../../live/ask/lifecycle.ts`'s `BlockedOnHumanEvent`), its worker sits idle making no tool
+ * calls for as long as the owner takes, and its card is the surface telling the thread what the owner owes. Silence
+ * there is the turn working as designed, never a death.
+ *
+ * @param blockedOnHuman whether the turn is waiting on the owner
+ * @param done how many ticks have now run
+ * @param latestActivityIso the worker's last activity instant, as the tick read it
+ * @param nowIso the instant the tick was judged at
+ * @returns stop with the reap's line, or continue
+ */
+function reapStep({
+  blockedOnHuman,
+  done,
+  latestActivityIso,
+  nowIso,
+}: {
+  blockedOnHuman: boolean;
+  done: number;
+  latestActivityIso: Parameters<typeof orphanedTickerVerdict>[0]["latestActivityIso"];
+  nowIso: string;
+}): WatchStep {
   const reap = orphanedTickerVerdict({
-    blockedOnHuman: posture.blockedOnHuman,
-    latestActivityIso: tick.latestActivityIso,
+    blockedOnHuman,
+    latestActivityIso,
     nowMs: Date.parse(nowIso),
     parentPid: process.ppid,
   });

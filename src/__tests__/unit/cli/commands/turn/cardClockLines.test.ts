@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cardClockLines } from "../../../../../cli/commands/turn/dispatchInitial.js";
+import { cardClockLines } from "../../../../../cli/commands/turn/dispatchHandedBack.js";
 import { tickerStartCommand } from "../../../../../cli/commands/turn/tickerOwner.js";
 
 const START = { briefPath: "/h/briefs/C1-1.json", home: "/h", launcher: "/repo/bin/slopweaver" };

@@ -318,6 +318,31 @@ function refuseStart({
 }
 
 /**
+ * The witness setup a listener starts with, or the broken configuration that stops it — never a prerequisite
+ * absent, which the caller's token branch reports instead.
+ *
+ * A corrupt profile is configuration someone has to fix, and the listener stops rather than capture on defaults
+ * nobody chose. Configured witnessing that cannot name exactly one bot, or whose snapshot is corrupt, is broken
+ * configuration too — the listener stops rather than witness the wrong thread or forget every witnessed one.
+ *
+ * @param profile the profile read, checked first
+ * @param witness the witness setup read
+ * @returns the witness setup, or the broken configuration's own message
+ */
+function startConfiguration({
+  profile,
+  witness,
+}: {
+  profile: ReturnType<typeof readProfile>;
+  witness: Result<WitnessSetup | undefined, WitnessIdentityError | WitnessStateError>;
+}): Result<WitnessSetup | undefined, string> {
+  if (profile.isErr()) {
+    return err(profile.error.message);
+  }
+  return witness.mapErr((error) => error.message);
+}
+
+/**
  * `slopweaver listen` — the verb.
  *
  * @param argv the full process argv
@@ -349,15 +374,10 @@ export async function runListen(argv: readonly string[]): Promise<number> {
     reportCredentials({ json: options.json, report });
     return report.ok ? EXIT_OK : EXIT_EXPECTED_EMPTY;
   }
-  // Before the token branch, so a corrupt profile is never reported as a prerequisite absent: it is broken
-  // configuration someone has to fix, and the listener stops rather than capture on defaults nobody chose.
-  if (profile.isErr()) {
-    return refuseStart({ json: options.json, problem: profile.error.message, report });
-  }
-  // Configured witnessing that cannot name exactly one bot, or whose snapshot is corrupt, is broken
-  // configuration too — the listener stops rather than witness the wrong thread or forget every witnessed one.
-  if (witness.isErr()) {
-    return refuseStart({ json: options.json, problem: witness.error.message, report });
+  // Before the token branch, so broken configuration is never reported as a prerequisite absent.
+  const configured = startConfiguration({ profile, witness });
+  if (configured.isErr()) {
+    return refuseStart({ json: options.json, problem: configured.error, report });
   }
   if (!report.ok || appToken === undefined || botToken === undefined) {
     reportCredentials({ json: options.json, report });
@@ -381,7 +401,7 @@ export async function runListen(argv: readonly string[]): Promise<number> {
     responderWhitelist,
     scope,
     threadReplyChannels,
-    witness: witness.value,
+    witness: configured.value,
   });
 }
 

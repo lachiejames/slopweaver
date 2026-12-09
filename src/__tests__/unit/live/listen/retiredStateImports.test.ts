@@ -9,9 +9,9 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "#lib/result.js";
-import { RecoverySweepStateErrors } from "../../../../live/listen/errors.js";
 import type { RecoverySweepState } from "../../../../live/listen/recoverSchedule.js";
 import { readRetiredRecoverySweep } from "../../../../live/listen/recoverSweepHomeImport.js";
+import { RecoverySweepStateErrors } from "../../../../live/listen/recoveryErrors.js";
 import { WitnessStateErrors } from "../../../../live/listen/witnessErrors.js";
 import type { WitnessState } from "../../../../live/listen/witnessState.js";
 import { decodeWitnessState, parseWitnessState } from "../../../../live/listen/witnessStateDecode.js";

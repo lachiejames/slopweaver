@@ -225,6 +225,41 @@ async function decideAfterDeath({
   return rearmDecision({ events: priorDeaths, nowMs });
 }
 
+/**
+ * Journal an escalation, and clear the arm record only once it stands.
+ *
+ * An escalation that was not journalled does not STAND: the arm record is left so the next tick judges it again.
+ *
+ * @param arms the store's arm journal
+ * @param armId the dead arm the escalation is about
+ * @param atIso the tick's instant, stamped on the journal line
+ * @param liveness the liveness the tick read, carried into the outcome
+ * @param why the sentence to record for the owner
+ * @returns the escalate outcome, its `why` naming a failed journal write when there was one
+ */
+async function journalEscalation({
+  arms,
+  armId,
+  atIso,
+  home,
+  liveness,
+  why,
+}: {
+  arms: ListenerArmPort;
+  armId: string;
+  atIso: string;
+  home: string;
+  liveness: ListenerLiveness;
+  why: string;
+}): Promise<SuperviseOutcome> {
+  const escalated = await arms.append({ event: { armId, atIso, kind: "escalated", why }, home });
+  if (escalated.isErr()) {
+    return { action: "escalate", liveness, why: `${why} (not journalled: ${escalated.error.message})` };
+  }
+  clearListenerArm({ home });
+  return { action: "escalate", liveness, why };
+}
+
 /** Publish the tick's RESPONSE to a death, and decide between a re-arm and an escalation. */
 async function deathOutcome({
   arms,
@@ -266,16 +301,7 @@ async function deathOutcome({
     home,
   });
   if (escalatedWhy !== undefined) {
-    const escalated = await arms.append({
-      event: { armId: death.armId, atIso, kind: "escalated", why: escalatedWhy },
-      home,
-    });
-    if (escalated.isErr()) {
-      // An escalation that was not journalled does not STAND: leave the arm record so the next tick judges it again.
-      return { action: "escalate", liveness, why: `${escalatedWhy} (not journalled: ${escalated.error.message})` };
-    }
-    clearListenerArm({ home });
-    return { action: "escalate", liveness, why: escalatedWhy };
+    return journalEscalation({ armId: death.armId, arms, atIso, home, liveness, why: escalatedWhy });
   }
   clearListenerArm({ home });
   return {

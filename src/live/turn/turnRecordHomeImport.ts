@@ -1,11 +1,12 @@
 /**
  * The retired `live/slack/` directories of the turn lane's per-ask records, read for their ONE-TIME import into the
  * store: the dispatch records, turn markers and worker sessions (one `<channel>-<messageTs>.json` each), the review,
- * checkpoint and detective directories (one `<channel>-<messageTs>/` each), and the progress logs and turn journals
- * (one `<channel>-<messageTs>.jsonl` each).
+ * checkpoint and detective directories (one `<channel>-<messageTs>/` each). The progress logs, turn journals and
+ * checkpoint logs (one `<channel>-<messageTs>.jsonl` each) are the LEDGER half, in `./turnLedgerHomeImport.ts`, which
+ * walks the same directories with this module's readers.
  *
- * The ONLY place the turn records touch a legacy path (`stateHomePaths(...).live`): the store consults these readers
- * when a register or ledger has no import marker, and never again.
+ * With that sibling, the ONLY place the turn records touch a legacy path (`stateHomePaths(...).live`): the store
+ * consults these readers when a register or ledger has no import marker, and never again.
  *
  * ## One rotten file neither blocks a register nor vanishes
  *
@@ -28,7 +29,6 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import { stateHomePaths } from "../../stateHome.js";
 import type { KeyedImportRecord } from "../../store/keyedRegister.js";
-import type { LedgerImportFile } from "../../store/ledgerImport.js";
 import type { ImportSource } from "../../store/registerImport.js";
 import { type TurnRecordError, TurnRecordErrors, type TurnRecordRegister } from "./turnRecordErrors.js";
 
@@ -124,12 +124,12 @@ function markdownDocument({ text }: { text: string }): unknown {
  * The refusal for a legacy path that exists and would not read.
  *
  * @param error what the read threw
- * @param path the path
+ * @param path the legacy file or directory that would not read
  * @param register the register importing it
  * @param home the state home, so the refusal names the path relative to it
  * @returns the refusal
  */
-function unreadable({
+export function unreadable({
   error,
   path,
   register,
@@ -151,7 +151,7 @@ function unreadable({
  * @param home the state home
  * @returns the entry names, or the refusal
  */
-function entriesOf({
+export function entriesOf({
   dir,
   register,
   home,
@@ -239,7 +239,7 @@ function flatJsonImport({
  * @param keyOf the key a matched file imports under
  * @returns the files, or the refusal
  */
-function perAskFiles({
+export function perAskFiles({
   root,
   register,
   home,
@@ -305,8 +305,12 @@ function perAskImport({
 /** A per-ask file keyed `<askKey>/<file name>`. */
 const askAndName = ({ askKey, name }: { readonly askKey: string; readonly name: string }): string =>
   `${askKey}/${name}`;
-/** A per-ask file keyed by its ask alone. */
-const askOnly = ({ askKey }: { readonly askKey: string }): string => askKey;
+/**
+ * A per-ask file keyed by its ask alone.
+ *
+ * @returns the ask key, unchanged
+ */
+export const askOnly = ({ askKey }: { readonly askKey: string }): string => askKey;
 
 /**
  * The retired dispatch records, `live/slack/dispatches/<askKey>.json`.
@@ -454,112 +458,4 @@ export function detectiveWavesImport({ home }: { home: string }): KeyedImport {
     }
   }
   return recordsOf({ documentOf: jsonDocument, files, home, register });
-}
-
-/**
- * Ledger import files, each stamped with its modification time.
- *
- * @param files each file's path and stream
- * @param register the ledger importing them
- * @param home the state home
- * @returns the files, or the first that would not stat
- */
-function ledgerFiles({
-  files,
-  register,
-  home,
-}: {
-  files: readonly { readonly path: string; readonly stream: string }[];
-  register: TurnRecordRegister;
-  home: string;
-}): Result<readonly LedgerImportFile[], TurnRecordError> {
-  const listed: LedgerImportFile[] = [];
-  for (const { path, stream } of files) {
-    try {
-      listed.push({ path, recordedAt: statSync(path).mtime, relativePath: relative(home, path), stream });
-    } catch (error) {
-      return err(unreadable({ error, home, path, register }));
-    }
-  }
-  return ok(listed);
-}
-
-/**
- * A directory of `<askKey>.jsonl` files as ledger import files, one stream per ask.
- *
- * @param dir the directory
- * @param register the ledger importing it
- * @param home the state home
- * @returns the files, or the refusal
- */
-function perAskJsonlFiles({
-  dir,
-  register,
-  home,
-}: {
-  dir: string;
-  register: TurnRecordRegister;
-  home: string;
-}): Result<readonly LedgerImportFile[], TurnRecordError> {
-  const names = entriesOf({ dir, home, register });
-  if (names.isErr()) {
-    return err(names.error);
-  }
-  const files = names.value
-    .filter((name) => name.endsWith(".jsonl"))
-    .map((name) => ({ path: join(dir, name), stream: name.slice(0, -".jsonl".length) }));
-  return ledgerFiles({ files, home, register });
-}
-
-/**
- * The retired progress logs, `live/slack/progress/<askKey>.jsonl`, one stream per ask.
- *
- * @param home the state home
- * @returns the files, or the refusal
- */
-export function progressImportFiles({ home }: { home: string }): Result<readonly LedgerImportFile[], TurnRecordError> {
-  return perAskJsonlFiles({ dir: stateHomePaths({ home }).live.slack.progress, home, register: "slack-progress" });
-}
-
-/**
- * The retired turn journals, `live/slack/turn-journal/<askKey>.jsonl`, one stream per ask.
- *
- * @param home the state home
- * @returns the files, or the refusal
- */
-export function turnJournalImportFiles({
-  home,
-}: {
-  home: string;
-}): Result<readonly LedgerImportFile[], TurnRecordError> {
-  return perAskJsonlFiles({
-    dir: stateHomePaths({ home }).live.slack.turnJournal,
-    home,
-    register: "slack-turn-journal",
-  });
-}
-
-/**
- * The retired checkpoint logs, `live/slack/checkpoints/<askKey>/log.jsonl`, one stream per ask.
- *
- * @param home the state home
- * @returns the files, or the refusal
- */
-export function checkpointLogImportFiles({
-  home,
-}: {
-  home: string;
-}): Result<readonly LedgerImportFile[], TurnRecordError> {
-  const register: TurnRecordRegister = "slack-checkpoint-log";
-  const logs = perAskFiles({
-    home,
-    keyOf: askOnly,
-    match: (name) => name === "log.jsonl",
-    register,
-    root: stateHomePaths({ home }).live.slack.checkpoints,
-  });
-  if (logs.isErr()) {
-    return err(logs.error);
-  }
-  return ledgerFiles({ files: logs.value.map((log) => ({ path: log.path, stream: log.key })), home, register });
 }

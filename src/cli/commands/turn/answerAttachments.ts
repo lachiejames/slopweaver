@@ -17,6 +17,8 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import type { AnswerFormAnswer } from "../../../outbound/assistant/answerForm.js";
 import { documentsAmongUploads } from "../../../visualEvidence/prepareUploads.js";
 import { misplacedDocumentLine } from "../../../visualEvidence/refusals.js";
+import { EXIT_ERROR } from "../../exitCodes.js";
+import { refuse } from "./loadInputs.js";
 
 /**
  * Read every image the answer names, or refuse before anything is posted.
@@ -69,4 +71,29 @@ export async function loadAnswerDocuments({
   } catch (error) {
     return err([error instanceof Error ? error.message : String(error)]);
   }
+}
+
+/**
+ * Both lanes loaded for `./postAnswer.ts`'s gates, or the exit code a refusal already printed — images first,
+ * so a misplaced document is named before any document is read.
+ *
+ * @param answer the answer whose declared images and documents are read
+ * @returns the uploads and documents, or the refusal's exit code
+ */
+export async function answerAttachments({
+  answer,
+}: {
+  answer: AnswerFormAnswer;
+}): Promise<
+  { readonly uploads: readonly SlackUpload[]; readonly documents: readonly SlackUpload[] } | { readonly code: number }
+> {
+  const uploads = await loadAnswerImages({ answer });
+  if (uploads.isErr()) {
+    return { code: refuse({ code: EXIT_ERROR, errors: uploads.error, usage: false }) };
+  }
+  const documents = await loadAnswerDocuments({ answer });
+  if (documents.isErr()) {
+    return { code: refuse({ code: EXIT_ERROR, errors: documents.error, usage: false }) };
+  }
+  return { documents: documents.value, uploads: uploads.value };
 }

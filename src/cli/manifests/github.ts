@@ -213,7 +213,7 @@ export const githubManifest: Readonly<Record<string, VerbManifestEntry>> = {
     },
   }),
   release: lazy({
-    load: () => import("../commands/github/holdRun.js").then((m) => m.githubReleaseCommand),
+    load: () => import("../commands/github/releaseRun.js").then((m) => m.githubReleaseCommand),
     meta: {
       createsWorkItem: false,
       diagnostic: false,

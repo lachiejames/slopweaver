@@ -16,7 +16,7 @@ import type { ListenerBeatWriter } from "../../../live/listen/supervise/beatWrit
 import type { ListenerPorts } from "../../../live/listen/supervise/ports.js";
 import { THREAD_REPLY_DAILY_CAP } from "../../../live/listen/threadReply.js";
 import { type ResponderWhitelist, whitelistSummary } from "../../../live/listen/whitelist.js";
-import { detectSupervisorSession, type SupervisorSession } from "../../../supervisor/session.js";
+import { detectSupervisorSession } from "../../../supervisor/session.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import type { ClockWake } from "./emit.js";
 import { type ListenerOwnership, listenerOwnership, refuseUnownedListener } from "./listenerOwnership.js";
@@ -86,43 +86,36 @@ function announceListenerStart({
   });
 }
 
+/**
+ * Arm the heartbeat, assemble the live seams with the witness tap around them, and drive the loop to its exit
+ * code. Every live-seam option {@link buildLiveListenDeps} takes is this function's too, bar the two it
+ * derives here: the heartbeat writer and whether a deadline races the socket.
+ *
+ * @param appToken the Socket Mode app token
+ * @param deadlineMs the epoch-ms instant racing the socket, or `undefined` for no race
+ * @param once whether to stop after one mention
+ * @param witness the peer bots whose tagged threads are witnessed, or `undefined` to leave witnessing inert
+ * @returns the process exit code
+ */
 async function driveLiveLoop({
-  allowMultipleConnections,
   appToken,
-  botToken,
   deadlineMs,
-  emit,
   follow,
   heartbeatArmId,
   home,
-  json,
   once,
   ports,
   progressLog,
   queue,
-  responderHatchOpen,
   scope,
-  supervisor,
   threadReplyChannels,
   witness,
-}: {
-  allowMultipleConnections: boolean;
+  // The rest are the live seams' own options, passed straight through to `buildLiveListenDeps`.
+  ...live
+}: Omit<Parameters<typeof buildLiveListenDeps>[0], "beat" | "deadlineMode"> & {
   appToken: string;
-  botToken: string;
   deadlineMs: number | undefined;
-  emit: boolean;
-  follow: boolean;
-  heartbeatArmId: string | undefined;
-  home: string;
-  json: boolean;
   once: boolean;
-  ports: ListenerPorts;
-  progressLog: ListenLog;
-  queue: boolean;
-  responderHatchOpen: () => boolean;
-  scope: ListenScope;
-  supervisor: SupervisorSession | undefined;
-  threadReplyChannels: readonly string[];
   witness: WitnessSetup | undefined;
 }): Promise<number> {
   const beat = await liveListenerBeatIfSupervised({
@@ -135,21 +128,16 @@ async function driveLiveLoop({
     threadReplyChannels,
   });
   const addressDeps = await buildLiveListenDeps({
-    allowMultipleConnections,
+    ...live,
     beat,
-    botToken,
     deadlineMode: deadlineMs !== undefined,
-    emit,
     follow,
     heartbeatArmId,
     home,
-    json,
     ports,
     progressLog,
     queue,
-    responderHatchOpen,
     scope,
-    supervisor,
     threadReplyChannels,
   });
   // A witnessed line is recorded beside the captured tags when `--queue` is on, so it takes the same ledger.

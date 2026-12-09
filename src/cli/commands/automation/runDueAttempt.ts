@@ -13,16 +13,14 @@ import { errorMessage } from "#lib/errorMessage.js";
 
 import type { StandingGate } from "../../../handover/rulingGate.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
-import type { RecipeDueVerdict } from "../../../live/automation/definitionDue.js";
 import { type RecipeDefinitionRun, readRecipeDefinitionRuns } from "../../../live/automation/definitionRunStore.js";
 import { runShapeForDefinition } from "../../../live/automation/definitionShape.js";
 import type { RecipeSlotAttempt } from "../../../live/automation/slotAttempt.js";
-import type { RecipeSlotAttemptPort } from "../../../live/automation/slotAttemptPort.js";
 import { type RecipeRunDueDeps, type RowOutcome, runOneRow } from "./rowRunners.js";
 import { limitOutcome } from "./runDueLimit.js";
 import { rulingHeldOutcome } from "./runDueRulingGate.js";
 import type { RunDueSignalGuard, RunDueSignalTrap } from "./runDueSignal.js";
-import { admitSeatedRow, carriedForwardOutcome, giveBackSeatNotDue, type RowAdmission } from "./seatedAdmission.js";
+import { admitSeatedRow, carriedForwardOutcome, type RowAdmission } from "./seatedAdmission.js";
 import type { SlotSettlement } from "./slotDeadLetter.js";
 import { type SlotRunDeps, settleSlot, takeSlot } from "./slotRun.js";
 
@@ -407,54 +405,4 @@ export async function runOneRowSafely({
       recipeId: definition.recipeId,
     };
   }
-}
-
-/**
- * Give back every seated firing whose LIVE row the tick judged not due — deferred to its successor, already
- * current, or unschedulable — so the seat's attempt is removed now rather than read abandoned at its lease.
- * A held or disabled row is passed over: its attempt stays unstarted so the seat's firing is retaken once the
- * row is back on. With no seat token, or on a dry run, nothing is touched. `./seatedAdmission.ts#giveBackSeatNotDue`
- * carries the incident.
- *
- * @param claimId the token this seated process was given, or `null` for an unseated tick
- * @param definitions the rows this tick judged, paired with `verdicts` by position
- * @param dryRun whether this tick only reports, writing nothing
- * @param home the state home the ledger lives under
- * @param nowIso the reference instant
- * @param verdicts one verdict per row, in the same order
- * @returns one outcome per firing given back or left alone
- */
-export async function seatGiveBacks({
-  claimId,
-  definitions,
-  dryRun,
-  home,
-  nowIso,
-  slotAttempts,
-  verdicts,
-}: {
-  claimId: string | null;
-  definitions: readonly RecipeDefinition[];
-  dryRun: boolean;
-  home: string;
-  nowIso: string;
-  slotAttempts: RecipeSlotAttemptPort;
-  verdicts: readonly RecipeDueVerdict[];
-}): Promise<readonly RowOutcome[]> {
-  if (claimId === null || dryRun) {
-    return [];
-  }
-  const outcomes: RowOutcome[] = [];
-  for (const [index, definition] of definitions.entries()) {
-    const verdict = verdicts[index]!;
-    const liveButNotDue = !verdict.due && verdict.offReason === undefined;
-    if (!liveButNotDue || runShapeForDefinition({ definition }) !== "spawn") {
-      continue;
-    }
-    const outcome = await giveBackSeatNotDue({ claimId, definition, home, nowIso, slotAttempts });
-    if (outcome !== null) {
-      outcomes.push(outcome);
-    }
-  }
-  return outcomes;
 }

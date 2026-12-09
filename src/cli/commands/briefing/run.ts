@@ -106,25 +106,21 @@ export async function runBriefingCheck({
   }
   const { home, path } = invocation.value;
   const html = readFile(path);
-  const inputs = await readCheckInputs({ applyPrPremise, home, html, readPrPremises, voiceRules });
+  const inputs = await readCheckInputs({ applyPrPremise, home, html, readBlockedAsks, readPrPremises, voiceRules });
   if (inputs.isErr()) {
     for (const line of inputs.error) {
       writeDiagnostic(line);
     }
     return EXIT_ERROR;
   }
-  const blocked = await readBlockedAsks({ home });
-  if (blocked.isErr()) {
-    writeDiagnostic(`briefing check: ${blocked.error.message}`);
-    return EXIT_ERROR;
-  }
+  const { blocked, premises, rules } = inputs.value;
   const result = checkBriefing({
     applyBareRefs: applyBareRefs({ home }),
     applyFraming,
     applyVoice: applyVoice({ home }),
     html,
-    rules: inputs.value.rules,
-    ...(await premiseInputs({ blocked: blocked.value, home, premises: inputs.value.premises, readSilentRows })),
+    rules,
+    ...(await premiseInputs({ blocked, home, premises, readSilentRows })),
   });
   for (const line of renderBriefingCheck({ result })) {
     writeOut(line);
@@ -209,7 +205,8 @@ function resolveInvocation({
 }
 
 /**
- * The operator's voice rules and the live pull-request premises, each refusal as the lines it prints.
+ * The operator's voice rules, the live pull-request premises and the blocks waiting on the owner, each refusal as
+ * the lines it prints.
  *
  * The voice read comes first so a corrupt `profile.json` refuses before the premise read reaches GitHub: the
  * page gets no verdict, where read as no rules it would pass every word the owner bans.
@@ -218,12 +215,14 @@ async function readCheckInputs({
   applyPrPremise,
   home,
   html,
+  readBlockedAsks,
   readPrPremises,
   voiceRules,
 }: {
   applyPrPremise: (args: { home: string }) => boolean;
   home: string;
   html: string;
+  readBlockedAsks: (args: { home: string }) => Promise<Result<readonly BlockedAskPremise[], AskLedgerError>>;
   readPrPremises: ReadCardPremises;
   voiceRules: (args: { home: string }) => Result<readonly ExactVoiceRule[], ProfileReadError>;
 }) {
@@ -235,7 +234,11 @@ async function readCheckInputs({
   if (premises.isErr()) {
     return err(briefingCommandErrorLines({ error: premises.error }));
   }
-  return ok({ premises: premises.value, rules: rules.value });
+  const blocked = await readBlockedAsks({ home });
+  if (blocked.isErr()) {
+    return err([`briefing check: ${blocked.error.message}`]);
+  }
+  return ok({ blocked: blocked.value, premises: premises.value, rules: rules.value });
 }
 
 /**

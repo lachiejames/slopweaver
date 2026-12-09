@@ -45,7 +45,7 @@ import { memoryMonitorStorePorts } from "../../../../monitorStorePortsFixture.js
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../../../processesFake.js";
-import { dailyRow, stampRecipeRuns, writeRecipeDefinitions } from "../../../live/automation/recipeHome.js";
+import { dailyRow, seedRepairs, stampRecipeRuns, writeRecipeDefinitions } from "../../../live/automation/recipeHome.js";
 
 const NOW = "2026-09-19T06:00:00.000Z";
 
@@ -471,11 +471,7 @@ describe("runMonitorCheck — a stop the owner already chose for", () => {
       `${JSON.stringify({ atIso: NOW, branch: "b", docHash: "h", kind: "started" })}\n`,
     );
     // Seeded as the retired file the repairs register imports on its first read, as every other row here is.
-    mkdirSync(dirname(paths.live.recipe.repairsJsonl), { recursive: true });
-    writeFileSync(
-      paths.live.recipe.repairsJsonl,
-      `${JSON.stringify({ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest", takenIso: NOW })}\n`,
-    );
+    seedRepairs({ home, takes: [{ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest", takenIso: NOW }] });
 
     expect(await runMonitorCheck({ deps: deps(), rest: atHome({ tail: ["--fire", "--now", NOW] }) })).toBe(EXIT_OK);
 

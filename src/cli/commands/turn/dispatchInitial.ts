@@ -2,19 +2,17 @@
  * The two ACTING modes of `slopweaver turn dispatch`: the initial dispatch, and the subagent report that is
  * the second call of the same two-call protocol.
  *
- * Depth 2 — it stands on the argument layer and the entrance gates. The tier handlers live here rather than
- * one layer down because each of them is what "executing the tier" MEANS, and splitting them off would put
- * a boundary in the middle of one decision.
+ * Depth 2 — it stands on the argument layer and the entrance gates. Choosing the tier lives here, in one place,
+ * because that choice is what "executing the tier" MEANS; each tier's own handler is a leaf it calls — the two
+ * handed-back tiers in `./dispatchHandedBack.ts`, the fresh session in `./dispatchFreshSession.ts`.
  */
 import { logger } from "../../../lib/logger.js";
-import { bundledLauncherPath } from "../../../lib/pluginRoot.js";
 import type { StartedChecklist } from "../../../live/ask/checklist.js";
 import { type AskIdentity, askIdentityOf } from "../../../live/ask/identity.js";
-import { appendAskLifecycleEvent, capturedAskFor } from "../../../live/ask/store.js";
+import { capturedAskFor } from "../../../live/ask/store.js";
 import type { TurnRoutingBrief } from "../../../live/turn/brief.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
 import type { TurnStores } from "../../../live/turn/ports.js";
-import type { ReadOnlyTask } from "../../../live/turn/subagent.js";
 import { leaseExpiryFromNow, type RespondDecision } from "../../../live/turn/tier.js";
 import type { HarnessName } from "../../../sessionHarness/harnessName.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
@@ -22,187 +20,12 @@ import { refuse } from "./core.js";
 import { admissibleRespondDecision, handleNoResponse, loadedAndAdmitted } from "./dispatchAdmit.js";
 import { readDecisionFile } from "./dispatchArgs.js";
 import { handleFreshVisibleSession } from "./dispatchFreshSession.js";
+import { handleInline, handleReadOnlySubagentFirstCall } from "./dispatchHandedBack.js";
 import { handleSubagentReport } from "./dispatchSubagentReport.js";
 import { ensureLiveCard, liveCardLine } from "./ensureCard.js";
 import { turnCommandErrorLines } from "./errors.js";
 import { liveCardDeps } from "./liveCardWiring.js";
 import { assertAskReaction, liveReactionAssertDeps, reactionAssertionLine } from "./reactionAssert.js";
-import { tickerStartCommand } from "./tickerOwner.js";
-
-/** Instructions for a bounded read-only subagent, synthesised from the question and the decision's needs. */
-function subagentInstructionsFor({ question, decision }: { question: string; decision: RespondDecision }): string {
-  const needs = decision.needs.map((need) => `${need.capabilityId} (${need.requirement}): ${need.reason}`).join("; ");
-  return `Investigate: ${question}\n\nFocus on: ${needs.length === 0 ? "no specific live need was named" : needs}`;
-}
-
-/**
- * The FIRST step of an inline or read-only-subagent handoff: start this card's ticker, the same command a
- * fresh worker's step 0a prints. Pure.
- *
- * Measured (`src/__tests__/fixtures/replay/inline-turn-silent-card-19sep`): an inline turn
- * answered fifty minutes after it was dispatched, two review rounds in, and its card never moved once —
- * nothing on this path wrote it. The sweep's card push reads a fresh session's dispatch record, which an
- * inline turn never has, and no line here had ever asked for `turn watch`, which resolves an inline turn's
- * card from the calling session alone.
- *
- * @param briefPath the ask's brief
- * @param home the resolved state home
- * @param launcher the resolved absolute `bin/slopweaver`
- * @param tier which of the two handoffs is printing it
- * @returns the two lines, printed before the tier's own instruction
- */
-export function cardClockLines({
-  briefPath,
-  home,
-  launcher,
-  tier,
-}: {
-  briefPath: string;
-  home: string;
-  launcher: string;
-  tier: "inline" | "read-only-subagent";
-}): readonly string[] {
-  return [
-    `${tier} — FIRST, start this card's clock ONCE, backgrounded with a bare & (it keeps the card saying how long the reader has waited, and stops itself once the ask is answered):`,
-    `  ${tickerStartCommand({ briefPath, home, launcher })}`,
-  ];
-}
-
-/** Every line of {@link cardClockLines}, written to stdout, with this build's own launcher. */
-function printCardClock({
-  briefPath,
-  home,
-  tier,
-}: {
-  briefPath: string;
-  home: string;
-  tier: "inline" | "read-only-subagent";
-}): void {
-  const launcher = bundledLauncherPath({ importMetaUrl: import.meta.url });
-  for (const line of cardClockLines({ briefPath, home, launcher, tier })) {
-    logger.out({ line });
-  }
-}
-
-/**
- * Record a handed-back tier's `dispatched` event, refusing when the ask ledger will not take it — a tier handed
- * back with no dispatch recorded would leave the sweep reading the ask as never routed.
- *
- * @param askIdentity the ask being dispatched
- * @param decision the validated `respond` decision
- * @param home the resolved state home
- * @param leaseExpiresAt the lease this dispatch is recorded under
- * @param stores the turn stores
- * @param tier which handed-back tier
- * @returns the refusal's exit code, or `undefined` once recorded
- */
-async function recordHandedBackDispatch({
-  askIdentity,
-  decision,
-  home,
-  leaseExpiresAt,
-  stores,
-  tier,
-}: {
-  askIdentity: AskIdentity;
-  decision: RespondDecision;
-  home: string;
-  leaseExpiresAt: string;
-  stores: TurnStores;
-  tier: "inline" | "read-only-subagent";
-}): Promise<number | undefined> {
-  const appended = await appendAskLifecycleEvent({
-    asks: stores.askLedgers.asks,
-    event: { ...askIdentity, decision, kind: "dispatched", leaseExpiresAt, tier, tsIso: new Date().toISOString() },
-    home,
-  });
-  return appended.isErr() ? refuse({ code: EXIT_ERROR, errors: [appended.error.message] }) : undefined;
-}
-
-/** Handle the `inline` tier: record it, hand the next command straight back. */
-async function handleInline({
-  askIdentity,
-  briefPath,
-  card,
-  decision,
-  decisionPath,
-  home,
-  leaseExpiresAt,
-  stores,
-}: {
-  askIdentity: AskIdentity;
-  briefPath: string;
-  card: StartedChecklist;
-  decision: RespondDecision;
-  decisionPath: string;
-  home: string;
-  leaseExpiresAt: string;
-  stores: TurnStores;
-}): Promise<number> {
-  const refused = await recordHandedBackDispatch({
-    askIdentity,
-    decision,
-    home,
-    leaseExpiresAt,
-    stores,
-    tier: "inline",
-  });
-  if (refused !== undefined) {
-    return refused;
-  }
-  logger.out({ line: `the live progress card for this ask is ${askIdentity.channel}/${card.workingTs}` });
-  printCardClock({ briefPath, home, tier: "inline" });
-  logger.out({ line: "inline — compose the answer now, from context and judgement alone, then run:" });
-  logger.out({
-    line: `  slopweaver turn answer --brief ${briefPath} --decision ${decisionPath} --answer <answer-file.json>`,
-  });
-  return EXIT_OK;
-}
-
-/** Handle the FIRST `read-only-subagent` call: record it, hand back the task to run natively. */
-async function handleReadOnlySubagentFirstCall({
-  askIdentity,
-  briefPath,
-  card,
-  decision,
-  decisionPath,
-  home,
-  leaseExpiresAt,
-  question,
-  stores,
-}: {
-  askIdentity: AskIdentity;
-  briefPath: string;
-  card: StartedChecklist;
-  decision: RespondDecision;
-  decisionPath: string;
-  home: string;
-  leaseExpiresAt: string;
-  question: string;
-  stores: TurnStores;
-}): Promise<number> {
-  const refused = await recordHandedBackDispatch({
-    askIdentity,
-    decision,
-    home,
-    leaseExpiresAt,
-    stores,
-    tier: "read-only-subagent",
-  });
-  if (refused !== undefined) {
-    return refused;
-  }
-  const task: ReadOnlyTask = { ask: askIdentity, instructions: subagentInstructionsFor({ decision, question }) };
-  logger.out({ line: `the live progress card for this ask is ${askIdentity.channel}/${card.workingTs}` });
-  printCardClock({ briefPath, home, tier: "read-only-subagent" });
-  logger.out({ line: "read-only-subagent — run this via YOUR OWN native read-only subagent mechanism:" });
-  logger.out({ line: JSON.stringify(task, null, 2) });
-  logger.out({ line: "then write its evidence (an ExecutionEvidence JSON) to a file and run:" });
-  logger.out({
-    line: `  slopweaver turn dispatch --brief ${briefPath} --decision ${decisionPath} --subagent-report <evidence-file.json>`,
-  });
-  return EXIT_OK;
-}
 
 /**
  * Put the capture emoji back on the tagged message of an ask a worker has just picked up.
@@ -380,16 +203,39 @@ export async function runInitial({
     leaseExpiresAt,
     stores,
   });
-  // The SELF-RECOVERY half of the phantom-reaction fix, and the one call site that covers all three tiers.
-  //
-  // Gated on `EXIT_OK` because that is this verb's own definition of "the dispatch landed": on the fresh
-  // tier a pickup that could not be sent, or a workspace holding no session, has ALREADY been recorded
-  // `dispatch-failed` and settled to the warning emoji by `./dispatchFreshSession.ts`, and converging over
-  // that would claim a worker exists. Placed after the `no-response` return above for the same reason in the
-  // other direction — `handleNoResponse` has just settled the tag to the acknowledged emoji.
-  //
-  // Measured on one ask: without this, a re-dispatch left the warning a phantom finding had correctly raised
-  // standing over a live worker for 43 minutes. See `../../../live/turn/reactionState.ts`.
+  return convergeIfLanded({ askIdentity, code, home, stores });
+}
+
+/**
+ * The SELF-RECOVERY half of the phantom-reaction fix, and the one call site that covers all three tiers: converge
+ * the dispatched reaction once the tier landed, and pass its exit code through.
+ *
+ * Gated on `EXIT_OK` because that is this verb's own definition of "the dispatch landed": on the fresh
+ * tier a pickup that could not be sent, or a workspace holding no session, has ALREADY been recorded
+ * `dispatch-failed` and settled to the warning emoji by `./dispatchFreshSession.ts`, and converging over
+ * that would claim a worker exists. Reached only after {@link runInitial}'s `no-response` return, for the same
+ * reason in the other direction — `handleNoResponse` has just settled the tag to the acknowledged emoji.
+ *
+ * Measured on one ask: without this, a re-dispatch left the warning a phantom finding had correctly raised
+ * standing over a live worker for 43 minutes. See `../../../live/turn/reactionState.ts`.
+ *
+ * @param askIdentity the ask just dispatched
+ * @param code the tier's exit code
+ * @param home the resolved state home
+ * @param stores the turn stores the captured ask is read from
+ * @returns the tier's exit code, unchanged
+ */
+async function convergeIfLanded({
+  askIdentity,
+  code,
+  home,
+  stores,
+}: {
+  askIdentity: AskIdentity;
+  code: number;
+  home: string;
+  stores: TurnStores;
+}): Promise<number> {
   if (code === EXIT_OK) {
     await convergeDispatchedReaction({ askIdentity, home, stores });
   }

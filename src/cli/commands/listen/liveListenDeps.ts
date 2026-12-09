@@ -6,7 +6,6 @@
  * {@link buildLiveListenDeps}; the mention handler they wire in is `./capturingHandler.ts`'s.
  */
 
-import { DEFAULT_GATES } from "../../../admit/door.js";
 import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import type { SlackWriteTransport } from "../../../corpus/slack/writeTransport.js";
@@ -23,10 +22,9 @@ import type { ResponderWhitelist } from "../../../live/listen/whitelist.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import { openSocketConnection } from "../../../live/listen/wire.js";
 import type { SupervisorSession } from "../../../supervisor/session.js";
-import { ownerUserIdFromProfile } from "../slack/wiring.js";
 import { capturingHandler } from "./capturingHandler.js";
 import type { ListenDeps } from "./loop.js";
-import { responderRefusalHandler } from "./responderRefusal.js";
+import { transportRefusalHandler } from "./responderRefusal.js";
 import { liveHelloRecorder } from "./selfRecord.js";
 
 /**
@@ -133,19 +131,15 @@ export async function buildLiveListenDeps({
   allowMultipleConnections,
   beat,
   botToken,
-  deadlineMode,
-  emit,
-  follow,
   heartbeatArmId,
   home,
-  json,
   ports,
   progressLog,
-  queue,
   responderHatchOpen,
   scope,
-  supervisor,
   threadReplyChannels,
+  // The capture handler's mode flags and supervisor, passed straight through to it.
+  ...capture
 }: {
   allowMultipleConnections: boolean;
   beat: ListenerBeatWriter | undefined;
@@ -167,21 +161,17 @@ export async function buildLiveListenDeps({
   const transport = makeSlackWriteTransport({ home, token: botToken });
   // ONE loader, read per mention, so admission and the refusal reply never disagree after a `responders add`.
   const responderWhitelist = (): ResponderWhitelist => loadResponderWhitelist({ home });
+  const doorLedger = doorLedgerPort();
   const recordHello = liveHelloRecorder({ armId: heartbeatArmId, connections: ports.connections, home, progressLog });
   return liveDeps({
     allowMultipleConnections,
     beat,
     handler: capturingHandler({
+      ...capture,
       askLedgers: slackAskLedgers(),
       captures: ports.captures,
-      deadlineMode,
-      emit,
-      follow,
       home,
-      json,
       log: progressLog,
-      queue,
-      supervisor,
       transport,
     }),
     log: progressLog,
@@ -189,37 +179,12 @@ export async function buildLiveListenDeps({
     onHello: ({ connections }) => {
       void recordHello({ connections });
     },
-    refuseResponder: liveRefusalHandler({ home, progressLog, responderWhitelist, transport }),
+    refuseResponder: transportRefusalHandler({ doorLedger, home, log: progressLog, responderWhitelist, transport }),
     responderHatchOpen,
     responderWhitelist,
     scope,
     self: await resolveSelfIdentity({ progressLog, whoAmI: transport.whoAmI }),
     threadReplyChannels,
-  });
-}
-
-/** The whitelist refusal's live effects: the door ledger and the fixed reply, over the shared transport. */
-function liveRefusalHandler({
-  home,
-  progressLog,
-  responderWhitelist,
-  transport,
-}: {
-  home: string;
-  progressLog: ListenLog;
-  responderWhitelist: () => ResponderWhitelist;
-  transport: SlackWriteTransport;
-}): ResponderRefusalHandler {
-  return responderRefusalHandler({
-    deps: {
-      doorLedger: doorLedgerPort(),
-      home,
-      log: progressLog,
-      ownerUserId: () => ownerUserIdFromProfile({ home }),
-      postReply: (args) => transport.postDripMessage(args),
-      responderWhitelist,
-      sendGates: DEFAULT_GATES,
-    },
   });
 }
 

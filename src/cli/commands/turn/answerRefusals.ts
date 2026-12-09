@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from "node:util";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { AskLedgerError } from "../../../live/ask/errors.js";
-import type { AskIdentity } from "../../../live/ask/identity.js";
+import { type AskIdentity, askIdentityOf } from "../../../live/ask/identity.js";
 import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
 import { ignoredEntranceVerdict } from "../../../live/ask/ignoredEntrance.js";
 import { currentlyIgnoredAsks } from "../../../live/ask/ignoreStore.js";
@@ -23,8 +23,53 @@ import {
 } from "../../../live/ask/lifecycle.js";
 import type { AskLifecyclePort, SlackAskLedgers } from "../../../live/ask/ports.js";
 import { capturedAskFor } from "../../../live/ask/store.js";
+import { earlierCardsForAsk } from "../../../live/turn/earlierCards.js";
+import { followThroughAdmissible } from "../../../live/turn/firstAnswer.js";
+import type { PostedRef } from "../../../live/turn/run.js";
 import type { RespondDecision } from "../../../live/turn/tier.js";
+import { turnErrorLines } from "../../../live/turn/turnErrors.js";
+import type { AnswerFormAnswer } from "../../../outbound/assistant/answerForm.js";
 import { type TurnCommandError, TurnCommandErrors } from "./errors.js";
+
+/**
+ * What the ask ledger must say before any effect of a send: this ask's earlier cards, and whether a follow-through
+ * answer is admissible over the answer already standing. Read BEFORE any effect — a ledger that cannot name this
+ * ask's earlier cards refuses the send rather than leaving every one of them standing above the answer.
+ *
+ * @param answer the answer being sent, whose follow-through declaration is checked
+ * @param asks the ask lifecycle port its capture and cards are read from
+ * @param brief the brief naming the ask being answered
+ * @param home the resolved state home
+ * @returns the ask's earlier cards, or the lines to refuse the send with
+ */
+export async function ledgerAdmittedCards({
+  answer,
+  asks,
+  brief,
+  home,
+}: {
+  answer: AnswerFormAnswer;
+  asks: AskLifecyclePort;
+  brief: AskIdentity;
+  home: string;
+}): Promise<Result<readonly PostedRef[]>> {
+  const captured = await capturedAskFor({ asks, channel: brief.channel, home, messageTs: brief.messageTs });
+  if (captured.isErr()) {
+    return err([captured.error.message]);
+  }
+  const earlierCards = await earlierCardsForAsk({ askIdentity: askIdentityOf({ source: brief }), asks, home });
+  if (earlierCards.isErr()) {
+    return err([earlierCards.error.message]);
+  }
+  const admissible = followThroughAdmissible({
+    declaresFollowThrough: answer.followThrough !== undefined,
+    standing: captured.value?.firstAnswer,
+  });
+  if (admissible.isErr()) {
+    return err(turnErrorLines({ error: admissible.error }));
+  }
+  return ok(earlierCards.value);
+}
 
 /**
  * What the ask-lifecycle log says about the decision a direct-mode `--decision` file should be checked

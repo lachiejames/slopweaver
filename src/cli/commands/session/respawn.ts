@@ -53,8 +53,6 @@
  * listener is a no-op by design (AGENTS.md rule 2), so the dark window between the two is real, and the only
  * lever anything here has over it is ordering.
  */
-import { randomUUID } from "node:crypto";
-
 import { type SupervisorEventPort, supervisorEventPort } from "../../../events/store.js";
 import { currentSessionId, runOwnership } from "../../../handover/runOwner.js";
 import { readRunJournal } from "../../../handover/runStore.js";
@@ -68,21 +66,18 @@ import { type SlackAskLedgers, slackAskLedgers } from "../../../live/ask/ports.j
 import { readListenerArm } from "../../../live/listen/supervise/store.js";
 import { productionStandingInspectDeps, type StandingInspectDeps } from "../../../live/standing/inspect.js";
 import { asksHoldingWorkers, type RespawnVerdict, respawnVerdict } from "../../../live/standing/respawn.js";
-import { clearPendingLoopRespawn, writePendingLoopRespawn } from "../../../live/standing/respawnStore.js";
 import { loopLiveness } from "../../../live/standing/sessionLiveness.js";
-import { parseSessionLog } from "../../../sessions/session.js";
-import { readSessionLogText } from "../../../sessions/sessionStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import type { ParsedFlags } from "../../parseFlags.js";
-import { spawnExitWhy } from "../cmux/run.js";
 import { holderLiveness } from "../handover/lifecycleRunCore.js";
 import { boolFlag, parseSessionArgs, sessionUsage, stringFlag, VERB_ARG_OFFSET } from "./core.js";
-import { respawnLoop, targetTreeRefusal } from "./respawnBoot.js";
+import { targetTreeRefusal } from "./respawnBoot.js";
 import { confirmLoopRespawn } from "./respawnConfirm.js";
-import { holderWorktreeWords, predecessorArmWords, spawnedSuccessorTree } from "./respawnWords.js";
+import { bootAndRecordLoopRespawn } from "./respawnRecord.js";
+import { holderWorktreeWords } from "./respawnWords.js";
 import { LOOP_SESSION, loopRespawnFreshness, reportProblems } from "./standingFreshness.js";
 
 /** Which standing session a respawn is about. One — the target is still named, never assumed. */
@@ -315,7 +310,39 @@ export async function runSessionRespawnOver({
     logger.error({ msg: `session respawn: ${measured.error.message}` });
     return EXIT_ERROR;
   }
-  const gates = measured.value;
+  return approveAndAct({ gates: measured.value, home, namedHome, nowMs, parsed, successor, target });
+}
+
+/**
+ * Take the verdict over what the gates measured and, once it approves, act — unless the target tree refuses the
+ * boot or this is a dry run.
+ *
+ * @param gates what the gates measured
+ * @param parsed the parsed flags, for `--force` and `--dry-run`
+ * @param target the standing session being respawned
+ * @param home the resolved state home
+ * @param namedHome the `--home` this verb was given, which the boot is handed too
+ * @param nowMs the current instant, epoch milliseconds
+ * @param successor the successor doc slug
+ * @returns the exit code
+ */
+async function approveAndAct({
+  gates,
+  parsed,
+  target,
+  home,
+  namedHome,
+  nowMs,
+  successor,
+}: {
+  readonly gates: RespawnContext;
+  readonly parsed: ParsedFlags;
+  readonly target: string;
+  readonly home: string;
+  readonly namedHome: string | undefined;
+  readonly nowMs: number;
+  readonly successor: string | undefined;
+}): Promise<number> {
   reportProblems({ prefix: "session respawn", problems: gates.fresh.problems });
   const verdict = respawnVerdict({
     request: {
@@ -332,7 +359,7 @@ export async function runSessionRespawnOver({
     return refuseVerdict({ verdict });
   }
   logger.out({ line: verdict.why });
-  // The target-tree check runs BEFORE the dry-run returns, not inside `act`. Measured, minutes
+  // The target-tree check runs BEFORE the dry-run returns, not inside the boot. Measured, minutes
   // after the check landed: `--dry-run` printed "every gate passed" for a target whose real invocation
   // refused, because the check sat past this early return. A dry run that disagrees with the real one is the
   // same reports-success-does-nothing defect the check itself exists to remove, in the one tool a caller uses
@@ -346,141 +373,7 @@ export async function runSessionRespawnOver({
     logger.out({ line: "session respawn: --dry-run — every gate passed; nothing was retired or booted" });
     return EXIT_OK;
   }
-  return act({ gates, home, namedHome, nowMs, successor });
-}
-
-/**
- * Remove whatever record an earlier boot left, so it can never answer `--confirm` for this one.
- *
- * @param home the resolved state home
- * @param consequence what failing to remove it means at this call site, printed after the reason
- * @returns `true` once no earlier record stands, `false` (having printed why) when one may still
- */
-function clearedEarlierRecord({ home, consequence }: { readonly home: string; readonly consequence: string }): boolean {
-  const cleared = clearPendingLoopRespawn({ home });
-  if (cleared.isErr()) {
-    logger.error({
-      msg: `session respawn: ${cleared.error.join("; ")} — an EARLIER respawn's record may still stand, ${consequence}`,
-    });
-  }
-  return cleared.isOk();
-}
-
-/**
- * Carry out an approved respawn and record it.
- *
- * @param gates what the gates measured, for the event's own HEAD
- * @param home the resolved state home
- * @param namedHome the `--home` this verb was given, which the boot is handed too
- * @param nowMs the current instant, epoch milliseconds
- * @param successor the successor doc slug
- * @returns the exit code
- */
-async function act({
-  gates,
-  home,
-  namedHome,
-  nowMs,
-  successor,
-}: {
-  readonly gates: RespawnContext;
-  readonly home: string;
-  readonly namedHome: string | undefined;
-  readonly nowMs: number;
-  readonly successor: string | undefined;
-}): Promise<number> {
-  // Cleared BEFORE the boot: a boot that fails or throws after launching a session must not leave an
-  // earlier boot's record answering `--confirm` for it.
-  if (!clearedEarlierRecord({ consequence: "so nothing was booted", home })) {
-    return EXIT_ERROR;
-  }
-  // Reachable only once `runSessionRespawn` has refused a missing `--successor`, so this is a fact the type
-  // system cannot see rather than a value to invent a default for.
-  const booted = await respawnLoop({ namedHome, successor: successor! });
-  if (booted !== EXIT_OK) {
-    logger.error({ msg: `session respawn: ${spawnExitWhy({ exitCode: booted })}` });
-    return booted;
-  }
-  const successorTree = spawnedSuccessorTree({
-    events: parseSessionLog({ text: readSessionLogText({ home }) }).events,
-    sinceMs: nowMs,
-    successor: successor!,
-  });
-  return recordLoopBoot({
-    home,
-    nowMs,
-    predecessorArmId: gates.predecessorArmId,
-    successor: successor!,
-    successorTree,
-  });
-}
-
-/**
- * Phase one's ending for the loop: REPLACE the pending record with this boot's, and say, in one line, that
- * NOTHING has been confirmed yet and who confirms it.
- *
- * No `respawned` event here, deliberately — see the header. The successor's tree is the one the boot's own
- * `spawned` row names (`respawnWords.ts`'s `spawnedSuccessorTree`), so the record names the directory the boot
- * actually landed in. The earlier record is removed FIRST, whatever happens next: otherwise
- * a boot that could not resolve its tree would leave the previous successor's CONFIRMED record standing, and
- * `--confirm` exiting 0 on it. With it gone, a boot that records nothing leaves `--confirm` nothing to confirm,
- * which is what this function then says.
- *
- * @param home the resolved state home
- * @param nowMs the current instant, epoch milliseconds
- * @param predecessorArmId the arm that was live when the gates were measured, or `undefined` when none was
- * @param successor the successor doc's slug
- * @param successorTree the tree this boot's `spawned` row names, or `undefined` when it recorded none
- * @returns the exit code
- */
-export function recordLoopBoot({
-  home,
-  nowMs,
-  predecessorArmId,
-  successor,
-  successorTree,
-}: {
-  readonly home: string;
-  readonly nowMs: number;
-  readonly predecessorArmId: string | undefined;
-  readonly successor: string;
-  readonly successorTree: string | undefined;
-}): number {
-  if (!clearedEarlierRecord({ consequence: "so `--confirm` cannot be trusted for this boot", home })) {
-    return EXIT_ERROR;
-  }
-  if (successorTree === undefined) {
-    logger.error({
-      msg:
-        `session respawn: the successor booted but this boot recorded no \`spawned\` row for ${successor}, so ` +
-        "there is no tree to confirm its arm against — the earlier record was removed, nothing new was " +
-        "recorded, and `--confirm` will refuse with nothing pending",
-    });
-    return EXIT_ERROR;
-  }
-  const written = writePendingLoopRespawn({
-    home,
-    pending: {
-      bootedAtIso: new Date(nowMs).toISOString(),
-      bootId: randomUUID(),
-      ...(predecessorArmId === undefined ? {} : { predecessorArmId }),
-      successor,
-      successorTree,
-    },
-  });
-  if (written.isErr()) {
-    logger.error({ msg: `session respawn: ${written.error.join("; ")}` });
-    return EXIT_ERROR;
-  }
-  logger.out({
-    line:
-      "session respawn: the successor is booting — NOT YET RESPAWNED. NOW run `slopweaver listen disarm`, stop " +
-      "your own listener child, and end this session — this verb never stops a process it does not own. " +
-      `The successor arms itself and then runs \`slopweaver session respawn loop --confirm\`, which publishes ` +
-      `\`respawned\` only once an arm that is not ${predecessorArmWords({ predecessorArmId })} is live from ` +
-      `${successorTree}. Until then nothing reads as respawned, by design.`,
-  });
-  return EXIT_OK;
+  return bootAndRecordLoopRespawn({ home, namedHome, nowMs, predecessorArmId: gates.predecessorArmId, successor });
 }
 
 export const sessionRespawnCommand = defineCommand({ run: runSessionRespawn });

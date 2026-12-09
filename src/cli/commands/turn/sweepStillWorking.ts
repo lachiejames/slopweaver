@@ -18,7 +18,8 @@ import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import type { TurnStoreError } from "../../../live/turn/turnRecordErrors.js";
 import { sweepBudgetLines } from "./dispatchBudget.js";
 import type { LiveScreenRead } from "./liveScreenRead.js";
-import { pushLiveChecklistDetail, staleCardLine } from "./sweepCard.js";
+import { pushLiveChecklistDetail } from "./sweepCard.js";
+import { staleCardLine } from "./sweepCardStale.js";
 import { workingSweepLine } from "./sweepLines.js";
 
 /**

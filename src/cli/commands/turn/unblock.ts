@@ -195,6 +195,49 @@ async function unblock({
 }
 
 /**
+ * The live checklist advancer a resumed card is edited through, its provenance naming the session that unblocked
+ * it (or `--model` when given).
+ *
+ * @param ask the folded ask being resumed
+ * @param home the resolved state home
+ * @param ready the card edit's inputs: the started card, the supervisor and the bot token
+ * @param stores the turn stores the ask ledger sits in
+ * @param values the parsed flag values, for `--model`
+ * @returns the advancer
+ */
+function resumeAdvancer({
+  ask,
+  home,
+  ready,
+  stores,
+  values,
+}: {
+  ask: AskLifecycle;
+  home: string;
+  ready: Exclude<ReturnType<typeof resumeCardInputs>, string>;
+  stores: TurnStores;
+  values: Readonly<Record<string, string | boolean>>;
+}): ReturnType<typeof liveChecklistAdvancer> {
+  return liveChecklistAdvancer({
+    askIdentity: ask,
+    asks: stores.askLedgers.asks,
+    doorLedger: doorLedgerPort(),
+    home,
+    provenance: {
+      modelId: answerProvenanceLabel({
+        modelOverride: str({ key: "model", values }),
+        supervisor: ready.supervisor,
+        worker: undefined,
+      }),
+      supervisor: ready.supervisor,
+    },
+    transport: makeSlackWriteTransport({ home, token: ready.token }),
+    turnChrome: turnChromeFrom({ chrome: chromeFromProfile({ home }) }),
+    turnId: ready.started.turnId,
+  });
+}
+
+/**
  * Put the card's last step back to running, with what the owner did under it.
  *
  * Best-effort and REPORTED: the block is already lifted in the log by the time this runs, and a card edit
@@ -235,23 +278,7 @@ async function resumeCard({
   }
   const { stages, timeline } = log.value;
   const detail = resumedCardDetail({ note });
-  const advancer = liveChecklistAdvancer({
-    askIdentity: ask,
-    asks: stores.askLedgers.asks,
-    doorLedger: doorLedgerPort(),
-    home,
-    provenance: {
-      modelId: answerProvenanceLabel({
-        modelOverride: str({ key: "model", values }),
-        supervisor: ready.supervisor,
-        worker: undefined,
-      }),
-      supervisor: ready.supervisor,
-    },
-    transport: makeSlackWriteTransport({ home, token: ready.token }),
-    turnChrome: turnChromeFrom({ chrome: chromeFromProfile({ home }) }),
-    turnId: ready.started.turnId,
-  });
+  const advancer = resumeAdvancer({ ask, home, ready, stores, values });
   const outcome = await attemptChecklistAdvance({
     advanceWorking: (plan) => advancer.advanceWorking(plan),
     plan: {

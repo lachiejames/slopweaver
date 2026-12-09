@@ -2,7 +2,7 @@
  * `turn dispatch`'s `fresh-visible-session` tier: resolve a durable permalink, launch a real watched session on
  * the `--harness` named (a cmux workspace or a desktop-app session), write its record at the address the harness
  * prepared before its pickup is delivered, and prove the recorded session actually holds a host before this verb
- * reports success.
+ * reports success. The launch itself, and how a failed one is recorded, is `./dispatchLaunch.ts`.
  *
  * `recordDispatchNeverLanded` is exported because it is also the seam the sweep's own phantom branch shares
  * (`./sweptRecords.ts`'s `recordPhantomDispatch`) and because the regression test that drives the recording half
@@ -17,26 +17,16 @@ import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { StartedChecklist } from "../../../live/ask/checklist.js";
-import type { AskLedgerError } from "../../../live/ask/errors.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
-import type { FailedEvent } from "../../../live/ask/lifecycleEvents.js";
-import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import { slackAskPermalink } from "../../../live/slack/permalink.js";
 import { askSessionPlan } from "../../../live/turn/askSessionPlan.js";
 import { dispatchIdOf, sameSlackWorkspace } from "../../../live/turn/dispatch.js";
-import type { FreshSessionLaunched, FreshSessionLaunchFailure } from "../../../live/turn/freshSession.js";
+import type { FreshSessionLaunched } from "../../../live/turn/freshSession.js";
 import type { RoutingJudgementInput } from "../../../live/turn/judgement.js";
 import type { TurnStores } from "../../../live/turn/ports.js";
-import {
-  executeTier,
-  type FreshVisibleSessionRef,
-  type RespondDecision,
-  sessionWhere,
-  type TierDeps,
-} from "../../../live/turn/tier.js";
+import type { FreshVisibleSessionRef, RespondDecision } from "../../../live/turn/tier.js";
 import type { SlackSelfIdentity } from "../../../outbound/slack/lifecycleGuards.js";
 import type { HarnessName } from "../../../sessionHarness/harnessName.js";
-import { launchLeftSessionOpen } from "../../../sessionHarness/launch.js";
 import { identityRosterPort } from "../../../silver/identityRoster.js";
 import type { IdentityRosterError } from "../../../silver/identityRosterErrors.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
@@ -47,18 +37,9 @@ import {
   recordDispatchUnwitnessed,
   recordFreshDispatch,
 } from "./dispatchFreshRecords.js";
+import { launchAndInterpret } from "./dispatchLaunch.js";
 import { type TurnCommandError, TurnCommandErrors, turnCommandErrorLines } from "./errors.js";
-import { launchTurnSession, realVisibleSessionTruthCheck } from "./turnSessionHost.js";
-
-/**
- * A `TierDeps.subagent`/`.launchVisibleSession` that must never actually be called from a given path.
- *
- * @param what which `TierDeps` field this is standing in for, named in the rejection if it's ever invoked
- * @returns a function that always rejects, for a `TierDeps` field this dispatch path never exercises
- */
-export function neverCalled({ what }: { what: string }): () => Promise<never> {
-  return () => Promise.reject(new Error(`${what} should never be called from this dispatch path`));
-}
+import { realVisibleSessionTruthCheck } from "./turnSessionHost.js";
 
 /**
  * One side of a workspace mismatch as the refusal names it. `auth.test` may answer without a team id, and the
@@ -67,7 +48,7 @@ export function neverCalled({ what }: { what: string }): () => Promise<never> {
  * @param identity what `auth.test` reported for one token
  * @returns the team id, or `unknown` when Slack named none
  */
-function mismatchTeam({ identity }: { identity: SlackSelfIdentity }): string {
+export function mismatchTeam({ identity }: { identity: SlackSelfIdentity }): string {
   const teamId = unsetFieldAsNull({ key: "teamId", record: identity });
   if (teamId === null) {
     return "unknown";
@@ -120,164 +101,6 @@ async function resolveAskPermalinkOrRefuse({
     return err(TurnCommandErrors.slackWorkspaceUnresolved());
   }
   return ok(slackAskPermalink({ askIdentity, workspaceUrl }));
-}
-
-/** What the fresh tier's one launch came to: the session it opened, or the exit code its refusal already printed. */
-type FreshLaunchInterpretation =
-  | { readonly kind: "launched"; readonly launched: FreshSessionLaunched }
-  | { readonly kind: "refused"; readonly code: number };
-
-/**
- * Launch the fresh session through `executeTier` and interpret what came back.
- *
- * A launch that failed is told apart by how far it got, because each point leaves a different record standing:
- *
- * - **Before the record** (the boot failed, or the record could not be written): nothing claims a dispatch, so
- *   the ask is recorded `failed`, exactly as before.
- * - **After the record, the pickup still typed or unproven** (`launchLeftSessionOpen`): the line WAS sent into a
- *   live seat, so ending the dispatch would free the ask for a second worker beside one that may be running it —
- *   recorded `dispatch-unwitnessed`.
- * - **After the record, the pickup refused**: the record claims a dispatch that never landed, so it is corrected
- *   to `dispatch-failed`.
- *
- * @returns the opened session and its delivery, or the exit code of the refusal this already printed
- */
-async function launchAndInterpret({
-  askIdentity,
-  beforeDelivery,
-  briefPath,
-  harness,
-  home,
-  leaseExpiresAt,
-  plan,
-  stores,
-}: {
-  askIdentity: AskIdentity;
-  beforeDelivery: (options: { readonly session: FreshVisibleSessionRef }) => Promise<Result<void, string>>;
-  briefPath: string;
-  harness: HarnessName;
-  home: string;
-  leaseExpiresAt: string;
-  plan: VisibleSessionPlan;
-  stores: TurnStores;
-}): Promise<FreshLaunchInterpretation> {
-  const seen: { launch: Result<FreshSessionLaunched, FreshSessionLaunchFailure> | undefined } = { launch: undefined };
-  const deps: TierDeps = {
-    launchVisibleSession: async () => {
-      const launch = await launchTurnSession({
-        beforeDelivery,
-        harness,
-        home,
-        launchVerb: "turn dispatch",
-        plan,
-      });
-      seen.launch = launch;
-      if (launch.isErr()) {
-        return { reason: launch.error.failure.message };
-      }
-      return { session: launch.value.session };
-    },
-    nowIso: () => new Date().toISOString(),
-    subagent: neverCalled({ what: "subagent" }),
-  };
-  const result = await executeTier({
-    deps,
-    request: { ask: askIdentity, briefPath, kind: "fresh-visible-session", leaseExpiresAt },
-  });
-  if (result.kind === "lease-expired") {
-    return refusedWith({ error: TurnCommandErrors.dispatchInvariantBroken({ kind: "expired-lease" }) });
-  }
-  const launch = seen.launch;
-  if (result.kind === "failed" && launch?.isErr() === true) {
-    return { code: await recordLaunchFailure({ askIdentity, failed: launch.error, home, stores }), kind: "refused" };
-  }
-  if (result.kind === "failed") {
-    const appended = await appendAskLifecycleEvent({
-      asks: stores.askLedgers.asks,
-      event: failedEvent({ askIdentity, reason: result.reason }),
-      home,
-    });
-    return refusedWith({ error: withUnrecorded({ reasons: [result.reason], recorded: appended }) });
-  }
-  if (result.kind !== "dispatched" || launch === undefined || launch.isErr()) {
-    return refusedWith({ error: TurnCommandErrors.dispatchInvariantBroken({ kind: "wrong-tier" }) });
-  }
-  return { kind: "launched", launched: launch.value };
-}
-
-/** The ask's `failed` lifecycle event, stamped now. */
-function failedEvent({ askIdentity, reason }: { askIdentity: AskIdentity; reason: string }): FailedEvent {
-  return { ...askIdentity, kind: "failed", reason, tsIso: new Date().toISOString() };
-}
-
-/** Print a refusal and answer its exit code. */
-function refusedWith({ error }: { error: TurnCommandError }): { readonly kind: "refused"; readonly code: number } {
-  return { code: refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error }) }), kind: "refused" };
-}
-
-/**
- * Record a failed launch by how far it got (see {@link launchAndInterpret}), and print its refusal.
- *
- * @param askIdentity the ask being dispatched
- * @param failed the failure, the session it had prepared, and whether its record was written
- * @param home the resolved state home
- * @param stores the turn stores the failure is recorded in
- * @returns the exit code of the refusal printed
- */
-async function recordLaunchFailure({
-  askIdentity,
-  failed,
-  home,
-  stores,
-}: {
-  askIdentity: AskIdentity;
-  failed: FreshSessionLaunchFailure;
-  home: string;
-  stores: TurnStores;
-}): Promise<number> {
-  const { failure, prepared, recorded } = failed;
-  if (!recorded || prepared === undefined) {
-    const appended = await appendAskLifecycleEvent({
-      asks: stores.askLedgers.asks,
-      event: failedEvent({ askIdentity, reason: failure.message }),
-      home,
-    });
-    return refusedWith({ error: withUnrecorded({ reasons: [failure.message], recorded: appended }) }).code;
-  }
-  const unsent = `the pickup command was not delivered: ${failure.message}`;
-  if (launchLeftSessionOpen({ failure })) {
-    const appended = await recordDispatchUnwitnessed({ askIdentity, home, session: prepared, stores });
-    return appended.isErr()
-      ? refusedWith({ error: withUnrecorded({ reasons: [unsent], recorded: appended }) }).code
-      : refusedWith({ error: TurnCommandErrors.workerPickupUnsent({ cause: failure.message }) }).code;
-  }
-  const appended = await recordDispatchNeverLanded({
-    askIdentity,
-    home,
-    reason: `the pickup command was not delivered into ${sessionWhere({ session: prepared })}`,
-    stores,
-  });
-  return appended.isErr()
-    ? refusedWith({ error: withUnrecorded({ reasons: [unsent], recorded: appended }) }).code
-    : refusedWith({ error: TurnCommandErrors.workerPickupUnsent({ cause: failure.message }) }).code;
-}
-
-/**
- * The refusal for a failure, naming the ask-ledger append that could not record it when that failed too.
- *
- * @param reasons the failure's own lines
- * @param recorded the append's outcome
- * @returns the refusal
- */
-function withUnrecorded({
-  reasons,
-  recorded,
-}: {
-  reasons: readonly string[];
-  recorded: Result<void, AskLedgerError>;
-}): TurnCommandError {
-  const unrecorded = recorded.isErr() ? [`and it was not recorded: ${recorded.error.message}`] : [];
-  return TurnCommandErrors.upstreamRefused({ reasons: [...reasons, ...unrecorded] });
 }
 
 /**
@@ -386,6 +209,22 @@ async function freshSessionPlan({
 }
 
 /**
+ * The durable record write the launcher runs BEFORE the pickup is sent — a fast fresh agent may otherwise act on a
+ * verified pickup prompt before its own dispatch record exists (P3's boot-vs-delivery race). The launcher runs it
+ * at the address it prepared the session at, and delivers nothing if it fails.
+ *
+ * @param record every field of the dispatch record but the session the launcher prepared
+ * @returns the launcher's `beforeDelivery` hook
+ */
+function recordBeforeDelivery({
+  record,
+}: {
+  record: Omit<Parameters<typeof recordFreshDispatch>[0], "session">;
+}): (options: { readonly session: FreshVisibleSessionRef }) => Promise<Result<void, string>> {
+  return async ({ session }) => (await recordFreshDispatch({ ...record, session })).mapErr((error) => error.message);
+}
+
+/**
  * Handle the `fresh-visible-session` tier: open a real, watched session on `harness` and return immediately.
  *
  * @param askIdentity the ask being dispatched
@@ -435,26 +274,10 @@ export async function handleFreshVisibleSession({
   if (planned.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: [planned.error.message] });
   }
+  const record = { askIdentity, askPermalink: askPermalink.value, briefPath, decision, dispatchId, home };
   const outcome = await launchAndInterpret({
     askIdentity,
-    // Write the durable record BEFORE the pickup is sent — a fast fresh agent may otherwise act on a verified
-    // pickup prompt before its own dispatch record exists (P3's boot-vs-delivery race). The launcher runs this at
-    // the address it prepared the session at, and delivers nothing if it fails.
-    beforeDelivery: async ({ session }) =>
-      (
-        await recordFreshDispatch({
-          askIdentity,
-          askPermalink: askPermalink.value,
-          briefPath,
-          decision,
-          dispatchId,
-          home,
-          leaseExpiresAt,
-          routingInput,
-          session,
-          stores,
-        })
-      ).mapErr((error) => error.message),
+    beforeDelivery: recordBeforeDelivery({ record: { ...record, leaseExpiresAt, routingInput, stores } }),
     briefPath,
     harness,
     home,

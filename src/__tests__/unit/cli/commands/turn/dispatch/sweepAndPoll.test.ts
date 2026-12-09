@@ -12,8 +12,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { type DispatchSweepDeps, sweepDispatchedAsks } from "../../../../../../cli/commands/turn/dispatchSweep.js";
+import { sweepDispatchedAsks } from "../../../../../../cli/commands/turn/dispatchSweep.js";
 import { liveScreenRead } from "../../../../../../cli/commands/turn/liveScreenRead.js";
+import type { DispatchSweepDeps } from "../../../../../../cli/commands/turn/sweepOne.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import { ok, unwrap } from "../../../../../../lib/result.js";
 import type { AskIdentity } from "../../../../../../live/ask/identity.js";

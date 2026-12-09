@@ -189,16 +189,48 @@ export async function reportDueAsks({
       deps.writeDiagnostic(`automation due · ${line}`);
     },
   });
-  const declared = await declaredStandingRows({ home: options.home, originOf: deps.originOf, recipe: deps.recipe });
-  const retirements = await readAutomationRetirements({ home: options.home, retirements: deps.recipe.retirements });
+  const report = await composeDueReportFor({ deps, held, home: options.home, nowIso, roster, verdicts });
+  writeDueReport({ deps, options, report });
+  return EXIT_OK;
+}
+
+/**
+ * Compose the due report from the judged roster: read the declared standing rows, the retirements and the own
+ * repository, compare the declared rows against the roster, and fold all of it into one report.
+ *
+ * @param deps the injected edges
+ * @param home the state home the rows belong to
+ * @param roster the audited definitions and their rejections
+ * @param verdicts the due verdicts, index-aligned with the roster's definitions
+ * @param held the open attempts by recipe id, and whether every record read
+ * @param nowIso the instant the verdicts were judged at
+ * @returns the composed report
+ */
+async function composeDueReportFor({
+  deps,
+  home,
+  roster,
+  verdicts,
+  held,
+  nowIso,
+}: {
+  readonly deps: RecipeDueDeps;
+  readonly home: string;
+  readonly roster: Parameters<typeof compareDeclared>[0]["roster"];
+  readonly verdicts: readonly RecipeDueVerdict[];
+  readonly held: Awaited<ReturnType<typeof openAttempts>>;
+  readonly nowIso: string;
+}): Promise<ReturnType<typeof composeDueAskReport>> {
+  const declared = await declaredStandingRows({ home, originOf: deps.originOf, recipe: deps.recipe });
+  const retirements = await readAutomationRetirements({ home, retirements: deps.recipe.retirements });
   const comparison = compareDeclared({ declared, roster });
   const ownRepository = await ownRepositoryState({
     declared,
-    home: options.home,
+    home,
     originOf: deps.originOf,
     ownRepositories: deps.recipe.ownRepositories,
   });
-  const report = composeDueAskReport({
+  return composeDueAskReport({
     claims: held.holders,
     claimsReadable: held.readable,
     definitions: roster.definitions,
@@ -213,8 +245,6 @@ export async function reportDueAsks({
     tickResyncIds: deps.tickResyncIds,
     verdicts,
   });
-  writeDueReport({ deps, options, report });
-  return EXIT_OK;
 }
 
 /** Print the composed report in the shape `--json` and `--brief` asked for. */

@@ -12,15 +12,11 @@ import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import type { SlackUpload } from "../../../corpus/slack/writeTransport.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { askIdentityOf } from "../../../live/ask/identity.js";
-import { capturedAskFor } from "../../../live/ask/store.js";
 import { responderHatchOpenNow } from "../../../live/listen/responderHatch.js";
 import { admitResponder } from "../../../live/listen/whitelist.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import { resolveAnswerMentionsFromSnapshot } from "../../../live/turn/answerMentions.js";
 import type { AnswerableBrief } from "../../../live/turn/briefAnswerable.js";
-import { earlierCardsForAsk } from "../../../live/turn/earlierCards.js";
-import { followThroughAdmissible } from "../../../live/turn/firstAnswer.js";
 import type { TurnStores } from "../../../live/turn/ports.js";
 import { answerMention } from "../../../live/turn/poster.js";
 import type { PostedRef, TurnQuery } from "../../../live/turn/run.js";
@@ -39,10 +35,10 @@ import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_USAGE } from "../../exitCodes.js"
 import { resolveHome } from "../../optionParsers.js";
 import { liveReadiness } from "../slack/uploadReadiness.js";
 import { chromeFromProfile, turnChromeFrom } from "../slack/wiring.js";
-import { loadAnswerDocuments, loadAnswerImages } from "./answerAttachments.js";
+import { answerAttachments } from "./answerAttachments.js";
 import { closeWorkspaceAfterAnswer } from "./answerCleanup.js";
 import { reportAnswerOutcome } from "./answerOutcome.js";
-import { ignoredEntranceRefused } from "./answerRefusals.js";
+import { ignoredEntranceRefused, ledgerAdmittedCards } from "./answerRefusals.js";
 import { cardEditSupervisor } from "./cardGates.js";
 import { answerProvenanceLabel, str } from "./core.js";
 import { turnCommandErrorLines } from "./errors.js";
@@ -207,23 +203,9 @@ async function gatedAnswerInputs({
   if (await ignoredEntranceRefused({ askIdentity: brief, askLedgers: stores.askLedgers, home })) {
     return { code: EXIT_EXPECTED_EMPTY };
   }
-  const asks = stores.askLedgers.asks;
-  const captured = await capturedAskFor({ asks, channel: brief.channel, home, messageTs: brief.messageTs });
-  if (captured.isErr()) {
-    return { code: refuse({ code: EXIT_ERROR, errors: [captured.error.message], usage: false }) };
-  }
-  // Read BEFORE any effect: a ledger that cannot name this ask's earlier cards refuses the send rather than leaving
-  // every one of them standing above the answer.
-  const earlierCards = await earlierCardsForAsk({ askIdentity: askIdentityOf({ source: brief }), asks, home });
+  const earlierCards = await ledgerAdmittedCards({ answer, asks: stores.askLedgers.asks, brief, home });
   if (earlierCards.isErr()) {
-    return { code: refuse({ code: EXIT_ERROR, errors: [earlierCards.error.message], usage: false }) };
-  }
-  const admissible = followThroughAdmissible({
-    declaresFollowThrough: answer.followThrough !== undefined,
-    standing: captured.value?.firstAnswer,
-  });
-  if (admissible.isErr()) {
-    return { code: refuse({ code: EXIT_ERROR, errors: turnErrorLines({ error: admissible.error }), usage: false }) };
+    return { code: refuse({ code: EXIT_ERROR, errors: earlierCards.error, usage: false }) };
   }
   const connection = resolveTurnConnection({ answer, values, worker });
   if (!connection.isOk()) {
@@ -233,21 +215,11 @@ async function gatedAnswerInputs({
   if ("code" in addressed) {
     return addressed;
   }
-  const uploads = await loadAnswerImages({ answer });
-  if (uploads.isErr()) {
-    return { code: refuse({ code: EXIT_ERROR, errors: uploads.error, usage: false }) };
+  const attachments = await answerAttachments({ answer });
+  if ("code" in attachments) {
+    return attachments;
   }
-  const documents = await loadAnswerDocuments({ answer });
-  if (documents.isErr()) {
-    return { code: refuse({ code: EXIT_ERROR, errors: documents.error, usage: false }) };
-  }
-  return {
-    ...connection.value,
-    ...addressed,
-    documents: documents.value,
-    earlierCards: earlierCards.value,
-    uploads: uploads.value,
-  };
+  return { ...connection.value, ...addressed, ...attachments, earlierCards: earlierCards.value };
 }
 
 /**

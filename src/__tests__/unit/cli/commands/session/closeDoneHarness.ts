@@ -9,8 +9,9 @@ import { join } from "node:path";
 
 import type { ResidueDeps, ResidueReport } from "../../../../../cli/commands/cmux/worktreeResidue.js";
 import type { MonitorDeps } from "../../../../../cli/commands/monitor/deps.js";
-import type { CloseDoneDeps, closeDoneWithClient } from "../../../../../cli/commands/session/closeDone.js";
+import type { closeDoneWithClient } from "../../../../../cli/commands/session/closeDone.js";
 import type { AppCloseDoneDeps } from "../../../../../cli/commands/session/closeDoneApp.js";
+import type { CloseDoneDeps } from "../../../../../cli/commands/session/closeDoneDeps.js";
 import type { FleetSweepReads } from "../../../../../cli/commands/session/closeDoneFleet.js";
 import type { ParkSeatDeps } from "../../../../../cli/commands/session/closeDoneParkLook.js";
 import type { ReclaimReport } from "../../../../../cli/commands/session/closeDoneReclaim.js";
@@ -19,7 +20,6 @@ import type { LiveSessionStart } from "../../../../../fleet/goneSeats.js";
 import type { FleetPort } from "../../../../../fleet/port.js";
 import { appendRunEvent } from "../../../../../handover/runStore.js";
 import { ok, type Result } from "../../../../../lib/result.js";
-import type { AskLifecyclePort } from "../../../../../live/ask/ports.js";
 import type { CodexThreadObserver } from "../../../../../measurement/codexSessions.js";
 import type { CloseDoneOutcome } from "../../../../../sessions/closeDoneOutcome.js";
 import type { WatchTable } from "../../../../../sessions/keepAliveSeatClose.js";
@@ -27,11 +27,11 @@ import type { SessionRecord } from "../../../../../sessions/liveSessions.js";
 import { foldSessions, parseSessionLog } from "../../../../../sessions/session.js";
 import { appendSessionEvent, readSessionLogText } from "../../../../../sessions/sessionStore.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
-import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryFleetPort } from "../../../../fleetStoreFixture.js";
 import { recordingMonitorDeps } from "../../../../monitorDepsFixture.js";
 import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 import { hostOverFake } from "../../../sessionHarness/fakeCmux.js";
+import { asksOf } from "./closeDoneAsks.js";
 import { fakeResidue } from "./closeDoneFakeCmux.js";
 
 /** Every fixture directory the file under test has minted, so its `afterEach(removeFixtureDirs)` can remove them. */
@@ -180,23 +180,6 @@ function tableReader({
     }
     return processes;
   };
-}
-
-const LEDGERS_BY_HOME = new Map<string, ReturnType<typeof inMemoryAskLedgers>>();
-
-/**
- * The in-memory ask ledgers one fixture home shares between the case that seeds them and the sweep that reads them.
- *
- * @returns the ask lifecycle port for that home
- */
-export function asksOf({ home: fixtureHome }: { home: string }): AskLifecyclePort {
-  const known = LEDGERS_BY_HOME.get(fixtureHome);
-  if (known !== undefined) {
-    return known.ledgers.asks;
-  }
-  const fresh = inMemoryAskLedgers();
-  LEDGERS_BY_HOME.set(fixtureHome, fresh);
-  return fresh.ledgers.asks;
 }
 
 /**

@@ -16,9 +16,8 @@ import {
   WitnessDispatchErrors,
   type WitnessJournalError,
   WitnessJournalErrors,
-  type WitnessSettleError,
-  WitnessSettleErrors,
 } from "./errors.js";
+import { type WitnessSettleError, WitnessSettleErrors } from "./settleErrors.js";
 import {
   threadStandDownIdOf,
   type WitnessCurrent,

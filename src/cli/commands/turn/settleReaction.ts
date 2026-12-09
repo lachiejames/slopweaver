@@ -276,6 +276,42 @@ async function refusesJudgedEndingSwap({
 }
 
 /**
+ * The captured ask a settle acts on, or the exit code its refusal already printed: a ledger that will not read is
+ * an error, and an ask that was never captured raised no lifecycle reaction to settle, so none is invented.
+ *
+ * @param asks the ask lifecycle port
+ * @param channel the ask's channel
+ * @param home the resolved state home
+ * @param messageTs the ask's addressing message ts
+ * @returns the captured entry, or the refusal's exit code
+ */
+async function capturedEntryOrExit({
+  asks,
+  channel,
+  home,
+  messageTs,
+}: {
+  asks: AskLifecyclePort;
+  channel: string;
+  home: string;
+  messageTs: string;
+}): Promise<{ readonly entry: AskIdentity } | { readonly code: number }> {
+  const captured = await capturedAskFor({ asks, channel, home, messageTs });
+  if (captured.isErr()) {
+    logger.error({ msg: `turn settle-reaction: ${channel}/${messageTs} not settled — ${captured.error.message}` });
+    return { code: EXIT_ERROR };
+  }
+  const entry = captured.value;
+  if (entry === undefined) {
+    logger.error({
+      msg: `turn settle-reaction: ${channel}/${messageTs} was never captured, so the bot raised no lifecycle reaction on it — refusing rather than inventing one`,
+    });
+    return { code: EXIT_EXPECTED_EMPTY };
+  }
+  return { entry };
+}
+
+/**
  * Settle one ask's reaction, once every argument is known good.
  *
  * @param asks the ask lifecycle port
@@ -293,18 +329,11 @@ async function settle({
   inputs: { readonly channel: string; readonly messageTs: string; readonly reaction: TerminalReaction };
 }): Promise<number> {
   const { channel, messageTs, reaction } = inputs;
-  const captured = await capturedAskFor({ asks, channel, home, messageTs });
-  if (captured.isErr()) {
-    logger.error({ msg: `turn settle-reaction: ${channel}/${messageTs} not settled — ${captured.error.message}` });
-    return EXIT_ERROR;
+  const captured = await capturedEntryOrExit({ asks, channel, home, messageTs });
+  if ("code" in captured) {
+    return captured.code;
   }
-  const entry = captured.value;
-  if (entry === undefined) {
-    logger.error({
-      msg: `turn settle-reaction: ${channel}/${messageTs} was never captured, so the bot raised no lifecycle reaction on it — refusing rather than inventing one`,
-    });
-    return EXIT_EXPECTED_EMPTY;
-  }
+  const { entry } = captured;
   if (await refusesJudgedEndingSwap({ askIdentity: entry, asks, home, reaction, subject: `${channel}/${messageTs}` })) {
     return EXIT_ERROR;
   }

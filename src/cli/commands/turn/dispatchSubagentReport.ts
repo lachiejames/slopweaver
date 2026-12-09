@@ -20,7 +20,7 @@ import {
 import { executeTier, type RespondDecision, type TierDeps } from "../../../live/turn/tier.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { readOrReport, refuse } from "./core.js";
-import { neverCalled } from "./dispatchFreshSession.js";
+import { neverCalled } from "./dispatchLaunch.js";
 import { type TurnCommandError, TurnCommandErrors, turnCommandErrorLines } from "./errors.js";
 
 /** The still-open `read-only-subagent` dispatch's own recorded lease, or the one reason none is open. */

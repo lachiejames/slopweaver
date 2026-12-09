@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { outstandingSubjects } from "../../../cli/commands/hand/push.js";
+import { outstandingSubjects } from "../../../cli/commands/hand/pushSubjects.js";
 import { noteEyebrow } from "../../../hand/note/eyebrow.js";
 import { parsePushRow } from "../../../hand/push/ledger.js";
 import { decidePush, handStepSubject, type PushSubject, waitingAskSubject } from "../../../hand/push/select.js";

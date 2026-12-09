@@ -9,6 +9,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { DEFAULT_GATES } from "../../../admit/door.js";
 import type { DoorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { notPerformedLines } from "../../../admit/doorRefusal.js";
 import { throughDoor } from "../../../admit/effects.js";
@@ -17,7 +18,7 @@ import type { SlackWriteTransport } from "../../../corpus/slack/writeTransport.j
 import type { Mention } from "../../../live/listen/mention.js";
 import type { ListenLog, ResponderRefusalHandler } from "../../../live/listen/socket.js";
 import { type ResponderWhitelist, responderRefusalText } from "../../../live/listen/whitelist.js";
-import { chromeFromProfile } from "../slack/wiring.js";
+import { chromeFromProfile, ownerUserIdFromProfile } from "../slack/wiring.js";
 
 /**
  * The seams a responder refusal's two durable effects need. Separate from `ListenDeps` because a
@@ -153,4 +154,41 @@ export function responderRefusalHandler({ deps }: { deps: ResponderRefusalDeps }
     await recordRefusalAuditHold({ deps, mention, runId, why });
     await sendRefusalReply({ deps, mention, runId });
   };
+}
+
+/**
+ * {@link responderRefusalHandler} over a live Slack write transport, with the default send gates and the owner read
+ * off the profile — the one wiring the socket listener and the scheduled recovery sweep share.
+ *
+ * @param doorLedger where a refused identity's door decisions are recorded
+ * @param home the state home the owner's profile is read under
+ * @param log where the refusal narrates
+ * @param responderWhitelist reads the whitelist the refusal reply names, per refusal
+ * @param transport the Slack write transport the fixed reply posts through
+ * @returns the handler a refused identity's mention is passed to
+ */
+export function transportRefusalHandler({
+  doorLedger,
+  home,
+  log,
+  responderWhitelist,
+  transport,
+}: {
+  doorLedger: DoorLedgerPort;
+  home: string;
+  log: ListenLog;
+  responderWhitelist: () => ResponderWhitelist;
+  transport: SlackWriteTransport;
+}): ResponderRefusalHandler {
+  return responderRefusalHandler({
+    deps: {
+      doorLedger,
+      home,
+      log,
+      ownerUserId: () => ownerUserIdFromProfile({ home }),
+      postReply: (args) => transport.postDripMessage(args),
+      responderWhitelist,
+      sendGates: DEFAULT_GATES,
+    },
+  });
 }

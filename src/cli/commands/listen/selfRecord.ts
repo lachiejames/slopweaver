@@ -71,6 +71,47 @@ export function liveHelloRecorder({
 }
 
 /**
+ * Journal the `armed` line behind an arm record just written, taking the record back when the append fails.
+ *
+ * An arm record standing with no `armed` line behind it can be cleared later leaving no evidence this listener
+ * existed, which is what `fleet-unhealthy` reads to tell a dead listener from an install that never armed one. So
+ * a failed append takes the record back, and the listener runs unsupervised exactly as a failed arm write does —
+ * never journal-first, because an `armed` line clears a standing escalation (`escalationStanding`).
+ *
+ * @param arms the store's arm journal
+ * @param atIso the instant the arm started, the same one the record carries
+ * @param pid the listener process the record names
+ * @param progressLog where a failed append, and any failure to take the record back, is narrated
+ * @returns whether the line was journalled; `false` means the listener continues unsupervised
+ */
+async function journalArmed({
+  arms,
+  armId,
+  atIso,
+  home,
+  pid,
+  progressLog,
+}: {
+  arms: ListenerArmPort;
+  armId: string;
+  atIso: string;
+  home: string;
+  pid: number;
+  progressLog: ListenLog;
+}): Promise<boolean> {
+  const journalled = await arms.append({ event: { armId, atIso, kind: "armed", pid }, home });
+  if (journalled.isOk()) {
+    return true;
+  }
+  const cleared = clearListenerArm({ home });
+  const residue = cleared.isErr() ? `; the arm record could not be taken back: ${cleared.error.message}` : "";
+  progressLog({
+    line: `could not journal this listener's arm — continuing unsupervised: ${journalled.error.message}${residue}`,
+  });
+  return false;
+}
+
+/**
  * Record THIS process as the current arm, from inside it.
  *
  * The registration has to happen here rather than in whatever started the command, and the reason is
@@ -128,20 +169,7 @@ async function registerThisArm({
     progressLog({ line: `could not record this listener's arm — continuing unsupervised: ${written.error.message}` });
     return;
   }
-  // An arm record standing with no `armed` line behind it can be cleared later leaving no evidence this listener
-  // existed, which is what `fleet-unhealthy` reads to tell a dead listener from an install that never armed one. So
-  // a failed append takes the record back, and the listener runs unsupervised exactly as a failed arm write does —
-  // never journal-first, because an `armed` line clears a standing escalation (`escalationStanding`).
-  const journalled = await arms.append({
-    event: { armId, atIso: startedAtIso, kind: "armed", pid: arm.pid },
-    home,
-  });
-  if (journalled.isErr()) {
-    const cleared = clearListenerArm({ home });
-    const residue = cleared.isErr() ? `; the arm record could not be taken back: ${cleared.error.message}` : "";
-    progressLog({
-      line: `could not journal this listener's arm — continuing unsupervised: ${journalled.error.message}${residue}`,
-    });
+  if (!(await journalArmed({ armId, arms, atIso: startedAtIso, home, pid: arm.pid, progressLog }))) {
     return;
   }
   // Tell the supervisor rather than making it ask. The arm journal above is what the death-watch READS to

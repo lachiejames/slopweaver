@@ -23,7 +23,7 @@ it off takes the sign-in case with it.
 if only sends were recorded, a step the owner cleared would stay in the "already pushed" set forever, and the same
 step posted again next week would arrive silently.
 
-**A snoozed step is not outstanding while its snooze holds** (`src/cli/commands/hand/push.ts` filters it out
+**A snoozed step is not outstanding while its snooze holds** (`src/cli/commands/hand/pushSubjects.ts` filters it out
 before the selection): the owner chose when it comes back, so it departs, and when the snooze lapses it ARRIVES again —
 an arrival, not an age. The one clock read is that filter's; `select.ts` still reads none. The note itself comes
 back through `hand wake` ([snoozing](snoozing.md)).

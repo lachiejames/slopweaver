@@ -5,33 +5,24 @@
  * a sign-in, or that pull requests are ready and need code owners picked. Both of those reach this verb as local
  * reads: the sign-in case off the ask-lifecycle log that `turn block` writes, and the code-owner case as a
  * hand step the session that got the pull request ready posted (`../../../hand/push/select.ts` carries why
- * that is better than a second GitHub ranking inside a notification lane).
+ * that is better than a second GitHub ranking inside a notification lane). What is outstanding, and how it is
+ * ranked, is `./pushSubjects.ts`; which open steps are awake is `./pushAwake.ts`; this file decides, delivers and
+ * records.
  *
  * Safe to run on a schedule, and that is the whole design: the decision reads no clock, so a set that has
  * not changed can be looked at every fifteen minutes forever and the owner is never pinged twice about it.
  */
-import { err, ok, type Result } from "#lib/result.js";
 import { macosOnly, raiseHandNote } from "../../../hand/note/raise.js";
 import { buildPushNotice } from "../../../hand/push/notice.js";
-import {
-  decidePush,
-  handStepSubject,
-  type PushSubject,
-  type WaitingAskPremise,
-  waitingAskSubject,
-} from "../../../hand/push/select.js";
+import { decidePush, type PushSubject } from "../../../hand/push/select.js";
 import { sendPushNotice } from "../../../hand/push/send.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import type { HandStep } from "../../../hand/step.js";
-import { readOpenHandSteps } from "../../../hand/store.js";
-import type { AskLedgerError } from "../../../live/ask/errors.js";
-import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { type AskLifecyclePort, type SlackAskLedgers, slackAskLedgers } from "../../../live/ask/ports.js";
-import { blockedAsks } from "../../../live/turn/blockedOnHuman.js";
+import { type HandRegisterRead, readOpenHandSteps } from "../../../hand/store.js";
+import { type SlackAskLedgers, slackAskLedgers } from "../../../live/ask/ports.js";
 import { noteKeptDown } from "../../../monitor/kindAnswerGate.js";
 import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
 import type { KindAnswerPorts } from "../../../monitor/statePorts.js";
-import { rankWaiting } from "../../../waiting/rank.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { refuseRunnerOnStandingRuling } from "../../rulingGateDoor.js";
@@ -46,64 +37,7 @@ import {
   resolvedHomeOf,
 } from "./deps.js";
 import { pushPassInputs } from "./pushAwake.js";
-
-/**
- * Every ask standing `waiting` on the owner, as this lane's own premise.
- *
- * A `ready-to-resume` row is deliberately NOT a subject: the owner has already done that one, and what is owed is a
- * re-dispatch by a session rather than anything of the owner's.
- *
- * A home that never captured an ask yields NO subjects. A ledger the store cannot give is a refusal: the verb ends
- * with the ledger's message rather than push as though nothing waited.
- *
- * @param asks the ask lifecycle port
- * @param home the state home
- * @returns the waiting asks, as premises, or the ledger's refusal
- */
-export async function waitingAskPremises({
-  asks,
-  home,
-}: {
-  asks: AskLifecyclePort;
-  home: string;
-}): Promise<Result<readonly WaitingAskPremise[], AskLedgerError>> {
-  const text = await asks.readAll({ home });
-  if (text.isErr()) {
-    return err(text.error);
-  }
-  const parsed = parseAskLifecycleLog({ text: text.value });
-  return ok(
-    blockedAsks({ folded: foldAskLifecycle({ events: parsed.events }) })
-      .filter((ask) => ask.standing === "waiting" && ask.blocked.need !== "other")
-      .map((ask) => ({
-        headline: ask.blocked.what,
-        id: `${ask.channel}/${ask.messageTs}`,
-        kind: ask.blocked.need === "sign-in" ? ("sign-in" as const) : ("go-ahead" as const),
-      })),
-  );
-}
-
-/**
- * Everything outstanding on the owner right now, RANKED: what blocks a colleague first, then the fleet's own stopped
- * work, then check-ins — the one ranking every surface shares. Within a tier, hand steps before asks and each
- * register's oldest first, as before.
- *
- * @param steps the open hand steps, oldest first
- * @param asks the asks standing waiting on the owner
- * @returns the subjects, in the order the lane shows them
- */
-export function outstandingSubjects({
-  steps,
-  asks,
-}: {
-  steps: readonly HandStep[];
-  asks: readonly WaitingAskPremise[];
-}): readonly PushSubject[] {
-  return rankWaiting({
-    items: [...steps.map((step) => handStepSubject({ step })), ...asks.map((ask) => waitingAskSubject({ ask }))],
-    tierOf: (subject) => subject.tier,
-  });
-}
+import { outstandingSubjects, waitingAskPremises } from "./pushSubjects.js";
 
 /**
  * Run `hand push` against injected seams.
@@ -152,6 +86,46 @@ function pushFlags({
   return parsed.value.values;
 }
 
+/**
+ * Reconcile the hand-step register against the sessions it names, then read what stays open, reporting both.
+ *
+ * @param deps the verb's seams
+ * @param home the state home the register belongs to
+ * @param nowIso the instant the reconcile is judged at
+ * @param values the parsed flags, which may narrow the reconcile to one session
+ * @returns the register's read, or `undefined` once the refusal has been said
+ */
+async function reconciledOpenSteps({
+  deps,
+  home,
+  nowIso,
+  values,
+}: {
+  deps: HandDeps;
+  home: string;
+  nowIso: string;
+  values: Parameters<typeof resolvedHomeOf>[0]["values"];
+}): Promise<HandRegisterRead | undefined> {
+  const reconciled = await reconcileHandSteps({
+    bySession: bySession({ values }),
+    home,
+    nowIso,
+    register: deps.register,
+    state: deps,
+  });
+  if (reconciled.isErr()) {
+    deps.writeDiagnostic(`hand push: ${reconciled.error.message}`);
+    return undefined;
+  }
+  reportReconciled({ deps, outcome: reconciled.value, verb: "hand push" });
+  const read = await readOpenHandSteps({ home, register: deps.register });
+  if (read.isErr()) {
+    deps.writeDiagnostic(`hand push: ${read.error.message}`);
+    return undefined;
+  }
+  return read.value;
+}
+
 /** One `hand push` pass, past the ruling gate {@link runHandPush} asks first. */
 async function pushPass({
   askLedgers,
@@ -168,26 +142,13 @@ async function pushPass({
   }
   const resolvedHome = resolvedHomeOf({ values });
   const nowIso = deps.now();
-  const reconciled = await reconcileHandSteps({
-    bySession: bySession({ values }),
-    home: resolvedHome,
-    nowIso,
-    register: deps.register,
-    state: deps,
-  });
-  if (reconciled.isErr()) {
-    deps.writeDiagnostic(`hand push: ${reconciled.error.message}`);
+  const read = await reconciledOpenSteps({ deps, home: resolvedHome, nowIso, values });
+  if (read === undefined) {
     return EXIT_ERROR;
   }
-  reportReconciled({ deps, outcome: reconciled.value, verb: "hand push" });
-  const read = await readOpenHandSteps({ home: resolvedHome, register: deps.register });
-  if (read.isErr()) {
-    deps.writeDiagnostic(`hand push: ${read.error.message}`);
-    return EXIT_ERROR;
-  }
-  reportUnparsed({ deps, unparsed: read.value.unparsed, verb: "hand push" });
+  reportUnparsed({ deps, unparsed: read.unparsed, verb: "hand push" });
   // Either store down is the pass's refusal before anything is sent (`./pushAwake.ts`).
-  const inputs = await pushPassInputs({ deps, home: resolvedHome, nowIso, steps: read.value.steps });
+  const inputs = await pushPassInputs({ deps, home: resolvedHome, nowIso, steps: read.steps });
   if (inputs.isErr()) {
     deps.writeDiagnostic(`hand push: ${inputs.error.message}`);
     return EXIT_ERROR;
@@ -209,18 +170,52 @@ async function pushPass({
   const delivery = decision.send
     ? await deliver({ decision, deps, home: resolvedHome, steps })
     : { line: "nothing new", posted: false };
-  // An arrival the owner was never actually shown must NOT enter the ledger: `before` is "what the owner has been told
-  // about", so recording a failed banner would retire that subject silently and the owner would never hear about it
-  // again. A pass that only cleared members still records — nothing was owed to the owner there.
-  if (decision.record && (delivery.posted || !decision.send)) {
-    const row = { atIso: nowIso, outstanding: outstanding.map((subject) => subject.id), sent: delivery.posted };
-    const recorded = await deps.pushLedger.record({ home: resolvedHome, row });
-    if (recorded.isErr()) {
-      deps.writeDiagnostic(`hand push: ${recorded.error.message}`);
-      return EXIT_ERROR;
-    }
+  if (!(await recordPass({ decision, delivery, deps, home: resolvedHome, nowIso, outstanding }))) {
+    return EXIT_ERROR;
   }
   return faulted({ code: report({ decision, delivery, deps, values }) });
+}
+
+/**
+ * Record what the owner has now been told about, when the decision asks for a record and nothing owed went unshown.
+ *
+ * An arrival the owner was never actually shown must NOT enter the ledger: `before` is "what the owner has been told
+ * about", so recording a failed banner would retire that subject silently and the owner would never hear about it
+ * again. A pass that only cleared members still records — nothing was owed to the owner there.
+ *
+ * @param decision what the lane decided
+ * @param delivery whether the banner posted
+ * @param outstanding every subject outstanding on the owner this pass
+ * @param home the state home the push ledger belongs to
+ * @param nowIso the instant the row is stamped with
+ * @param deps the verb's seams, the push lane's memory among them
+ * @returns false once a row that should have been written was refused, and said
+ */
+async function recordPass({
+  decision,
+  delivery,
+  outstanding,
+  home,
+  nowIso,
+  deps,
+}: {
+  decision: ReturnType<typeof decidePush>;
+  delivery: PushDelivery;
+  outstanding: readonly PushSubject[];
+  home: string;
+  nowIso: string;
+  deps: HandDeps;
+}): Promise<boolean> {
+  if (!decision.record || (decision.send && !delivery.posted)) {
+    return true;
+  }
+  const row = { atIso: nowIso, outstanding: outstanding.map((subject) => subject.id), sent: delivery.posted };
+  const recorded = await deps.pushLedger.record({ home, row });
+  if (recorded.isErr()) {
+    deps.writeDiagnostic(`hand push: ${recorded.error.message}`);
+    return false;
+  }
+  return true;
 }
 
 /**

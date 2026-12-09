@@ -15,6 +15,7 @@ import type { AskIdentity } from "../../../live/ask/identity.js";
 import { CURRENT_VERDICT_FILE } from "../../../live/turn/checkpoint.js";
 import { LOOP_BREAKAGE_FILE, recordLoopBreakage } from "../../../live/turn/loopBreakage.js";
 import type { ReviewRecord } from "../../../live/turn/review.js";
+import { ingestWaitingVerdict } from "../../../live/turn/reviewDrop.js";
 import {
   lateReviewerVerdictBreakage,
   lateVerdictArchiveInstant,
@@ -28,12 +29,7 @@ import {
   REVIEW_ROUND_CAP,
   roundCapBreakage,
 } from "../../../live/turn/reviewRounds.js";
-import {
-  ingestWaitingVerdict,
-  linkVerdictArchive,
-  type ReviewStores,
-  readReviewRecord,
-} from "../../../live/turn/reviewStore.js";
+import { linkVerdictArchive, type ReviewStores, readReviewRecord } from "../../../live/turn/reviewStore.js";
 import { askKeyOf } from "../../../live/turn/turnRecordStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 

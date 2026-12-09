@@ -25,7 +25,7 @@ import {
   type SeatIdentity,
 } from "../../../sessions/parkSeat.js";
 import type { VisibleSessionHost } from "../../../supervisor/session.js";
-import type { CloseDoneDeps } from "./closeDone.js";
+import type { CloseDoneDeps } from "./closeDoneDeps.js";
 
 /** A run seat with no done evidence, live in cmux. */
 export type ParkCandidate = CloseDonePlanItem & { readonly kind: "park-candidate" };

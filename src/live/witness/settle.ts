@@ -15,9 +15,9 @@
  */
 import { err, ok, type Result } from "#lib/result.js";
 import { witnessCloseTargetOf } from "./close.js";
-import { type WitnessSettleError, WitnessSettleErrors } from "./errors.js";
 import { foldWitnessJournal, planWitnessSettlement } from "./journal.js";
 import type { WitnessJournalDeps } from "./session.js";
+import { type WitnessSettleError, WitnessSettleErrors } from "./settleErrors.js";
 import type { WitnessDispatchedEvent, WitnessSelector, WitnessSettledEvent, WitnessSettleOutcome } from "./types.js";
 
 /** Which witness a settle ends, how it ended, and what the ending rests on. */

@@ -10,7 +10,7 @@ import { closeForceDecision } from "../../../sessions/closeForce.js";
 import { judgeScreen } from "../../../sessions/screenVerdict.js";
 import { appendSessionEvent } from "../../../sessions/sessionStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
-import type { CloseDoneDeps } from "./closeDone.js";
+import type { CloseDoneDeps } from "./closeDoneDeps.js";
 import { closeRecordingChair, type KeepAliveSweep, keepAliveSeatVerdict } from "./closeDoneKeepAlive.js";
 import { parkCandidate } from "./closeDonePark.js";
 

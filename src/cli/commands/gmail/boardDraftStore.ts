@@ -186,6 +186,140 @@ export function boardDraftClaimDomainSeams(): BoardDraftClaimSeams {
   return { decodeStored: decodeClaim, errors: boardDraftErrors(), readImport: readBoardDraftClaimImport };
 }
 
+/** The claim register's operations, as every claim helper below is handed them. */
+type ClaimOperations = KeyedRegisterOperations<BoardDraftClaimRecord, GmailBoardDraftError>;
+/** The receipt register's operations, as the receipt helper below is handed them. */
+type ReceiptOperations = KeyedRegisterOperations<BoardDraftReceipt, GmailBoardDraftError>;
+
+/**
+ * Take the claim, or answer who holds it: a create-once insert, and on a clash the holder read back.
+ *
+ * @param claims the claim register's operations
+ * @param request the press's home, mail, claim id and process
+ * @returns `taken`, `held` naming the holder, or the register's failure
+ */
+async function takeClaim({
+  claims,
+  request,
+}: {
+  claims: ClaimOperations;
+  request: Parameters<BoardDraftPort["claim"]>[0];
+}): ReturnType<BoardDraftPort["claim"]> {
+  const { home, slug, digest, claimId, pid } = request;
+  const key = keyOf({ digest, slug });
+  const inserted = await claims.insertIfAbsent({ document: { claimId, pid }, home, key });
+  if (inserted.isOk()) {
+    return ok({ kind: "taken" as const });
+  }
+  if (inserted.error.code !== "BOARD_DRAFT_ROW_EXISTS") {
+    return err(inserted.error);
+  }
+  const holder = await claims.get({ home, key });
+  if (holder.isErr()) {
+    return err(holder.error);
+  }
+  if (holder.value === undefined) {
+    // Released between this press's insert and its read: it neither holds the claim nor may assume it is free.
+    return err(GmailBoardDraftErrors.claimRevisionConflict({ key }));
+  }
+  return ok({ holder: holder.value.document, kind: "held" as const });
+}
+
+/**
+ * Delete a claim whose holder is not alive, refusing while the holder's pid is.
+ *
+ * @param claims the claim register's operations
+ * @param request the home, the mail and the liveness probe
+ * @returns ok once no abandoned claim remains, `IN_FLIGHT` while its holder lives
+ */
+async function clearAbandonedClaim({
+  claims,
+  request,
+}: {
+  claims: ClaimOperations;
+  request: Parameters<BoardDraftPort["clearAbandoned"]>[0];
+}): ReturnType<BoardDraftPort["clearAbandoned"]> {
+  const { home, slug, digest, pidAlive } = request;
+  const key = keyOf({ digest, slug });
+  const held = await claims.get({ home, key });
+  if (held.isErr()) {
+    return err(held.error);
+  }
+  if (held.value === undefined) {
+    return ok(undefined);
+  }
+  const { pid } = held.value.document;
+  if (pid !== null && pidAlive({ pid })) {
+    return err(GmailBoardDraftErrors.inFlight({ digest, pid, slug }));
+  }
+  return claims.compareAndDelete({ expectedRevision: held.value.revision, home, key });
+}
+
+/**
+ * Record that this mail became a draft; a receipt already there is `ALREADY_DRAFTED`, naming the earlier draft.
+ *
+ * @param receipts the receipt register's operations
+ * @param request the home and the receipt to record
+ * @returns ok once recorded, `ALREADY_DRAFTED` when an earlier press recorded one
+ */
+async function recordOneReceipt({
+  receipts,
+  request,
+}: {
+  receipts: ReceiptOperations;
+  request: Parameters<BoardDraftPort["recordReceipt"]>[0];
+}): ReturnType<BoardDraftPort["recordReceipt"]> {
+  const { home, receipt } = request;
+  const key = keyOf({ digest: receipt.digest, slug: receipt.slug });
+  const inserted = await receipts.insertIfAbsent({ document: receipt, home, key });
+  if (inserted.isOk()) {
+    return ok(undefined);
+  }
+  if (inserted.error.code !== "BOARD_DRAFT_ROW_EXISTS") {
+    return err(inserted.error);
+  }
+  const earlier = await receipts.get({ home, key });
+  if (earlier.isErr()) {
+    return err(earlier.error);
+  }
+  if (earlier.value === undefined) {
+    return err(GmailBoardDraftErrors.claimRevisionConflict({ key }));
+  }
+  return err(
+    GmailBoardDraftErrors.alreadyDrafted({
+      digest: receipt.digest,
+      draftId: earlier.value.document.draftId,
+      slug: receipt.slug,
+    }),
+  );
+}
+
+/**
+ * Release this press's own claim — a compare-and-delete on its id; a claim already gone, or another press's, stays.
+ *
+ * @param claims the claim register's operations
+ * @param request the home, the mail and the press's own claim id
+ * @returns ok once this press holds no claim on the mail
+ */
+async function releaseOwnClaim({
+  claims,
+  request,
+}: {
+  claims: ClaimOperations;
+  request: Parameters<BoardDraftPort["release"]>[0];
+}): ReturnType<BoardDraftPort["release"]> {
+  const { home, slug, digest, claimId } = request;
+  const key = keyOf({ digest, slug });
+  const held = await claims.get({ home, key });
+  if (held.isErr()) {
+    return err(held.error);
+  }
+  if (held.value === undefined || held.value.document.claimId !== claimId) {
+    return ok(undefined);
+  }
+  return claims.compareAndDelete({ expectedRevision: held.value.revision, home, key });
+}
+
 /**
  * The port over whichever register operations it is handed — production's or a unit test's in-memory ones.
  *
@@ -197,81 +331,16 @@ export function boardDraftPortOver({
   receipts,
   claims,
 }: {
-  receipts: KeyedRegisterOperations<BoardDraftReceipt, GmailBoardDraftError>;
-  claims: KeyedRegisterOperations<BoardDraftClaimRecord, GmailBoardDraftError>;
+  receipts: ReceiptOperations;
+  claims: ClaimOperations;
 }): BoardDraftPort {
   return {
-    claim: async ({ home, slug, digest, claimId, pid }) => {
-      const key = keyOf({ digest, slug });
-      const inserted = await claims.insertIfAbsent({ document: { claimId, pid }, home, key });
-      if (inserted.isOk()) {
-        return ok({ kind: "taken" as const });
-      }
-      if (inserted.error.code !== "BOARD_DRAFT_ROW_EXISTS") {
-        return err(inserted.error);
-      }
-      const holder = await claims.get({ home, key });
-      if (holder.isErr()) {
-        return err(holder.error);
-      }
-      if (holder.value === undefined) {
-        // Released between this press's insert and its read: it neither holds the claim nor may assume it is free.
-        return err(GmailBoardDraftErrors.claimRevisionConflict({ key }));
-      }
-      return ok({ holder: holder.value.document, kind: "held" as const });
-    },
-    clearAbandoned: async ({ home, slug, digest, pidAlive }) => {
-      const key = keyOf({ digest, slug });
-      const held = await claims.get({ home, key });
-      if (held.isErr()) {
-        return err(held.error);
-      }
-      if (held.value === undefined) {
-        return ok(undefined);
-      }
-      const { pid } = held.value.document;
-      if (pid !== null && pidAlive({ pid })) {
-        return err(GmailBoardDraftErrors.inFlight({ digest, pid, slug }));
-      }
-      return claims.compareAndDelete({ expectedRevision: held.value.revision, home, key });
-    },
+    claim: (request) => takeClaim({ claims, request }),
+    clearAbandoned: (request) => clearAbandonedClaim({ claims, request }),
     receipt: async ({ home, slug, digest }) =>
       (await receipts.get({ home, key: keyOf({ digest, slug }) })).map((row) => row?.document),
-    recordReceipt: async ({ home, receipt }) => {
-      const key = keyOf({ digest: receipt.digest, slug: receipt.slug });
-      const inserted = await receipts.insertIfAbsent({ document: receipt, home, key });
-      if (inserted.isOk()) {
-        return ok(undefined);
-      }
-      if (inserted.error.code !== "BOARD_DRAFT_ROW_EXISTS") {
-        return err(inserted.error);
-      }
-      const earlier = await receipts.get({ home, key });
-      if (earlier.isErr()) {
-        return err(earlier.error);
-      }
-      if (earlier.value === undefined) {
-        return err(GmailBoardDraftErrors.claimRevisionConflict({ key }));
-      }
-      return err(
-        GmailBoardDraftErrors.alreadyDrafted({
-          digest: receipt.digest,
-          draftId: earlier.value.document.draftId,
-          slug: receipt.slug,
-        }),
-      );
-    },
-    release: async ({ home, slug, digest, claimId }) => {
-      const key = keyOf({ digest, slug });
-      const held = await claims.get({ home, key });
-      if (held.isErr()) {
-        return err(held.error);
-      }
-      if (held.value === undefined || held.value.document.claimId !== claimId) {
-        return ok(undefined);
-      }
-      return claims.compareAndDelete({ expectedRevision: held.value.revision, home, key });
-    },
+    recordReceipt: (request) => recordOneReceipt({ receipts, request }),
+    release: (request) => releaseOwnClaim({ claims, request }),
   };
 }
 

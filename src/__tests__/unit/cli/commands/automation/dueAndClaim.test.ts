@@ -181,6 +181,11 @@ async function storedRuns(): Promise<RecipeDefinitionRuns> {
   return unwrap(await readRecipeDefinitionRuns({ definitionRuns: store.definitionRuns, home }));
 }
 
+/** The ledger's attempt on one firing, as this test's recipe store holds it, or `null` when it holds none. */
+async function storedAttempt({ recipeId, slotIso }: { recipeId: string; slotIso: string }) {
+  return unwrap(await readSlotAttempt({ home, recipeId, slotAttempts: store.slotAttempts, slotIso }));
+}
+
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
@@ -421,14 +426,7 @@ describe("recipe claim", () => {
       deps: deps(),
       options: { claimedBy: "supervisor-tick", home, kind: "claim", recipeId: "nightly-digest" },
     });
-    const stored = unwrap(
-      await readSlotAttempt({
-        slotAttempts: store.slotAttempts,
-        home,
-        recipeId: "nightly-digest",
-        slotIso: "2026-09-08T12:00:00.000Z",
-      }),
-    )!;
+    const stored = (await storedAttempt({ recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" }))!;
     expect(stored.holderPid).toBe(null);
 
     lines = [];
@@ -484,16 +482,7 @@ describe("recipe claim", () => {
     });
     expect(released).toBe(0);
     expect(lines[0]).toBe("recipe nightly-digest · slot 2026-09-08T12:00:00.000Z RELEASED · nothing settled");
-    expect(
-      unwrap(
-        await readSlotAttempt({
-          slotAttempts: store.slotAttempts,
-          home,
-          recipeId: "nightly-digest",
-          slotIso: "2026-09-08T12:00:00.000Z",
-        }),
-      ),
-    ).toBe(null);
+    expect(await storedAttempt({ recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" })).toBe(null);
   });
 
   it("settles the firing and stamps it in one write, so it is not immediately due again", async () => {
@@ -599,16 +588,7 @@ describe("recipe claim", () => {
       });
       expect(blocked).toBe(1);
       expect(diagnostics[0]).toContain("could not be written");
-      expect(
-        unwrap(
-          await readSlotAttempt({
-            slotAttempts: store.slotAttempts,
-            home,
-            recipeId: "nightly-digest",
-            slotIso: "2026-09-08T12:00:00.000Z",
-          }),
-        ),
-      ).toBe(null);
+      expect(await storedAttempt({ recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" })).toBe(null);
     } finally {
       unwrap(held).release();
     }
@@ -624,14 +604,7 @@ describe("recipe claim", () => {
       deps: deps(),
       options: { claimedBy: "tick-b", home, kind: "claim", recipeId: "nightly-digest" },
     });
-    const stored = unwrap(
-      await readSlotAttempt({
-        slotAttempts: store.slotAttempts,
-        home,
-        recipeId: "nightly-digest",
-        slotIso: "2026-09-08T12:00:00.000Z",
-      }),
-    );
+    const stored = await storedAttempt({ recipeId: "nightly-digest", slotIso: "2026-09-08T12:00:00.000Z" });
     expect(stored!.holder).toBe("tick-a");
     expect(stored!.attempt).toBe(1);
   });

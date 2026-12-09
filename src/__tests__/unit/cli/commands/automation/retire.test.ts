@@ -11,8 +11,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { operationLockPath } from "../../../../../admit/operationLockPath.js";
 import { registerStandingRows } from "../../../../../cli/commands/automation/registerStanding.js";
-import { type RetireDeps, retireAutomation, wholeRecordText } from "../../../../../cli/commands/automation/retire.js";
+import { type RetireDeps, retireAutomation } from "../../../../../cli/commands/automation/retire.js";
 import { parseRetireArgs } from "../../../../../cli/commands/automation/retireArgs.js";
+import { wholeRecordText } from "../../../../../cli/commands/automation/retireWord.js";
 import type { RawWords } from "../../../../../handover/hisWordsResolve.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../../../live/automation/failureHoldStore.js";

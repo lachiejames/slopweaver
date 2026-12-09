@@ -92,6 +92,35 @@ export async function runTurnIgnore(argv: readonly string[]): Promise<number> {
 }
 
 /**
+ * The three flags an ignore cannot run without, with every missing one named in one pass and the usage printed.
+ *
+ * @param values the parsed flag values
+ * @returns the channel, message ts and reason, or `undefined` once the refusal was printed
+ */
+function requiredIgnoreFlags({
+  values,
+}: {
+  values: Readonly<Record<string, string | boolean>>;
+}): { readonly channel: string; readonly messageTs: string; readonly reason: string } | undefined {
+  const channel = str({ key: "channel", values });
+  const messageTs = str({ key: "message-ts", values });
+  const reason = str({ key: "reason", values });
+  const missing = [
+    channel === undefined ? "--channel" : undefined,
+    messageTs === undefined ? "--message-ts" : undefined,
+    reason === undefined ? "--reason" : undefined,
+  ].filter((flag): flag is string => flag !== undefined);
+  if (channel === undefined || messageTs === undefined || reason === undefined || missing.length > 0) {
+    for (const flag of missing) {
+      logger.error({ msg: `${flag} is required` });
+    }
+    logger.error({ msg: TURN_IGNORE_USAGE });
+    return undefined;
+  }
+  return { channel, messageTs, reason };
+}
+
+/**
  * Run the ignore verb over injected ask ledgers, so a test reaches no store.
  *
  * @param argv the FULL process argv, as {@link runTurnIgnore} receives it
@@ -119,21 +148,11 @@ export async function runTurnIgnoreWith({
     return EXIT_USAGE;
   }
   const values = parsed.value.values;
-  const channel = str({ key: "channel", values });
-  const messageTs = str({ key: "message-ts", values });
-  const reason = str({ key: "reason", values });
-  const missing = [
-    channel === undefined ? "--channel" : undefined,
-    messageTs === undefined ? "--message-ts" : undefined,
-    reason === undefined ? "--reason" : undefined,
-  ].filter((flag): flag is string => flag !== undefined);
-  if (channel === undefined || messageTs === undefined || reason === undefined || missing.length > 0) {
-    for (const flag of missing) {
-      logger.error({ msg: `${flag} is required` });
-    }
-    logger.error({ msg: TURN_IGNORE_USAGE });
+  const required = requiredIgnoreFlags({ values });
+  if (required === undefined) {
     return EXIT_USAGE;
   }
+  const { channel, messageTs, reason } = required;
   const home = resolveHome({ named: str({ key: "home", values }) });
   if (values["remove"] === true) {
     return liftIgnore({ channel, home, ignoredAsks: askLedgers.ignoredAsks, messageTs, reason });

@@ -17,7 +17,7 @@ import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { writeFileAtomic } from "../../../lib/writeAtomic.js";
 import type { AskIdentity } from "../../ask/identity.js";
 import type { TurnRecordPorts } from "../ports.js";
-import { ingestWaitingVerdict } from "../reviewStore.js";
+import { ingestWaitingVerdict } from "../reviewDrop.js";
 import type { TurnRecordError } from "../turnRecordErrors.js";
 import { retiredTurnLayout } from "../turnRecordHomeImport.js";
 import { askKeyOf } from "../turnRecordStore.js";

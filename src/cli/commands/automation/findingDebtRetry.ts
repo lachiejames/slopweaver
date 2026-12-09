@@ -27,7 +27,7 @@ import { ownerHeldFailures } from "../../../live/automation/ownerHeldFailures.js
 import { readAutomationRetirements, retiredRecipeIds } from "../../../live/automation/retirementStore.js";
 import type { RecipeSlotAttemptPort } from "../../../live/automation/slotAttemptPort.js";
 import type { RecipeRunDueDeps, RowOutcome } from "./rowRunners.js";
-import { seatGiveBacks } from "./runDueAttempt.js";
+import { seatGiveBacks } from "./seatGiveBack.js";
 import { type FailureHoldDeps, registerFinding } from "./slotFailureHold.js";
 import type { SlotRunDeps } from "./slotRun.js";
 

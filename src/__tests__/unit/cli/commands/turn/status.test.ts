@@ -15,10 +15,9 @@ import {
   runTurnStatus,
   runTurnStatusWith,
   turnStatusCommand,
-  turnStatusPlan,
-  turnStatusTierFromFlag,
 } from "../../../../../cli/commands/turn/status.js";
 import { statusDeclaration, statusPushEvents } from "../../../../../cli/commands/turn/statusDeclaration.js";
+import { turnStatusPlan, turnStatusTierFromFlag } from "../../../../../cli/commands/turn/statusFrame.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { turnManifest } from "../../../../../cli/manifests/turn.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";

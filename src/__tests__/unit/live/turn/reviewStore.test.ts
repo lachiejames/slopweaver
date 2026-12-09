@@ -14,17 +14,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { parseSupersededVerdictName } from "../../../../live/turn/checkpoint.js";
 import type { ReviewRecord } from "../../../../live/turn/review.js";
+import { claimVerdictFile, restoreClaimedVerdict, reviewPaths } from "../../../../live/turn/reviewDrop.js";
 import {
   archiveVerdictFile,
-  claimVerdictFile,
   linkVerdictArchive,
   markReviewerReleased,
   previousAnswerChanges,
   readReviewRecord,
   readReviewRecordState,
   readVerdictFile,
-  restoreClaimedVerdict,
-  reviewPaths,
   supersededVerdictName,
   writeReview,
   writeReviewedAnswer,

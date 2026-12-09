@@ -27,14 +27,13 @@ import type { FleetAttemptOutcome } from "../../../../../fleet/resumePlan.js";
 import { resumeFinishLine } from "../../../../../fleet/resumeShell.js";
 import { appendRunEvent, readRunJournal, runJournalPath } from "../../../../../handover/runStore.js";
 import { err, ok, type Result, unwrap } from "../../../../../lib/result.js";
-import { appendAskLifecycleEvent } from "../../../../../live/ask/store.js";
 import { type CloseDoneOutcome, renderCloseDoneSummary } from "../../../../../sessions/closeDoneOutcome.js";
 import type { SessionRecord } from "../../../../../sessions/liveSessions.js";
 import { appendSessionEvent, readSessionLogText } from "../../../../../sessions/sessionStore.js";
+import { recordAsks } from "./closeDoneAsks.js";
 import { fakeClient, fakeResidue, LAUNCHD } from "./closeDoneFakeCmux.js";
 import {
   argv,
-  asksOf,
   CLAUDE_IDLE,
   deps,
   errorOf,
@@ -425,14 +424,11 @@ const LOOP_CWD = "/w/.claude/worktrees/live-loop";
 
 /** Record the ask as captured and then answered — the turn is over on the lifecycle log. */
 async function answeredAsk({ home: stateHome }: { home: string }): Promise<void> {
-  await appendAskLifecycleEvent({
-    asks: asksOf({ home: stateHome }),
-    event: { ...ASK, kind: "captured", surface: "channel", tsIso: SPAWNED_AT, userId: "U0AAA" },
-    home: stateHome,
-  });
-  await appendAskLifecycleEvent({
-    asks: asksOf({ home: stateHome }),
-    event: { ...ASK, answerTs: "1789046999.1", kind: "answered", tsIso: "2026-09-03T09:00:00.000Z" },
+  await recordAsks({
+    events: [
+      { ...ASK, kind: "captured", surface: "channel", tsIso: SPAWNED_AT, userId: "U0AAA" },
+      { ...ASK, answerTs: "1789046999.1", kind: "answered", tsIso: "2026-09-03T09:00:00.000Z" },
+    ],
     home: stateHome,
   });
 }
@@ -550,9 +546,8 @@ describe("closeDoneWithClient over the bot loop's dispatch children", () => {
 
   it("keeps a reviewer whose ask has not ended", async () => {
     const fixture = home();
-    await appendAskLifecycleEvent({
-      asks: asksOf({ home: fixture.home }),
-      event: { ...ASK, kind: "captured", surface: "channel", tsIso: SPAWNED_AT, userId: "U0AAA" },
+    await recordAsks({
+      events: [{ ...ASK, kind: "captured", surface: "channel", tsIso: SPAWNED_AT, userId: "U0AAA" }],
       home: fixture.home,
     });
     spawnChild({ home: fixture.home, sessionKey: REVIEW_KEY, workspaceRef: "workspace:71" });

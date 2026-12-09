@@ -17,10 +17,10 @@ import { githubWritePrivacy } from "../../../outbound/github/writePrivacy.js";
 import { measureRequiredBaseFreshness, productionBaseFreshnessRunDeps } from "./baseFreshnessRun.js";
 import { resolveCommitSha } from "./gitAncestry.js";
 import { productionMergeHoldDeps, publishHoldEvent } from "./holdDeps.js";
-import { releaseHeldPullRequest } from "./holdRun.js";
 import { productionProbePostMergeDocsBudget } from "./mergeAdminProbe.js";
 import type { GithubAdminMergeDeps } from "./mergeAdminTypes.js";
 import { productionGithubPushDeps } from "./pushRun.js";
+import { releaseHeldPullRequest } from "./releaseRun.js";
 import { productionWalkthroughStepDeps } from "./walkthroughStepDeps.js";
 
 /**

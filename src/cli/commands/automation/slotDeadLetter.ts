@@ -192,14 +192,46 @@ async function retireDeadSlot({
     reason,
     slotIso,
   });
-  // The cause rides the run stamp too, worded exactly as the Automations page words a dead firing it can still
-  // read, so it outlives the ledger row it was settled from.
-  const failureCause = `${reason}: ${firingReason({ detail, recipeId: definition.recipeId })}`;
+  await stampDeadFiring({ deps, detail, home, nowIso, reason, recipeId: definition.recipeId, slotIso });
+  return held;
+}
+
+/**
+ * Stamp the watermark past a retired firing so the schedule moves on, carrying its cause — worded exactly as the
+ * Automations page words a dead firing it can still read, so it outlives the ledger row it was settled from. A stamp
+ * that does not persist is said and left: the next take reads the retired firing as settled.
+ *
+ * @param deps the injected edges
+ * @param detail what a reader needs in order to go and look
+ * @param home the state home the runs register lives under
+ * @param nowIso the instant of the retirement
+ * @param reason why the firing will never succeed
+ * @param recipeId the row whose firing died
+ * @param slotIso the firing the watermark moves past
+ */
+async function stampDeadFiring({
+  deps,
+  detail,
+  home,
+  nowIso,
+  reason,
+  recipeId,
+  slotIso,
+}: {
+  deps: DeadLetterDeps;
+  detail: string;
+  home: string;
+  nowIso: string;
+  reason: RecipeSlotDeathReason;
+  recipeId: string;
+  slotIso: string;
+}): Promise<void> {
+  const failureCause = `${reason}: ${firingReason({ detail, recipeId })}`;
   const stamped = await recordRecipeDefinitionRun({
     definitionRuns: deps.recipe.definitionRuns,
     home,
     nowIso,
-    recipeId: definition.recipeId,
+    recipeId,
     run: { exitCode: 1, failureCause, failureSlotIso: slotIso, lastRunAtIso: nowIso, watermarkIso: slotIso },
   });
   if (stamped.isErr()) {
@@ -207,7 +239,6 @@ async function retireDeadSlot({
       deps.writeDiagnostic(problem);
     });
   }
-  return held;
 }
 
 /**

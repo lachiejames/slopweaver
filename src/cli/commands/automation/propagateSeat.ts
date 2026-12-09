@@ -184,6 +184,35 @@ export async function passSessionOf({
 }
 
 /**
+ * A batch writer whose every save is one compare-and-set pinned to the revision the previous save left, starting
+ * from the caller's read. Never retried: a conflict under the batch lock means another vintage wrote.
+ *
+ * @param propagation the propagation registers
+ * @param home the state home
+ * @param revision the revision the caller read the batch at
+ * @returns a writer answering `undefined` once saved, or the refusal's message
+ */
+function revisionPinnedBatchWriter({
+  propagation,
+  home,
+  revision,
+}: {
+  readonly propagation: PropagationPort;
+  readonly home: string;
+  readonly revision: number;
+}): (request: { readonly batch: PropagationBatch }) => Promise<string | undefined> {
+  let at = revision;
+  return async ({ batch }) => {
+    const saved = await propagation.writeActiveBatch({ batch, expectedRevision: at, home });
+    if (saved.isErr()) {
+      return saved.error.message;
+    }
+    at = saved.value;
+    return undefined;
+  };
+}
+
+/**
  * Open the batch's session if it has none, or a fresh one if its seat's workspace is gone. Call holding the batch lock.
  *
  * Every save is one compare-and-set pinned to the revision the previous save (or the caller's read) left, never
@@ -215,19 +244,7 @@ export async function seatIfNeeded({
   readonly nowIso: string;
   readonly deps: { readonly mintId: () => string; readonly seatEdges: PassSeatEdges };
 }): Promise<SeatReport> {
-  let at = revision;
-  const writeActiveBatch = async ({
-    batch: next,
-  }: {
-    readonly batch: PropagationBatch;
-  }): Promise<string | undefined> => {
-    const saved = await propagation.writeActiveBatch({ batch: next, expectedRevision: at, home });
-    if (saved.isErr()) {
-      return saved.error.message;
-    }
-    at = saved.value;
-    return undefined;
-  };
+  const writeActiveBatch = revisionPinnedBatchWriter({ home, propagation, revision });
   const session = await passSessionOf({ batch, edges: deps.seatEdges });
   const need = seatNeed({ batch, batchId: deps.mintId(), nowIso, session });
   if (need.kind === "seated") {

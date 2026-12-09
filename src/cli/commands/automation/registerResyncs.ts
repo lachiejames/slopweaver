@@ -214,26 +214,49 @@ export async function runRegisterResyncs({
     return EXIT_ERROR;
   }
 
-  let refused: readonly RefusedWrite[] = [];
-  if (!dryRun) {
-    const applied = await applyResyncRegistration({
-      definitions: recipe.definitions,
-      home,
-      nowIso: new Date().toISOString(),
-      plan: plan.value,
-      resyncOwned: recipe.resyncOwned,
-      retirements: recipe.retirements,
+  const applied = await applyUnlessDryRun({ dryRun, home, plan: plan.value, recipe });
+  if (applied.isErr()) {
+    applied.error.forEach((line) => {
+      deps.writeDiagnostic(line);
     });
-    if (applied.isErr()) {
-      applied.error.forEach((line) => {
-        deps.writeDiagnostic(line);
-      });
-      return EXIT_ERROR;
-    }
-    refused = applied.value.refused;
+    return EXIT_ERROR;
   }
   const planned = reportPlan({ deps, dryRun, json, plan: plan.value, problems: roster.problems });
-  return reportRefusals({ deps, planned, refused });
+  return reportRefusals({ deps, planned, refused: applied.value });
+}
+
+/**
+ * Write the plan, unless this is a dry run — which writes nothing and so has nothing refused.
+ *
+ * @param plan the plan just decided
+ * @param dryRun whether the effects are withheld
+ * @param home the state home the registers belong to
+ * @param recipe the registers the writer updates
+ * @returns the rows the writer declined to touch, or every line saying why the write failed
+ */
+async function applyUnlessDryRun({
+  dryRun,
+  home,
+  plan,
+  recipe,
+}: {
+  readonly dryRun: boolean;
+  readonly home: string;
+  readonly plan: RegistrationPlan;
+  readonly recipe: RegisterResyncsDeps["recipe"];
+}): Promise<Result<readonly RefusedWrite[]>> {
+  if (dryRun) {
+    return ok([]);
+  }
+  const applied = await applyResyncRegistration({
+    definitions: recipe.definitions,
+    home,
+    nowIso: new Date().toISOString(),
+    plan,
+    resyncOwned: recipe.resyncOwned,
+    retirements: recipe.retirements,
+  });
+  return applied.map((value) => value.refused);
 }
 
 /** The plan for this roster over what the definitions register holds now, refused rows included. */

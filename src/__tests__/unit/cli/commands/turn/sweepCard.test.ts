@@ -8,13 +8,12 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { attemptChecklistAdvance, liveChecklistUpdatePlan } from "../../../../../cli/commands/turn/sweepCard.js";
 import {
-  attemptChecklistAdvance,
   cardStaleSweepLine,
-  liveChecklistUpdatePlan,
   tickerMissingClause,
   tickerRunning,
-} from "../../../../../cli/commands/turn/sweepCard.js";
+} from "../../../../../cli/commands/turn/sweepCardStale.js";
 import { type AskLifecycleEvent, type CapturedEvent, foldAskLifecycle } from "../../../../../live/ask/lifecycle.js";
 import { liveLineOf } from "../../../../../live/turn/progressCard.js";
 

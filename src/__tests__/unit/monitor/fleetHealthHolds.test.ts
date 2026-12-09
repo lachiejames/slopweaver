@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { unwrap } from "../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../live/automation/definition.js";
 import { placeFailureHold } from "../../../live/automation/failureHoldStore.js";
-import { failureHolds } from "../../../monitor/fleetHealthSource.js";
+import { failureHolds } from "../../../monitor/fleetHealthFateReads.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { memoryRecipeStorePorts } from "../../recipeStorePortsFake.js";
 

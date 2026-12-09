@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { RecipeCommandErrors } from "../../../../../cli/commands/automation/errors.js";
 import {
-  corpusSyncToPropagate,
   parseRecipeResyncArgs,
   type RecipeResyncDeps,
   resyncRosterLine,
   runRecipeResync,
 } from "../../../../../cli/commands/automation/resync.js";
+import { corpusSyncToPropagate } from "../../../../../cli/commands/automation/resyncRecord.js";
 import { EXIT_DEFERRED } from "../../../../../cli/exitCodes.js";
 import type { ChatgptArchiveDeps } from "../../../../../corpus/chatgpt/archive.js";
 import { ChatgptExportErrors } from "../../../../../corpus/chatgpt/errors.js";

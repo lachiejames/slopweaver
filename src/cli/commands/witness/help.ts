@@ -31,7 +31,7 @@ import { resolveHome } from "../../optionParsers.js";
 import { liveHighStakesDeps } from "../slack/highStakesRead.js";
 import { turnBriefHighStakesRefusals } from "../turn/briefHighStakes.js";
 import { parseWitnessHelpArgs, VERB_ARG_OFFSET } from "./args.js";
-import { productionWitnessHelpDeps } from "./deps.js";
+import { productionWitnessHelpDeps } from "./helpDeps.js";
 import { WITNESS_HELP_USAGE } from "./usage.js";
 
 /**

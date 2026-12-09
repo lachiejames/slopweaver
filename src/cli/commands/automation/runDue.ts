@@ -290,6 +290,33 @@ function reportEmptyTick({
 }
 
 /**
+ * Load the tick's roster with retirements lifted, saying every row the store rejected as it goes.
+ *
+ * @param deps the injected edges
+ * @param home the state home whose definitions to load
+ * @returns the roster, or the store's refusal
+ */
+async function loadTickRoster({
+  deps,
+  home,
+}: {
+  deps: RecipeRunDueDeps;
+  home: string;
+}): ReturnType<typeof loadLiftedRecipeDefinitions> {
+  const lifted = await loadLiftedRecipeDefinitions({
+    definitions: deps.recipe.definitions,
+    home,
+    retirements: deps.recipe.retirements,
+  });
+  if (lifted.isOk()) {
+    lifted.value.rejected.forEach((rejection) => {
+      deps.writeDiagnostic(`recipe ${rejection.file} · REJECTED · ${rejection.error.message}`);
+    });
+  }
+  return lifted;
+}
+
+/**
  * One whole tick over one home: load the store, narrow it, and hand the survivors to {@link runSelection}.
  *
  * @param deps the injected edges
@@ -323,29 +350,18 @@ async function tickOnce({
   recipeId: string | null;
   signalTrap: RunDueSignalTrap;
 }): Promise<number> {
-  const lifted = await loadLiftedRecipeDefinitions({
-    definitions: deps.recipe.definitions,
-    home,
-    retirements: deps.recipe.retirements,
-  });
+  const lifted = await loadTickRoster({ deps, home });
   if (lifted.isErr()) {
     // No roster at all, so nothing is judged, run or stamped: every row is still due on the next tick.
     deps.writeDiagnostic(`automation run-due · the definitions could not be read — ${lifted.error.message}`);
     return EXIT_ERROR;
   }
   const roster = lifted.value;
-  roster.rejected.forEach((rejection) => {
-    deps.writeDiagnostic(`recipe ${rejection.file} · REJECTED · ${rejection.error.message}`);
-  });
 
   const selection = selectRecipeRows({ definitions: roster.definitions, recipeId });
   const unknownRecipeId = selection.unknownRecipeId;
   if (unknownRecipeId !== null) {
-    refuseUnknownRecipe({
-      deps,
-      parsed: roster.definitions.length,
-      unknownRecipeId,
-    });
+    refuseUnknownRecipe({ deps, parsed: roster.definitions.length, unknownRecipeId });
     return EXIT_USAGE;
   }
 

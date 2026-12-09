@@ -142,18 +142,7 @@ export async function runMetricsPushRow({
     metricsPushProduceArgv({ home, payloadPath: payloadPath.value, plan: plan.value, slotIso }),
   );
   if (produced.exitCode !== EXIT_OK) {
-    return {
-      ...base,
-      exitCode: metricsPushSettleCode({ exit: produced.exitCode }),
-      failed: true,
-      line: appendVerbFailureWhy({
-        diagnostics: produced.diagnostics,
-        line:
-          `recipe ${definition.recipeId} · PRODUCE FAILED · ${produce} · ` +
-          `exit ${String(produced.exitCode)} · nothing was submitted`,
-      }),
-      ran: true,
-    };
+    return produceFailedOutcome({ base, produce, produced, recipeId: definition.recipeId });
   }
   if (!dryRun) {
     const recorded = await recordPayload({ day, deps, home, path: payloadPath.value, recipeId: definition.recipeId });
@@ -171,6 +160,37 @@ export async function runMetricsPushRow({
     metricsPushSubmitArgv({ dryRun, home, payloadPath: payloadPath.value }),
   );
   return submittedOutcome({ base, dryRun, legs, recipeId: definition.recipeId, submitted });
+}
+
+/**
+ * The outcome a failed produce leg settles a row with. PURE. Nothing reached submit, so the line says so, and
+ * the produce leg's own stderr tail names why.
+ *
+ * @param produce the produce leg as the line names it
+ * @param produced the produce leg's exit and its stderr tail
+ * @returns the outcome, settled through {@link metricsPushSettleCode}
+ */
+function produceFailedOutcome({
+  base,
+  produce,
+  produced,
+  recipeId,
+}: {
+  base: Omit<RowOutcome, "line">;
+  produce: string;
+  produced: { readonly exitCode: number; readonly diagnostics: string };
+  recipeId: string;
+}): RowOutcome {
+  return {
+    ...base,
+    exitCode: metricsPushSettleCode({ exit: produced.exitCode }),
+    failed: true,
+    line: appendVerbFailureWhy({
+      diagnostics: produced.diagnostics,
+      line: `recipe ${recipeId} · PRODUCE FAILED · ${produce} · exit ${String(produced.exitCode)} · nothing was submitted`,
+    }),
+    ran: true,
+  };
 }
 
 /**

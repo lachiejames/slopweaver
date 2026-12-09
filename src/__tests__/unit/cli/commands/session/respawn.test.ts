@@ -12,11 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  recordLoopBoot,
-  runSessionRespawn,
-  runSessionRespawnOver,
-} from "../../../../../cli/commands/session/respawn.js";
+import { runSessionRespawn, runSessionRespawnOver } from "../../../../../cli/commands/session/respawn.js";
+import { recordLoopBoot } from "../../../../../cli/commands/session/respawnRecord.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { readSupervisorEventsTail, type SupervisorEventPort } from "../../../../../events/store.js";
 import { unwrap } from "../../../../../lib/result.js";

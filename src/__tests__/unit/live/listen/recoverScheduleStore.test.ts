@@ -11,13 +11,13 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "#lib/result.js";
-import { RecoverySweepStateErrors } from "../../../../live/listen/errors.js";
 import type { RecoverySweepState } from "../../../../live/listen/recoverSchedule.js";
 import {
   type RecoverySweepPort,
   recoverySweepDomainSeams,
   recoverySweepPortOver,
 } from "../../../../live/listen/recoverScheduleStore.js";
+import { RecoverySweepStateErrors } from "../../../../live/listen/recoveryErrors.js";
 import { stateHomePaths } from "../../../../stateHome.js";
 import { singletonRegister } from "../../../../store/singletonRegister.js";
 import {

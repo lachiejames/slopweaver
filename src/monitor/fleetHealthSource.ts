@@ -9,15 +9,10 @@
  */
 import type { Result } from "#lib/result.js";
 
-import type { SignInProvider } from "../browser/signInPress.js";
 import { noteUpNow } from "../hand/note/standing.js";
-import { readPlanEmails } from "../hand/planSignIn.js";
 import type { HandRegisterPort } from "../hand/registerPort.js";
 import { openHandSteps } from "../hand/row.js";
-import type { HandStep } from "../hand/step.js";
 import { readHandRegister } from "../hand/store.js";
-import { loadLiftedRecipeDefinitions } from "../live/automation/definitionStore.js";
-import { holdStands } from "../live/automation/failureHold.js";
 import { type ProcessAlive, recipeHolderAlive } from "../live/automation/holderLiveness.js";
 import type { RecipeStorePorts } from "../live/automation/ports.js";
 import type { RecipeSlotAttemptPort } from "../live/automation/slotAttemptPort.js";
@@ -28,11 +23,10 @@ import { readActiveResyncStates } from "../live/resync/activeState.js";
 
 import { evaluateFleetUnhealthy, tallyAttempts } from "./fleetHealth.js";
 import { FLEET_HEALTH_WINDOW_MS, type ProbedAttempt } from "./fleetHealthAttempts.js";
-import { type RowFate, rowFatesOf } from "./fleetHealthFate.js";
-import { fleetNoteUp, yourSteps } from "./fleetHealthHand.js";
+import { fatesOf } from "./fleetHealthFateReads.js";
+import { fleetNoteUp } from "./fleetHealthHand.js";
 import { neverArmedOn } from "./fleetHealthListener.js";
 import type { FleetHealthShownPort } from "./fleetHealthShownStore.js";
-import { hostOf, signInWallRows } from "./resyncSignedOut.js";
 import { readRepairs } from "./stoppedSource.js";
 import type { MonitorReading } from "./types.js";
 
@@ -174,11 +168,8 @@ export async function readFleetUnhealthy({
   }
   const { read, definitionProblem } = live;
   const tally = tallyAttempts({ attempts: read.attempts, nowIso });
-  const repairs = await readRepairs({
-    home,
-    repairs: recipe.repairs,
-    stopped: new Set([...tally.failing, ...tally.died]),
-  });
+  const failing = [...new Set([...tally.failing, ...tally.died])];
+  const repairs = await readRepairs({ home, repairs: recipe.repairs, stopped: new Set(failing) });
   // A memory register that will not answer is no "first ever note": the reading is unmeasurable, named, so no row is
   // passed off as news or as already shown.
   const memory = await fleetHealthShown.read({ home });
@@ -198,14 +189,7 @@ export async function readFleetUnhealthy({
         unreadFiles: read.unread.length,
       }),
       bot: listener.reading,
-      fates: await fatesOf({
-        failing: [...new Set([...tally.failing, ...tally.died])],
-        home,
-        openSteps,
-        recipe,
-        repairing: repairs.taken,
-        signIn,
-      }),
+      fates: await fatesOf({ failing, home, openSteps, recipe, repairing: repairs.taken, signIn }),
       listenerNeverArmed: await neverArmedOn({ arms: listener.arms, heartbeat: listener.heartbeat, home }),
       noteUp: fleetNoteUp({ openSteps, showing: (stepId) => cardNoteUp({ home, stepId }) }),
       repairing: repairs.taken.size,
@@ -246,47 +230,6 @@ function blindSpotOf({
 }
 
 /**
- * Each failing row's fate, joined off the open hand register, the failure holds, the sign-in walls and the repairs a
- * seat has taken (`./fleetHealthFate.ts` § rowFatesOf).
- *
- * @param failing every recipe id failing or dying in the window
- * @param openSteps every open card on the hand register
- * @param repairing the seat's board row, for each row a seat has taken the repair of
- * @param signIn `resync-signed-out`'s reading this same pass
- * @param recipe the recipe registers, for each carried row's newest attempt
- * @returns each failing row's fate, by recipe id
- */
-async function fatesOf({
-  home,
-  failing,
-  openSteps,
-  repairing,
-  signIn,
-  recipe,
-}: {
-  home: string;
-  failing: readonly string[];
-  openSteps: readonly HandStep[];
-  repairing: ReadonlyMap<string, string>;
-  signIn: MonitorReading;
-  recipe: RecipeStorePorts;
-}): Promise<ReadonlyMap<string, RowFate>> {
-  const held = await failureHolds({ home, recipe });
-  const { fleetPresses, pending, signedIn } = await signInCarried({ home, recipe, signIn });
-  const yours = yourSteps({
-    openSteps,
-    plans: await readPlanEmails({ home }),
-    rows: failing.map((recipeId) => ({
-      holdFinding: held.get(recipeId),
-      recipeId,
-      repairRow: repairing.get(recipeId),
-      signInHost: pending.get(recipeId),
-    })),
-  });
-  return rowFatesOf({ failing, fleetPresses, held: new Set(held.keys()), repairing, signedIn, yours });
-}
-
-/**
  * Whether one card's note is on the owner's screen now. A note whose files will not read counts as not up: the cost is a
  * closed card's button left standing until the next note, never a note the owner put away raised again.
  *
@@ -297,101 +240,4 @@ async function fatesOf({
 function cardNoteUp({ home, stepId }: { home: string; stepId: string }): boolean {
   const up = noteUpNow({ clock: () => new Date().toISOString(), home, id: stepId });
   return up.isOk() && up.value;
-}
-
-/**
- * The rows a failure hold pauses, each with the board finding it pauses on, read in the LIFTED view `run-due` fires
- * from: a hold whose finding has settled no longer pauses its row, so the note never calls a row paused that ran
- * since. A roster that will not read pauses none here — every failing row then says its next slot runs it, which the
- * hold would contradict only in wording, never in action.
- *
- * @param home the Slopweaver home
- * @param recipe the recipe registers, of which the definitions and the retirements are read
- * @returns the finding slug, by held recipe id
- */
-export async function failureHolds({
-  home,
-  recipe,
-}: {
-  home: string;
-  recipe: Pick<RecipeStorePorts, "definitions" | "retirements">;
-}): Promise<ReadonlyMap<string, string>> {
-  const holds = new Map<string, string>();
-  const roster = await loadLiftedRecipeDefinitions({
-    definitions: recipe.definitions,
-    home,
-    retirements: recipe.retirements,
-  });
-  if (roster.isErr()) {
-    return holds;
-  }
-  for (const definition of roster.value.definitions) {
-    const hold = definition.hold;
-    if (hold?.finding !== undefined && holdStands({ hold })) {
-      holds.set(definition.recipeId, hold.finding);
-    }
-  }
-  return holds;
-}
-
-/**
- * Which failing rows' sign-in cards `resync-signed-out` carries this pass: those still waiting on the owner's sign-in, and
- * those whose card the owner pressed Done on, and those whose Datadog or GitHub wall the fleet presses itself.
- *
- * Keyed off that monitor's own reading rather than the register, so the line never names a sign-in the pass did not
- * carry: a row it could not read is simply not a sign-in here.
- *
- * @param home the Slopweaver home, for each row's newest attempt
- * @param signIn `resync-signed-out`'s reading this pass
- * @param recipe the recipe registers, of which the resync records and the definitions are read
- * @returns the host each carried row stopped at, by recipe id, split on whether the owner pressed Done or the fleet presses
- */
-async function signInCarried({
-  home,
-  signIn,
-  recipe,
-}: {
-  home: string;
-  signIn: MonitorReading;
-  recipe: RecipeStorePorts;
-}): Promise<{
-  pending: ReadonlyMap<string, string>;
-  signedIn: ReadonlyMap<string, string>;
-  fleetPresses: ReadonlyMap<string, { readonly host: string; readonly provider: SignInProvider }>;
-}> {
-  if (signIn.state !== "firing") {
-    return { fleetPresses: new Map(), pending: new Map(), signedIn: new Map() };
-  }
-  const carried = new Set(signIn.subjects.map((subject) => subject.id));
-  // A hold the fleet presses through is not the owner's Done, so it is read first and never counted as one.
-  const pressedBy = new Map(
-    signIn.subjects.flatMap((subject) =>
-      subject.fleetPresses === undefined ? [] : [[subject.id, subject.fleetPresses] as const],
-    ),
-  );
-  const done = new Set(
-    signIn.subjects
-      .filter((subject) => subject.delivery?.kind === "hold" && subject.fleetPresses === undefined)
-      .map((subject) => subject.id),
-  );
-  const { states } = await readActiveResyncStates({
-    definitions: recipe.definitions,
-    home,
-    resyncState: recipe.resyncState,
-  });
-  const pending = new Map<string, string>();
-  const signedIn = new Map<string, string>();
-  const fleetPresses = new Map<string, { readonly host: string; readonly provider: SignInProvider }>();
-  for (const row of signInWallRows({ states: [...states.values()] })) {
-    const host = hostOf({ origin: row.origin });
-    const provider = pressedBy.get(host);
-    if (provider !== undefined) {
-      fleetPresses.set(row.recipeId, { host, provider });
-    } else if (done.has(host)) {
-      signedIn.set(row.recipeId, host);
-    } else if (carried.has(host)) {
-      pending.set(row.recipeId, host);
-    }
-  }
-  return { fleetPresses, pending, signedIn };
 }

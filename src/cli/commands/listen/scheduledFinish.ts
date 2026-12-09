@@ -111,6 +111,53 @@ async function gripeIfStalled({
 }
 
 /**
+ * The sweep's single stdout object, assembled from what the scan found and what the write made of it. Pure.
+ *
+ * @param complete whether the scan completed AND its watermark write landed
+ * @param failures the scan's coverage failures, plus a failed watermark write's own
+ * @param incidents what this sweep's live-incident detection did
+ * @param nextDueAtIso when the next sweep is due, from the state just written
+ * @param recovered every survivor this pass captured — scanned AND stranded
+ * @param report the scan's own classified report
+ * @param scan the underlying workspace scan
+ * @param window this sweep's own window
+ * @returns the `recovery-sweep` arm of {@link ScheduledRecoverOutput}
+ */
+function sweepOutput({
+  complete,
+  failures,
+  incidents,
+  nextDueAtIso,
+  recovered,
+  report,
+  scan,
+  window,
+}: {
+  complete: boolean;
+  failures: readonly RecoveryCoverageFailure[];
+  incidents: IncidentDetectReport;
+  nextDueAtIso: string;
+  recovered: readonly EmittedMention[];
+  report: RecoveryReport;
+  scan: WorkspaceScan;
+  window: RecoveryWindow;
+}): ScheduledRecoverOutput {
+  return {
+    completeness: complete ? "complete" : "partial",
+    excludedBy: report.excludedBy,
+    excludedChannels: scan.excludedChannels,
+    failures,
+    goneThreads: scan.goneThreads,
+    incidents,
+    kind: "recovery-sweep",
+    nextDueAtIso,
+    recovered,
+    threadCoverage: scan.threadCoverage,
+    window,
+  };
+}
+
+/**
  * Persist the watermark, print the sweep's result, and return the exit code the completeness/output demand.
  *
  * @param home the Slopweaver home
@@ -168,26 +215,44 @@ export async function finishSweep({
     : [...scan.failures, { reason: written.error.message, stage: "discovery" as const }];
   const complete = scan.complete && written.isOk();
   await gripeIfStalled({ events, failures: failures.length, home, nowMs, state });
-  const output: ScheduledRecoverOutput = {
-    completeness: complete ? "complete" : "partial",
-    excludedBy: report.excludedBy,
-    excludedChannels: scan.excludedChannels,
+  const output = sweepOutput({
+    complete,
     failures,
-    goneThreads: scan.goneThreads,
     incidents,
-    kind: "recovery-sweep",
     nextDueAtIso: state.nextDueAtIso,
     recovered,
-    threadCoverage: scan.threadCoverage,
+    report,
+    scan,
     window,
-  };
+  });
   logger.out({ line: JSON.stringify(output) });
+  return sweepExitCode({ complete, report, strandedCaptured });
+}
+
+/**
+ * The exit code a finished sweep's completeness and yield demand. Pure.
+ *
+ * `report.recoverable` alone stopped being the whole answer with the stranded lane: those survivors never
+ * appear in the SCAN's report, so a pass that picked up only stranded asks would report itself empty while
+ * handing the caller real work. The scan's own half is left exactly as it was — a candidate the responder
+ * whitelist then refused still counts as recoverable, which is what several cases assert.
+ *
+ * @param complete whether the scan completed AND its watermark write landed
+ * @param report the scan's own classified report
+ * @param strandedCaptured how many stranded asks this pass picked up, which the report cannot carry
+ * @returns `EXIT_ERROR` for a partial sweep, `EXIT_OK` when it yielded work, else `EXIT_EXPECTED_EMPTY`
+ */
+function sweepExitCode({
+  complete,
+  report,
+  strandedCaptured,
+}: {
+  complete: boolean;
+  report: RecoveryReport;
+  strandedCaptured: number;
+}): number {
   if (!complete) {
     return EXIT_ERROR;
   }
-  // `report.recoverable` alone stopped being the whole answer with the stranded lane: those survivors never
-  // appear in the SCAN's report, so a pass that picked up only stranded asks would report itself empty while
-  // handing the caller real work. The scan's own half is left exactly as it was — a candidate the responder
-  // whitelist then refused still counts as recoverable, which is what several cases below assert.
   return report.recoverable.length > 0 || strandedCaptured > 0 ? EXIT_OK : EXIT_EXPECTED_EMPTY;
 }

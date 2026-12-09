@@ -94,6 +94,30 @@ export async function writeAndRenderBrief({
     return EXIT_ERROR;
   }
   writeBrief({ brief, path });
+  printBrief({ brief, home, path, target });
+  return EXIT_OK;
+}
+
+/**
+ * Print a written brief with everything the session reads beside it — the pain points, the skills it can reach,
+ * the census lines and the asker's tag decision tree.
+ *
+ * @param brief the brief just written
+ * @param home the resolved state home the overlays are read from
+ * @param path where the brief was written, named in the rendering
+ * @param target the brief's target, whose question and asker select the overlays
+ */
+function printBrief({
+  brief,
+  home,
+  path,
+  target,
+}: {
+  brief: ReturnType<typeof buildTurnRoutingBrief>;
+  home: string;
+  path: string;
+  target: BriefTarget;
+}): void {
   const painPoints = parsePainPoints({ text: readPainPointsText({ home }) });
   const skills = availableSkills({ home, repoRoot: installedTreeRoot({ importMetaUrl: import.meta.url }) });
   const censusLines = censusLinesFor({ home, question: target.text });
@@ -101,5 +125,4 @@ export async function writeAndRenderBrief({
   for (const line of renderTurnRoutingBrief({ brief, briefPath: path, censusLines, painPoints, skills, tagTree })) {
     logger.out({ line });
   }
-  return EXIT_OK;
 }

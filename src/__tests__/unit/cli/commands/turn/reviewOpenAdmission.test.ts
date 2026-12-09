@@ -18,7 +18,8 @@ import { inheritedRound } from "../../../../../cli/commands/turn/reviewPacket.js
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import type { TurnStores } from "../../../../../live/turn/ports.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
-import { reviewPaths, writeReview } from "../../../../../live/turn/reviewStore.js";
+import { reviewPaths } from "../../../../../live/turn/reviewDrop.js";
+import { writeReview } from "../../../../../live/turn/reviewStore.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 

@@ -3,7 +3,7 @@
  * still takes a PATH: `turn answer --verdict <path>`, and the worker told which reviewed answer a clean verdict cleared.
  *
  * The verdict a reviewer writes into the drop is ingested into the store and the drop file removed
- * (`./reviewStore.ts`'s `ingestWaitingVerdict`), so the path the reviewer was told no longer holds it. These copies
+ * (`./reviewDrop.ts`'s `ingestWaitingVerdict`), so the path the reviewer was told no longer holds it. These copies
  * are what a later command is pointed at instead: rebuilt from the row on every read, never ingested back (their
  * names are not `verdict.json`), and never the authority — the row is.
  */

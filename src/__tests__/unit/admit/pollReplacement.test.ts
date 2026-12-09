@@ -10,7 +10,7 @@ import { classifyBashPoll, classifyPollShape } from "../../../admit/pollShape.js
 import { CMUX_FLAG_NAMES } from "../../../cli/commands/cmux/core.js";
 import { GITHUB_CHECKS_FLAG_NAMES } from "../../../cli/commands/github/checksCore.js";
 import { GITHUB_STACK_PUSH_FLAG_NAMES } from "../../../cli/commands/github/stackPushCore.js";
-import { MACHINE_CAPACITY_FLAG_NAMES } from "../../../cli/commands/machine/capacity.js";
+import { MACHINE_CAPACITY_FLAG_NAMES } from "../../../cli/commands/machine/capacityOptions.js";
 import { TURN_REVIEW_FLAG_SPEC } from "../../../cli/commands/turn/core.js";
 
 /** Every named verb's REAL flags, `--`-prefixed. */

@@ -2,12 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import {
-  admitSeatedRow,
-  carriedForwardOutcome,
-  giveBackSeatNotDue,
-} from "../../../../../cli/commands/automation/seatedAdmission.js";
+import { admitSeatedRow, carriedForwardOutcome } from "../../../../../cli/commands/automation/seatedAdmission.js";
+import { giveBackSeatNotDue } from "../../../../../cli/commands/automation/seatGiveBack.js";
 import type { SlotRunDeps } from "../../../../../cli/commands/automation/slotRun.js";
 import { ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../../live/automation/definition.js";

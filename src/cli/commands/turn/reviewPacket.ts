@@ -13,9 +13,9 @@ import {
   reviewerPacket,
   reviewPartyName,
 } from "../../../live/turn/review.js";
+import type { ReviewPaths } from "../../../live/turn/reviewDrop.js";
 import type { ReviewPacketImage } from "../../../live/turn/reviewImages.js";
 import { type CarriedForward, carriedForwardOf } from "../../../live/turn/reviewRounds.js";
-import type { ReviewPaths } from "../../../live/turn/reviewStore.js";
 import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import type { AnswerFormAnswer } from "../../../outbound/assistant/answerForm.js";
 import type { OutgoingRound } from "./reviewOpenAdmission.js";

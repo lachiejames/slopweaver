@@ -72,6 +72,27 @@ export function stampRecipeRuns({ home, stamps }: { home: string; stamps: Readon
 }
 
 /**
+ * Write the RETIRED repairs file with one taken repair per entry, one JSON line each. The repairs register imports it
+ * once, on its first read through a store with no row yet, so seed before the reader runs.
+ *
+ * @param home the explicit temp home
+ * @param takes each stopped row a seat took the repair of, the board row it took it on, and when
+ * @returns the retired repairs file
+ */
+export function seedRepairs({
+  home,
+  takes,
+}: {
+  home: string;
+  takes: readonly { readonly recipeId: string; readonly row: string; readonly takenIso: string }[];
+}): string {
+  const path = stateHomePaths({ home }).live.recipe.repairsJsonl;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, takes.map((take) => `${JSON.stringify(take)}\n`).join(""), "utf8");
+  return path;
+}
+
+/**
  * Put the runs register's stored row for `home` straight into an in-memory store, REPLACING whatever it held — one
  * successful run per named row, each at its own instant. Unlike {@link stampRecipeRuns} it can be called again
  * mid-test, and unlike a recorded run it can move a stamp backwards: a case that needs a row to go stale again sets

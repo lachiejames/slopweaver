@@ -29,25 +29,15 @@
  * incident is about. The instant is also what a replay judges the fixture by, so a fixture cut at the moment
  * of death has a clock at the moment of death.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
-import { loadDenylist } from "../../../hygiene/scan.js";
 import { logger } from "../../../lib/logger.js";
 import { installedTreeRoot } from "../../../lib/pluginRoot.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { parseAskArgument } from "../../../live/ask/askArgument.js";
-import {
-  FIXTURE_HOME_DIR,
-  FIXTURE_MANIFEST_FILE,
-  type FixtureManifest,
-  type SelectedEvents,
-  selectAskEvents,
-} from "../../../live/turn/freeze/fixture.js";
-import { type FrozenFile, fixtureManifestFor, readStringFieldOfLine } from "../../../live/turn/freeze/manifest.js";
-import type { AskFileKey } from "../../../live/turn/freeze/plan.js";
-import { type FixtureIdMap, redactFixtureText } from "../../../live/turn/freeze/redact.js";
+import { type SelectedEvents, selectAskEvents } from "../../../live/turn/freeze/fixture.js";
 import { stageTurnRecords } from "../../../live/turn/freeze/stage.js";
 import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
 import { REGISTER_RELATIVE_PATH } from "../../../reflect/registerDoc.js";
@@ -58,7 +48,7 @@ import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { freezeSlug, requiredFreezeFlagProblems, str, TURN_FREEZE_FLAG_SPEC } from "./core.js";
-import { collectFrozenFiles, scanFrozenFiles } from "./freezeCollect.js";
+import { writeScanned } from "./freezeWrite.js";
 import { TURN_FREEZE_USAGE } from "./usage.js";
 
 /** Where this verb's own arguments start in `process.argv`: `[node, cli, turn, freeze, …]`, so FOUR. */
@@ -190,18 +180,6 @@ function parseRegresses({ raw }: { raw: string | undefined }): Result<readonly s
 }
 
 /**
- * How this freeze's window was described on the command line, for the summary line to name.
- *
- * @param notAfter the `--not-after` instant, when one was given
- * @param through the `--through` kind, when one was given
- * @returns the cut, in the words the caller used
- */
-function cutDescription({ notAfter, through }: { notAfter: string | undefined; through: string | undefined }): string {
-  const parts = [through, notAfter].filter((part): part is string => part !== undefined);
-  return parts.length === 0 ? "(no cut)" : parts.join(" and ");
-}
-
-/**
  * The three flags a freeze cannot run without, with every rejection already printed.
  *
  * One function rather than three checks inline, for the reason {@link declaredClasses} gives: a
@@ -266,113 +244,46 @@ function notAfterInstant({ raw }: { raw: string | undefined }): { readonly insta
 }
 
 /**
- * Read the record set, redact it, and describe it — everything a freeze does before it decides whether the
- * result may be written at all.
+ * The ask's own lifecycle lines, cut by `--through` and `--not-after`, with the refusal already printed when the
+ * ledger will not read or holds none for the ask.
  *
- * Split from {@link freezeAsk} so the WRITE decision reads as three lines (scan, refuse, write) rather than
- * being buried under the redaction that produced the thing being scanned.
- *
- * The FILENAMES carry the ask key too — `<channel>-<messageTs>.json` — so they are redacted through the same map, as
- * a final pass once every id in the set has been minted. Doing it there rather than per file is what makes a
- * fixture's paths agree with its contents: every store recomputes a path from the channel it just read, and a raw
- * filename beside a synthetic `channel` field would be a fixture nothing can open.
- *
- * @param denylist the private org-word list
- * @param home the live state home to read the record set from
- * @param identity the ask's channel and addressing timestamp, as they appear on disk
- * @param incident what went wrong, in the freezer's own words
- * @param ids the working id map, extended in place
- * @param notAfter the instant the record set's window closes at, or `undefined` to derive it from the log
- * @param recordSet the ask's turn records, staged out of the store in the retired layout
- * @param selected the ask's own lifecycle lines, already truncated by `--through` and `--not-after`
- * @param skipped the lines already owed to the manifest (a record the staging could not decode), appended to
- * @param slug the fixture's own name
- * @param through the last lifecycle kind kept, for the manifest to state
- * @returns the fixture's redacted files and its manifest, neither yet written
+ * @param home the live state home the ask ledger is read under
+ * @param identity the ask's channel and addressing timestamp
+ * @param notAfter the instant the window closes at, or `undefined` to keep the whole log
+ * @param stores the ask ledgers the lifecycle is read from
+ * @param through the last lifecycle kind to keep, or `undefined` to keep the whole log
+ * @returns the selected lines, or `undefined` once a refusal was printed
  */
-function buildFixture({
-  denylist,
+async function keptAskEvents({
   home,
   identity,
-  incident,
-  ids,
   notAfter,
-  recordSet,
-  regresses,
-  selected,
-  skipped,
-  slug,
+  stores,
   through,
 }: {
-  denylist: readonly string[];
   home: string;
-  identity: AskFileKey;
-  incident: string;
-  ids: FixtureIdMap;
+  identity: { channel: string; messageTs: string };
   notAfter: string | undefined;
-  recordSet: string;
-  regresses: readonly string[];
-  selected: SelectedEvents;
-  skipped: string[];
-  slug: string;
+  stores: TurnStores;
   through: string | undefined;
-}): { readonly files: readonly FrozenFile[]; readonly manifest: FixtureManifest } {
-  const lastKept = selected.kept[selected.kept.length - 1]!;
-  const replayNowIso = replayClock({ lastKept, notAfter });
-  const collected = collectFrozenFiles({
-    askIdentity: identity,
-    denylist,
-    events: selected.kept,
-    home,
-    ids,
-    notAfterIso: replayNowIso,
-    recordSet,
-    skipped,
-    withheldKinds: selected.withheldKinds,
-  });
-  const files = collected.map((file) => ({
-    contents: file.contents,
-    relativePath: redactFixtureText({ denylist, home, ids, text: file.relativePath }),
-  }));
-  const manifest = fixtureManifestFor({
-    denylist,
-    files,
-    home,
-    ids,
-    incident,
-    lastKept,
-    regresses,
-    replayNowIso,
-    selected,
-    skipped,
-    slug,
+}): Promise<SelectedEvents | undefined> {
+  const log = await stores.askLedgers.asks.readAll({ home });
+  if (log.isErr()) {
+    logger.error({ msg: `turn freeze: ${log.error.message}` });
+    return undefined;
+  }
+  const selected = selectAskEvents({
+    channel: identity.channel,
+    messageTs: identity.messageTs,
+    notAfter,
+    text: log.value,
     through,
   });
-  return { files, manifest };
-}
-
-/**
- * The instant a replay judges this fixture at, and the instant its record set is windowed by.
- *
- * Three sources, most authoritative first, each absent case named by an `if` rather than coalesced — a
- * `??` chain here would hide which of the three actually answered. `--not-after` WINS when it was given: it
- * is the stated moment the defect fired, and the last kept event's own instant is only ever a stand-in for
- * that. `core.ts`'s usage text says when the stand-in is wrong. The wall clock is the last resort, for a
- * log line that declares no `tsIso` at all.
- *
- * @param lastKept the last lifecycle line the freeze kept
- * @param notAfter the `--not-after` instant, when one was given
- * @returns the instant to freeze at
- */
-function replayClock({ lastKept, notAfter }: { lastKept: string; notAfter: string | undefined }): string {
-  if (notAfter !== undefined) {
-    return notAfter;
+  if (selected.kept.length === 0) {
+    logger.error({ msg: `no lifecycle events for ${identity.channel}/${identity.messageTs} in ${home}'s store` });
+    return undefined;
   }
-  const declared = readStringFieldOfLine({ field: "tsIso", line: lastKept });
-  if (declared !== undefined) {
-    return declared;
-  }
-  return new Date().toISOString();
+  return selected;
 }
 
 /**
@@ -409,20 +320,8 @@ async function freezeAsk({
   stores: TurnStores;
   through: string | undefined;
 }): Promise<number> {
-  const log = await stores.askLedgers.asks.readAll({ home });
-  if (log.isErr()) {
-    logger.error({ msg: `turn freeze: ${log.error.message}` });
-    return EXIT_ERROR;
-  }
-  const selected = selectAskEvents({
-    channel: identity.channel,
-    messageTs: identity.messageTs,
-    notAfter,
-    text: log.value,
-    through,
-  });
-  if (selected.kept.length === 0) {
-    logger.error({ msg: `no lifecycle events for ${identity.channel}/${identity.messageTs} in ${home}'s store` });
+  const selected = await keptAskEvents({ home, identity, notAfter, stores, through });
+  if (selected === undefined) {
     return EXIT_ERROR;
   }
   const recordSet = mkdtempSync(join(tmpdir(), "sw-freeze-"));
@@ -455,103 +354,6 @@ async function freezeAsk({
   } finally {
     rmSync(recordSet, { force: true, recursive: true });
   }
-}
-
-/**
- * Build the fixture, scan it, and write it — or refuse with every hit that survived redaction.
- *
- * @param home the live state home
- * @param identity the ask's channel and addressing timestamp
- * @param incident what went wrong, in the freezer's own words
- * @param notAfter the instant the record set's window closes at, or `undefined` to derive it from the log
- * @param out the directory to write the fixture into
- * @param recordSet the ask's turn records, staged out of the store
- * @param regresses the register classes the fixture holds down
- * @param selected the ask's own lifecycle lines, already truncated
- * @param skipped the lines already owed to the manifest
- * @param slug the fixture's own name
- * @param through the last lifecycle kind kept
- * @returns the process exit code
- */
-function writeScanned({
-  home,
-  identity,
-  incident,
-  notAfter,
-  out,
-  recordSet,
-  regresses,
-  selected,
-  skipped,
-  slug,
-  through,
-}: {
-  home: string;
-  identity: { channel: string; messageTs: string };
-  incident: string;
-  notAfter: string | undefined;
-  out: string;
-  recordSet: string;
-  regresses: readonly string[];
-  selected: SelectedEvents;
-  skipped: string[];
-  slug: string;
-  through: string | undefined;
-}): number {
-  const denylist = loadDenylist({ home });
-  const ids: FixtureIdMap = new Map();
-  const fixture = { home, identity, incident, notAfter, recordSet, regresses, selected, skipped, slug, through };
-  const built = buildFixture({ ...fixture, denylist, ids });
-  const manifestFile: FrozenFile = {
-    contents: `${JSON.stringify(built.manifest, null, 2)}\n`,
-    relativePath: FIXTURE_MANIFEST_FILE,
-  };
-  const hits = scanFrozenFiles({ denylist, files: [...built.files, manifestFile] });
-  if (hits.length > 0) {
-    logger.error({ msg: `turn freeze: REFUSING — ${String(hits.length)} leak-class hit(s) survived redaction:` });
-    for (const hit of hits) {
-      logger.error({ msg: `  ${hit}` });
-    }
-    return EXIT_ERROR;
-  }
-  writeFixture({ files: built.files, manifestFile, out });
-  logger.out({
-    line:
-      `froze ${identity.channel}/${identity.messageTs} → ${out} — ${String(built.files.length)} file(s), ` +
-      `${String(ids.size)} synthetic id(s), ${String(built.manifest.reviewRounds)} review round(s), ` +
-      `${String(selected.withheldKinds.length)} event(s) withheld after ` +
-      `${cutDescription({ notAfter, through })}, replay clock ${built.manifest.replayNowIso}`,
-  });
-  return EXIT_OK;
-}
-
-/**
- * Write the whole fixture, replacing any prior generation of it.
- *
- * Replaced rather than merged: a re-freeze that left an orphan file behind would leave the manifest lying
- * about what the fixture holds, and the manifest is the only thing a replay reads before trusting it.
- *
- * @param files the frozen home files, fixture-relative
- * @param manifestFile the manifest, already rendered
- * @param out the fixture directory
- */
-function writeFixture({
-  files,
-  manifestFile,
-  out,
-}: {
-  files: readonly FrozenFile[];
-  manifestFile: FrozenFile;
-  out: string;
-}): void {
-  rmSync(out, { force: true, recursive: true });
-  for (const file of files) {
-    const target = join(out, FIXTURE_HOME_DIR, file.relativePath);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, file.contents, "utf8");
-  }
-  mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, manifestFile.relativePath), manifestFile.contents, "utf8");
 }
 
 export const turnFreezeCommand = defineCommand({ run: runTurnFreeze });

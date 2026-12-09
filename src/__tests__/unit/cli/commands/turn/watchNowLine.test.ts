@@ -12,7 +12,8 @@ import { tickNowLine } from "../../../../../cli/commands/turn/watchNowLine.js";
 import { unwrap } from "../../../../../lib/result.js";
 import type { TurnStores } from "../../../../../live/turn/ports.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
-import { reviewPaths, writeReview } from "../../../../../live/turn/reviewStore.js";
+import { reviewPaths } from "../../../../../live/turn/reviewDrop.js";
+import { writeReview } from "../../../../../live/turn/reviewStore.js";
 import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const dirs: string[] = [];

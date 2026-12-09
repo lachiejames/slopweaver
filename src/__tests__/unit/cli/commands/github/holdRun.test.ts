@@ -1,7 +1,7 @@
 /**
- * `github hold` and `github release`'s effectful shell, over the REAL hold register, hold journal and supervisor
- * stream ports on in-memory stores (`../../../../mergeHoldFake.ts`) — no mocks. A test asserts what was WRITTEN,
- * JOURNALLED and PUBLISHED by reading each store back, rather than what was printed about it.
+ * `github hold`'s effectful shell, over the REAL hold register, hold journal and supervisor stream ports on
+ * in-memory stores (`./holdRunHarness.ts`) — no mocks. A test asserts what was WRITTEN, JOURNALLED and PUBLISHED by
+ * reading each store back, rather than what was printed about it. `github release` is `./releaseRun.test.ts`.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,12 +15,7 @@ import {
   noteStaleHolds,
   readNotedHolds,
 } from "../../../../../cli/commands/github/holdDeps.js";
-import {
-  releaseHeldPullRequest,
-  releaseHold,
-  runGithubHold,
-  runGithubRelease,
-} from "../../../../../cli/commands/github/holdRun.js";
+import { runGithubHold } from "../../../../../cli/commands/github/holdRun.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import type { SupervisorEvent } from "../../../../../events/event.js";
 import { err, unwrap } from "../../../../../lib/result.js";
@@ -29,10 +24,19 @@ import type { HoldLedgerRow } from "../../../../../outbound/github/holdLedger.js
 import { DEFAULT_HOLD_STALE_MINUTES, type MergeHold } from "../../../../../outbound/github/mergeHold.js";
 import { MergeHoldStoreErrors } from "../../../../../outbound/github/mergeHoldErrors.js";
 import { LEDGER_FAKE_OUTAGE_REASON } from "../../../../ledgerFake.js";
-import { type MemoryMergeHoldDeps, memoryMergeHoldDeps, unavailableMergeHoldPort } from "../../../../mergeHoldFake.js";
+import { type MemoryMergeHoldDeps, unavailableMergeHoldPort } from "../../../../mergeHoldFake.js";
 import { FIXTURE_OUTAGE_REASON } from "../../../../singletonRegisterFixture.js";
-
-const NOW = "2026-08-28T02:00:00.000Z";
+import {
+  FRESH,
+  fixtureHold,
+  holdHarness,
+  journalledRows,
+  NOW,
+  publishedEvents,
+  racedAfterReadDeps,
+  storedHolds,
+  writeRefusedDeps,
+} from "./holdRunHarness.js";
 
 let home: string;
 beforeEach(() => {
@@ -44,16 +48,7 @@ afterEach(() => {
 
 /** One standing hold; a case overrides only the field it is about. */
 function hold(over: Partial<MergeHold> = {}): MergeHold {
-  return {
-    atIso: "2026-08-28T01:00:00.000Z",
-    holder: "a-session",
-    pr: 32,
-    repo: "owner/name",
-    staleMinutes: DEFAULT_HOLD_STALE_MINUTES,
-    staleWarnedAtIso: undefined,
-    why: "rebase hell",
-    ...over,
-  };
+  return fixtureHold({ over });
 }
 
 /** The edges over in-memory stores seeded with a starting set of holds, defaulting the clock and the session id. */
@@ -66,67 +61,37 @@ function harness({
   nowIso?: string;
   holderLive?: Measured<boolean>;
 } = {}): MemoryMergeHoldDeps {
-  return memoryMergeHoldDeps({ holderLive, holds, home, nowIso, sessionId: "this-session" });
+  return holdHarness({ holderLive, holds, home, nowIso });
 }
 
 /** The holds the register now stands at. */
-async function stored({ h }: { h: MemoryMergeHoldDeps }): Promise<readonly MergeHold[]> {
-  return unwrap(await h.deps.holds.read({ home })).holds;
+function stored({ h }: { h: MemoryMergeHoldDeps }): Promise<readonly MergeHold[]> {
+  return storedHolds({ h, home });
 }
 
 /** Every event the supervisor stream now holds, oldest first. */
-async function published({ h }: { h: MemoryMergeHoldDeps }): Promise<readonly SupervisorEvent[]> {
-  return unwrap(await h.events.port.readAfter({ afterSeq: 0, home, limit: 100 })).entries.map((entry) => entry.event);
+function published({ h }: { h: MemoryMergeHoldDeps }): Promise<readonly SupervisorEvent[]> {
+  return publishedEvents({ h, home });
 }
 
 /** Every row the hold journal now holds, oldest first. */
-async function journalled({ h }: { h: MemoryMergeHoldDeps }): Promise<readonly HoldLedgerRow[]> {
-  return unwrap(await h.deps.holdLedger.recent({ home, limit: 100 }));
+function journalled({ h }: { h: MemoryMergeHoldDeps }): Promise<readonly HoldLedgerRow[]> {
+  return journalledRows({ h, home });
 }
 
 /** The same edges, with every write to the hold register refused as an outage. */
 function writeRefused({ deps }: { deps: MergeHoldDeps }): MergeHoldDeps {
-  return {
-    ...deps,
-    holds: {
-      read: deps.holds.read,
-      replace: () =>
-        Promise.resolve(
-          err(
-            MergeHoldStoreErrors.storeUnavailable({ doing: "write the github-merge-holds register", reason: "down" }),
-          ),
-        ),
-    },
-  };
+  return writeRefusedDeps({ deps });
 }
 
 /** The same edges, with another writer moving the register right after this run's read. */
 function racedAfterRead({ deps, h }: { deps: MergeHoldDeps; h: MemoryMergeHoldDeps }): MergeHoldDeps {
-  return {
-    ...deps,
-    holds: {
-      read: async (request) => {
-        const read = await deps.holds.read(request);
-        const row = h.holds.store.rows.get(home)!;
-        h.holds.store.rows.set(home, { document: row.document, revision: row.revision + 1 });
-        return read;
-      },
-      replace: deps.holds.replace,
-    },
-  };
+  return racedAfterReadDeps({ deps, h, home });
 }
-
-/** A clock at which the fixture hold is still fresh, so a placement test sees no incidental stale warning. */
-const FRESH = "2026-08-28T01:05:00.000Z";
 
 /** A full `github hold` argv, since the verb slices four leading tokens off it. */
 function holdArgv({ rest }: { rest: readonly string[] }): readonly string[] {
   return ["node", "slopweaver", "github", "hold", ...rest, "--home", home];
-}
-
-/** A full `github release` argv, for the same reason. */
-function releaseArgv({ rest }: { rest: readonly string[] }): readonly string[] {
-  return ["node", "slopweaver", "github", "release", ...rest, "--home", home];
 }
 
 describe("runGithubHold", () => {
@@ -566,152 +531,5 @@ describe("noteStaleHolds", () => {
     expect(await noteStaleHolds({ deps: { ...h.deps, holds: unavailableMergeHoldPort() }, home })).toEqual(
       err(MergeHoldStoreErrors.storeUnavailable({ doing: "be opened", reason: FIXTURE_OUTAGE_REASON })),
     );
-  });
-});
-
-describe("runGithubRelease", () => {
-  it("clears the hold and publishes `released` with the landed commit", async () => {
-    const h = harness({ holds: [hold()] });
-
-    const code = await runGithubRelease({
-      argv: releaseArgv({ rest: ["--pr", "32", "--repo", "owner/name", "--sha", "abc1234"] }),
-      deps: h.deps,
-    });
-
-    expect(code).toBe(EXIT_OK);
-    expect(await stored({ h })).toEqual([]);
-    expect((await published({ h }))[0]!.why).toContain("landed as abc1234");
-  });
-
-  it("says so plainly when no landed commit was recorded", async () => {
-    const h = harness({ holds: [hold()] });
-
-    await runGithubRelease({ argv: releaseArgv({ rest: ["--pr", "32", "--repo", "owner/name"] }), deps: h.deps });
-
-    expect((await published({ h }))[0]!.why).toContain("no landed commit was recorded");
-  });
-
-  it("refuses to release a hold held for a DIFFERENT pull request", async () => {
-    const h = harness({ holds: [hold()] });
-
-    const code = await runGithubRelease({
-      argv: releaseArgv({ rest: ["--pr", "41", "--repo", "owner/name"] }),
-      deps: h.deps,
-    });
-
-    expect(code).toBe(EXIT_ERROR);
-    expect(await stored({ h })).toEqual([hold()]);
-    expect(await published({ h })).toEqual([]);
-  });
-
-  it("succeeds quietly when nothing is held, so a release is safe to run twice", async () => {
-    const h = harness();
-
-    const code = await runGithubRelease({
-      argv: releaseArgv({ rest: ["--pr", "32", "--repo", "owner/name"] }),
-      deps: h.deps,
-    });
-
-    expect(code).toBe(EXIT_OK);
-    expect(h.lines).toEqual(["no merge hold stands on owner/name."]);
-  });
-
-  it("refuses when another release landed between its read and its write, journalling nothing", async () => {
-    const h = harness({ holds: [hold()] });
-
-    const code = await runGithubRelease({
-      argv: releaseArgv({ rest: ["--pr", "32", "--repo", "owner/name"] }),
-      deps: racedAfterRead({ deps: h.deps, h }),
-    });
-
-    expect(code).toBe(EXIT_ERROR);
-    expect(h.lines).toEqual([`refused: ${MergeHoldStoreErrors.revisionConflict({ expectedRevision: 1 }).message}`]);
-    expect(await journalled({ h })).toEqual([]);
-  });
-
-  it("journals a `released` row carrying the duration and the landed commit", async () => {
-    const h = harness({ holds: [hold()] });
-
-    await runGithubRelease({
-      argv: releaseArgv({ rest: ["--pr", "32", "--repo", "owner/name", "--sha", "abc1234"] }),
-      deps: h.deps,
-    });
-
-    expect((await journalled({ h })).filter((row) => row.kind === "released")).toEqual([
-      {
-        atIso: NOW,
-        heldAtIso: "2026-08-28T01:00:00.000Z",
-        heldMinutes: 60,
-        holder: "a-session",
-        kind: "released",
-        pr: 32,
-        repo: "owner/name",
-        schemaVersion: 1,
-        sha: "abc1234",
-        staleMinutes: DEFAULT_HOLD_STALE_MINUTES,
-        why: "rebase hell",
-      },
-    ]);
-  });
-
-  it("journals no `released` row for a release it refused", async () => {
-    const h = harness({ holds: [hold()], nowIso: FRESH });
-
-    await runGithubRelease({ argv: releaseArgv({ rest: ["--pr", "41", "--repo", "owner/name"] }), deps: h.deps });
-
-    expect(await journalled({ h })).toEqual([]);
-  });
-
-  it("leaves another repository's hold exactly where it is", async () => {
-    const h = harness({ holds: [hold(), hold({ pr: 7, repo: "owner/other" })] });
-
-    await releaseHold({ deps: h.deps, home, pr: 32, repo: "owner/name", sha: undefined });
-
-    expect(await stored({ h })).toEqual([hold({ pr: 7, repo: "owner/other" })]);
-  });
-});
-
-describe("releaseHeldPullRequest", () => {
-  it("clears the hold when the merge that landed WAS the held pull request", async () => {
-    const h = harness({ holds: [hold()] });
-
-    await releaseHeldPullRequest({ deps: h.deps, home, pr: 32, repo: "owner/name", sha: "abc1234" });
-
-    expect(await stored({ h })).toEqual([]);
-  });
-
-  it("leaves a hold standing when some OTHER pull request merged past it", async () => {
-    const h = harness({ holds: [hold()] });
-
-    await releaseHeldPullRequest({ deps: h.deps, home, pr: 41, repo: "owner/name", sha: "abc1234" });
-
-    expect(await stored({ h })).toEqual([hold()]);
-    expect(h.lines).toEqual([]);
-  });
-
-  it("says nothing at all when no hold stood, so an ordinary merge stays quiet", async () => {
-    const h = harness();
-
-    await releaseHeldPullRequest({ deps: h.deps, home, pr: 32, repo: "owner/name", sha: "abc1234" });
-
-    expect(h.lines).toEqual([]);
-    expect(await published({ h })).toEqual([]);
-  });
-
-  it("warns, naming the release command, when the hold could not be read after the merge landed", async () => {
-    const h = harness();
-
-    await releaseHeldPullRequest({
-      deps: { ...h.deps, holds: unavailableMergeHoldPort() },
-      home,
-      pr: 32,
-      repo: "owner/name",
-      sha: "abc1234",
-    });
-
-    expect(h.lines).toEqual([
-      `warning: ${MergeHoldStoreErrors.storeUnavailable({ doing: "be opened", reason: FIXTURE_OUTAGE_REASON }).message} — ` +
-        "if owner/name#32 held the queue, release it with `slopweaver github release --pr 32 --repo owner/name --sha abc1234`",
-    ]);
   });
 });

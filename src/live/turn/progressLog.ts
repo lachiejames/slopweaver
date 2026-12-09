@@ -484,7 +484,7 @@ function progressMarks({
  * **This is history, not health.** A gap that closed forty minutes ago is still in this array, and that is
  * the point: it is what an after-the-fact audit of a turn reads. A LIVE alarm must not read it — see
  * {@link openProgressGap} for the one gap that describes the card right now, and the header of
- * `../../cli/commands/turn/dispatchSweep.ts`'s `cardStaleSweepLine` for what reading the wrong one cost.
+ * `../../cli/commands/turn/sweepCardStale.ts`'s `cardStaleSweepLine` for what reading the wrong one cost.
  *
  * `nowIso` closes the last gap, so a live turn whose card has gone quiet is caught while it is still quiet
  * rather than only in hindsight. Pass the turn's end for a finished one.

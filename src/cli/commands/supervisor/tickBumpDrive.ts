@@ -14,7 +14,8 @@
  * which is DUE, so those repositories are left to the automation pass — exactly what `automation due` itself does
  * with that register. Both print why.
  */
-import { judgeRecipeDefinitions } from "../../../live/automation/definitionDue.js";
+import type { RecipeDefinition } from "../../../live/automation/definition.js";
+import { judgeRecipeDefinitions, type RecipeDueVerdict } from "../../../live/automation/definitionDue.js";
 import {
   lastRecipeRun,
   type RecipeDefinitionRuns,
@@ -104,7 +105,33 @@ export async function tickBumpDriveSelection({
     nowIso,
     runFor: ({ recipeId }) => lastRecipeRun({ recipeId, runs }),
   });
-  const stored = roster.definitions.flatMap((definition, index): StoredBumpDrive[] => {
+  const stored = storedBumpDrives({ definitions: roster.definitions, nowIso, verdicts });
+  const covers = bumpDriveCovers({ landingRepos, stored });
+  return {
+    lines: [...unreadRuns, ...covers.map((cover) => coverLine({ cover }))],
+    repos: covers.filter((cover) => cover.drive).map((cover) => cover.repo),
+  };
+}
+
+/**
+ * Every stored drive row, one entry per repository it drives, with its due verdict and whether its cadence parses.
+ * PURE.
+ *
+ * @param definitions every runnable row in the store
+ * @param verdicts the due verdicts, index-aligned with `definitions`
+ * @param nowIso the tick's instant, which each row's cadence is judged against
+ * @returns the stored drives the cover decision reads
+ */
+function storedBumpDrives({
+  definitions,
+  verdicts,
+  nowIso,
+}: {
+  definitions: readonly RecipeDefinition[];
+  verdicts: readonly RecipeDueVerdict[];
+  nowIso: string;
+}): StoredBumpDrive[] {
+  return definitions.flatMap((definition, index): StoredBumpDrive[] => {
     const repos = bumpDriveReposOf({ definition });
     if (repos.length === 0) {
       return [];
@@ -113,11 +140,6 @@ export async function tickBumpDriveSelection({
     const cadenceError = typeof slot === "string" ? undefined : slot.error;
     return repos.map((repo) => ({ cadenceError, repo, verdict: verdicts[index]! }));
   });
-  const covers = bumpDriveCovers({ landingRepos, stored });
-  return {
-    lines: [...unreadRuns, ...covers.map((cover) => coverLine({ cover }))],
-    repos: covers.filter((cover) => cover.drive).map((cover) => cover.repo),
-  };
 }
 
 /**

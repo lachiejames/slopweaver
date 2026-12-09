@@ -108,6 +108,23 @@ export async function seatClaim({
 }
 
 /**
+ * The claim edges a seat takes its rows with: production's, bar the seat's own id minter, clock, liveness probe and
+ * registers, so the claim and the seat agree on every one of them.
+ *
+ * @param deps the seat's injected edges
+ * @returns the claim edges
+ */
+function seatClaimDepsOf({ deps }: { readonly deps: RecipeSeatDeps }): RecipeClaimDeps {
+  return {
+    ...productionRecipeClaimDeps(),
+    mintClaimId: deps.mintId,
+    now: deps.now,
+    processAlive: deps.processAlive,
+    recipe: deps.recipe,
+  };
+}
+
+/**
  * Claim every planned row, or hand back the ones already claimed so the caller can release them.
  *
  * @param deps the injected edges
@@ -155,18 +172,7 @@ export async function claimPlannedRows({
       deps.writeOut(`recipe ${row.recipeId} · HELD since this seat was planned, so not seated — ${heldBecause}`);
       continue;
     }
-    const claimed = await seatClaim({
-      claimedBy: plan.slug,
-      definition,
-      deps: {
-        ...productionRecipeClaimDeps(),
-        mintClaimId: deps.mintId,
-        now: deps.now,
-        processAlive: deps.processAlive,
-        recipe: deps.recipe,
-      },
-      home,
-    });
+    const claimed = await seatClaim({ claimedBy: plan.slug, definition, deps: seatClaimDepsOf({ deps }), home });
     if (claimed.isErr()) {
       return err({ problems: claimed.error, taken });
     }

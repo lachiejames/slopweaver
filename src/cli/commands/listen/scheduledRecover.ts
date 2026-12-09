@@ -49,18 +49,16 @@ import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import type { SlackAskLedgers } from "../../../live/ask/ports.js";
 import { capturedMentionHandler } from "../../../live/listen/capture.js";
-import type { RecoverySweepStateError } from "../../../live/listen/errors.js";
 import { type EmittedMention, emittedMention } from "../../../live/listen/handoff.js";
 import type { RecoveryVerdict } from "../../../live/listen/recover.js";
 import { nextRecoveryDue, type RecoverySweepState, recoveryWindow } from "../../../live/listen/recoverSchedule.js";
-
+import type { RecoverySweepStateError } from "../../../live/listen/recoveryErrors.js";
 import { admitResponder, type ResponderWhitelist } from "../../../live/listen/whitelist.js";
 import type { SupervisorSession } from "../../../supervisor/session.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
-import { ownerUserIdFromProfile } from "../slack/wiring.js";
 import { liveCaptureDeps } from "./liveCapture.js";
 import type { RecoverPorts } from "./recoverPorts.js";
-import { responderRefusalHandler } from "./responderRefusal.js";
+import { transportRefusalHandler } from "./responderRefusal.js";
 import { classifyWorkspace } from "./scheduledClassify.js";
 import { finishSweep, log, type ScheduledRecoverOutput } from "./scheduledFinish.js";
 import { isMigrating, startingCheckpoints } from "./scheduledRecoverState.js";
@@ -112,17 +110,7 @@ async function captureSurvivors({
     supervisor,
     transport,
   });
-  const refuseResponder = responderRefusalHandler({
-    deps: {
-      doorLedger,
-      home,
-      log,
-      ownerUserId: () => ownerUserIdFromProfile({ home }),
-      postReply: (args) => transport.postDripMessage(args),
-      responderWhitelist,
-      sendGates: DEFAULT_GATES,
-    },
-  });
+  const refuseResponder = transportRefusalHandler({ doorLedger, home, log, responderWhitelist, transport });
   const recovered: EmittedMention[] = [];
   const handler = capturedMentionHandler({
     checklist,

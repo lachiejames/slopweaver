@@ -18,9 +18,9 @@ import {
   type SingletonRegisterOperations,
   singletonRegister,
 } from "../../store/singletonRegister.js";
-import { type RecoverySweepStateError, RecoverySweepStateErrors } from "./errors.js";
 import { parseRecoverySweepState, type RecoverySweepState } from "./recoverSchedule.js";
 import { readRetiredRecoverySweep } from "./recoverSweepHomeImport.js";
+import { type RecoverySweepStateError, RecoverySweepStateErrors } from "./recoveryErrors.js";
 
 /** The cadence state as it stands, with the revision a write pins to. */
 interface RecoverySweepRead {

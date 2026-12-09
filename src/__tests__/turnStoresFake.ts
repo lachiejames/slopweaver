@@ -15,18 +15,20 @@ import {
   type TurnStores,
   turnRecordPortsOver,
 } from "../live/turn/ports.js";
+import {
+  checkpointLogImportFiles,
+  progressImportFiles,
+  turnJournalImportFiles,
+} from "../live/turn/turnLedgerHomeImport.js";
 import type { TurnRecordError, TurnRecordRegister } from "../live/turn/turnRecordErrors.js";
 import {
   checkpointDraftsImport,
-  checkpointLogImportFiles,
   detectiveWavesImport,
   dispatchesImport,
-  progressImportFiles,
   reviewedAnswersImport,
   reviewPacketsImport,
   reviewRecordsImport,
   reviewVerdictsImport,
-  turnJournalImportFiles,
   turnMarkersImport,
   workerSessionsImport,
 } from "../live/turn/turnRecordHomeImport.js";
@@ -163,26 +165,23 @@ export function perHomeTurnRecords({ now }: { now: () => Date }): TurnRecordPort
 }
 
 /**
- * Fresh, empty in-memory turn stores.
+ * The three Slack ask ledgers over in-memory stores, each with its real retired-file import listing.
  *
- * @param now the clock every row and line is stamped with
- * @returns the stores a deps object carries, and the fakes under them
+ * @param now the clock every line is stamped with
+ * @returns the asks, ignored-asks and ignored-conversations fakes
  */
-export function inMemoryTurnStores({ now }: { now: () => Date }): {
-  readonly stores: TurnStores;
-  readonly fakes: TurnStoreFakes;
-} {
-  const fakes: TurnStoreFakes = {
+function askLedgerFakes({
+  now,
+}: {
+  now: () => Date;
+}): Pick<TurnStoreFakes, "asks" | "ignoredAsks" | "ignoredConversations"> {
+  return {
     asks: inMemoryLedger({
       errors: askLedgerFactories({ ledger: "slack-asks" }),
       importFiles: asksImportFiles,
       now,
       seed: [],
     }),
-    checkpointDrafts: keyed({ now, readImport: checkpointDraftsImport, register: "slack-checkpoint-drafts" }),
-    checkpointLog: ledger({ importFiles: checkpointLogImportFiles, now, register: "slack-checkpoint-log" }),
-    detectiveWaves: keyed({ now, readImport: detectiveWavesImport, register: "slack-detective-waves" }),
-    dispatches: keyed({ now, readImport: dispatchesImport, register: "slack-dispatches" }),
     ignoredAsks: inMemoryLedger({
       errors: askLedgerFactories({ ledger: "slack-ignored-asks" }),
       importFiles: ignoredAsksImportFiles,
@@ -195,6 +194,25 @@ export function inMemoryTurnStores({ now }: { now: () => Date }): {
       now,
       seed: [],
     }),
+  };
+}
+
+/**
+ * Fresh, empty in-memory turn stores.
+ *
+ * @param now the clock every row and line is stamped with
+ * @returns the stores a deps object carries, and the fakes under them
+ */
+export function inMemoryTurnStores({ now }: { now: () => Date }): {
+  readonly stores: TurnStores;
+  readonly fakes: TurnStoreFakes;
+} {
+  const fakes: TurnStoreFakes = {
+    ...askLedgerFakes({ now }),
+    checkpointDrafts: keyed({ now, readImport: checkpointDraftsImport, register: "slack-checkpoint-drafts" }),
+    checkpointLog: ledger({ importFiles: checkpointLogImportFiles, now, register: "slack-checkpoint-log" }),
+    detectiveWaves: keyed({ now, readImport: detectiveWavesImport, register: "slack-detective-waves" }),
+    dispatches: keyed({ now, readImport: dispatchesImport, register: "slack-dispatches" }),
     journal: ledger({ importFiles: turnJournalImportFiles, now, register: "slack-turn-journal" }),
     markers: keyed({ now, readImport: turnMarkersImport, register: "slack-turn-markers" }),
     progress: ledger({ importFiles: progressImportFiles, now, register: "slack-progress" }),

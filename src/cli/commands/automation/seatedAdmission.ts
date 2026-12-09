@@ -26,11 +26,11 @@ import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { startUnlessHeld } from "../../../live/automation/failureHoldStore.js";
 import type { RecipeSlotAttempt, RecipeSlotVerdict } from "../../../live/automation/slotAttempt.js";
 import type { RecipeSlotAttemptError } from "../../../live/automation/slotAttemptErrors.js";
-import type { RecipeSlotAttemptPort } from "../../../live/automation/slotAttemptPort.js";
 import { giveBackUnstartedAttempt, type SlotAttemptTake } from "../../../live/automation/slotLedger.js";
 import { findAttemptHeldBy } from "../../../live/automation/slotLedgerScan.js";
 import { startSeatedRun } from "../../../live/automation/slotSeatedRun.js";
 import type { RowOutcome } from "./rowRunners.js";
+import { failedOutcome, notRunOutcome } from "./seatGiveBack.js";
 import { type SlotRunDeps, takeSlot } from "./slotRun.js";
 
 /** What admitting one row answered: the attempt it now holds, or the outcome to report instead. */
@@ -149,6 +149,36 @@ async function carrySeatForward({
       recipeId,
     });
   }
+  return retakeDueFiring({ claimId, definition, home, slotDeps, slotIso, stale });
+}
+
+/**
+ * Take the firing the row is due for now under the seat's own holder and token, once the overtaken attempt was given
+ * back, and start it.
+ *
+ * @param claimId the token this process was given by its seat, minted onto the fresh take
+ * @param definition the spawn-shaped row being run
+ * @param slotIso the firing the row is due for now
+ * @param stale the overtaken attempt just given back, whose holder the fresh take keeps
+ * @param slotDeps the take/settle edges
+ * @returns the admission onto the due firing, or the refusal to report
+ */
+async function retakeDueFiring({
+  claimId,
+  definition,
+  home,
+  slotDeps,
+  slotIso,
+  stale,
+}: {
+  claimId: string;
+  definition: RecipeDefinition;
+  home: string;
+  slotDeps: SlotRunDeps;
+  slotIso: string;
+  stale: RecipeSlotAttempt;
+}): Promise<RowAdmission> {
+  const recipeId = definition.recipeId;
   const taken = await takeSlot({
     definition,
     deps: { ...slotDeps, mintId: () => claimId },
@@ -176,78 +206,6 @@ async function carrySeatForward({
 }
 
 /**
- * Give back the firing a seat took for a row that is NOT DUE when its seated command runs, so the attempt
- * does not sit open until its lease runs out.
- *
- * MEASURED (`corpus-resyncs-die-mid-run-before-their-lease-settles`): a seat took the
- * `0 *&#47;4` resyncs' firing for one session, slack ran first for forty minutes, and by then github and
- * linear read DEFERRED to their next-firing successor. The tick passes only DUE rows on, so the token was never read,
- * `run-due` exited 0, and both attempts stayed open with `runStartedAtIso` null until that successor — where
- * `automation status` read them abandoned and `fleet-unhealthy` reported two syncs dying mid-run that never ran.
- *
- * Only a LIVE row's firing is given back — deferred, current or unschedulable. A held or disabled row keeps its
- * attempt unstarted on purpose, so the seat's firing is retaken once the hold lifts. The removal is the same
- * locked check-and-remove {@link carrySeatForward} makes, so a run another invocation started in the gap is
- * left alone.
- *
- * @param claimId the token this process was given by its seat
- * @param definition the spawn-shaped row the tick judged not due
- * @param home the state home the ledger belongs to
- * @param nowIso the reference instant the ledger lock is judged against
- * @param slotAttempts the slot ledger's port
- * @returns the outcome to report, or `null` when this token holds no open attempt on the row
- */
-export async function giveBackSeatNotDue({
-  claimId,
-  definition,
-  home,
-  nowIso,
-  slotAttempts,
-}: {
-  claimId: string;
-  definition: RecipeDefinition;
-  home: string;
-  nowIso: string;
-  slotAttempts: RecipeSlotAttemptPort;
-}): Promise<RowOutcome | null> {
-  const recipeId = definition.recipeId;
-  const found = await findAttemptHeldBy({ holderToken: claimId, home, recipeId, slotAttempts });
-  if (found.isErr()) {
-    return failedOutcome({ line: `recipe ${recipeId} · REFUSED · ${found.error.message}`, recipeId });
-  }
-  const held = found.value;
-  if (held === null) {
-    return null;
-  }
-  const given = await giveBackUnstartedAttempt({
-    holderToken: claimId,
-    home,
-    nowIso,
-    recipeId,
-    slotAttempts,
-    slotIso: held.slotIso,
-  });
-  if (given.isErr()) {
-    return failedOutcome({ line: `recipe ${recipeId} · REFUSED · ${given.error.message}`, recipeId });
-  }
-  if (given.value.kind === "started") {
-    return notRunOutcome({
-      line:
-        `recipe ${recipeId} · not due · this token's seated run of firing ${held.slotIso} already started at ` +
-        `${given.value.at}, so it is left to settle`,
-      recipeId,
-    });
-  }
-  return notRunOutcome({
-    line:
-      `recipe ${recipeId} · seat given back · its firing ${held.slotIso} never started under this token and the ` +
-      "row is not due now, so the attempt is removed rather than left open to its lease; the row's next due " +
-      "firing takes it",
-    recipeId,
-  });
-}
-
-/**
  * A seated start the definition hold lock did not let through: held or retired since seating runs nothing with
  * nothing wrong, and a busy lock leaves the attempt unstarted for the next invocation, also nothing wrong.
  */
@@ -262,11 +220,6 @@ function heldOrBusy({
     return notRun({ line: `recipe ${recipeId} · HELD since this session was seated — ${guarded.why}`, recipeId });
   }
   return notRun({ line: `recipe ${recipeId} · not started · ${guarded.why}; its attempt stays unstarted`, recipeId });
-}
-
-/** The outcome of a seated row that ran nothing here with nothing wrong. */
-function notRunOutcome({ line, recipeId }: { line: string; recipeId: string }): RowOutcome {
-  return { detail: [], exitCode: null, failed: false, line, ran: false, recipeId };
 }
 
 /** Start the run of a firing this session has just carried its seat onto. */
@@ -347,11 +300,6 @@ function mayBeOvertaken({ error }: { error: RecipeSlotAttemptError }): boolean {
 /** One refusal of a seated row: a line, and the FAILED flag every one of them carries. */
 function refusal({ line, recipeId }: { line: string; recipeId: string }): RowAdmission {
   return { kind: "refused", outcome: failedOutcome({ line, recipeId }) };
-}
-
-/** The outcome of a seated row refused for something wrong. */
-function failedOutcome({ line, recipeId }: { line: string; recipeId: string }): RowOutcome {
-  return { detail: [], exitCode: null, failed: true, line, ran: false, recipeId };
 }
 
 /** A seated row that runs nothing here with nothing wrong: not this session's to run, or held since seating. */

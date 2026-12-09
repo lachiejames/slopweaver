@@ -14,7 +14,8 @@ import { appendAskLifecycleEvent, capturedAskFor, ensureCapturedAskLifecycle } f
 import { dispatchIdOf, type FreshDispatchRecord } from "../../../../../live/turn/dispatch.js";
 import type { TurnStores } from "../../../../../live/turn/ports.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
-import { reviewPaths, writeReview } from "../../../../../live/turn/reviewStore.js";
+import { reviewPaths } from "../../../../../live/turn/reviewDrop.js";
+import { writeReview } from "../../../../../live/turn/reviewStore.js";
 import type { RespondDecision } from "../../../../../live/turn/tier.js";
 import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 

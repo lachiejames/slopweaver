@@ -297,7 +297,16 @@ async function retire({
     });
     return outcome.result.exit;
   }
-  const report = retireCardReport({ card: judged.card, channel, outcome: outcome.result });
+  return printRetireReport({ report: retireCardReport({ card: judged.card, channel, outcome: outcome.result }) });
+}
+
+/**
+ * Print a retire report on the stream it names.
+ *
+ * @param report the judged report: its line, its stream and its exit code
+ * @returns the report's exit code
+ */
+function printRetireReport({ report }: { report: ReturnType<typeof retireCardReport> }): number {
   if (report.stream === "out") {
     logger.out({ line: report.line });
   } else {

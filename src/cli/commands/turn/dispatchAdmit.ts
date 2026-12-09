@@ -272,10 +272,34 @@ export async function handleNoResponse({
   if (ended.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: [ended.error.message] });
   }
+  return settleNoResponse({ askIdentity, decision, home, stores });
+}
+
+/**
+ * The tail of {@link handleNoResponse} once its terminal event is durable: settle the visible reaction (reported,
+ * never fatal — see that function's header), say what was recorded, and for a triage apply any exclusion it asked for.
+ *
+ * @param askIdentity the ask the decision answered
+ * @param decision the parsed `no-response` or `for-a-human` decision
+ * @param home the resolved state home
+ * @param stores the turn stores the lifecycle and the registries sit in
+ * @returns the process exit code
+ */
+async function settleNoResponse({
+  askIdentity,
+  decision,
+  home,
+  stores,
+}: {
+  askIdentity: AskIdentity;
+  decision: Extract<RoutingDecision, { readonly response: "no-response" | "for-a-human" }>;
+  home: string;
+  stores: TurnStores;
+}): Promise<number> {
   await settleTriagedAskIndicators({
     asks: stores.askLedgers.asks,
     channel: askIdentity.channel,
-    ending: forAHuman ? "left-for-a-human" : "triaged",
+    ending: decision.response === "for-a-human" ? "left-for-a-human" : "triaged",
     home,
     messageTs: askIdentity.messageTs,
     reason: decision.rationale,

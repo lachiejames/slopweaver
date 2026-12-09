@@ -13,7 +13,7 @@ import { capturedAskFor } from "../../../live/ask/store.js";
 import type { Mention } from "../../../live/listen/mention.js";
 import { type AnswerableBrief, answerableProjectionOf } from "../../../live/turn/briefAnswerable.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
-import { askIdentityFromDispatchId } from "../../../live/turn/dispatch.js";
+import { askIdentityFromDispatchId, type FreshDispatchRecord } from "../../../live/turn/dispatch.js";
 import { currentGenerationDispatchRecord } from "../../../live/turn/dispatchStore.js";
 import { parseRoutingDecision } from "../../../live/turn/judgement.js";
 import type { TurnStores } from "../../../live/turn/ports.js";
@@ -337,16 +337,23 @@ export async function loadDispatchInputs({
     answer: answer.value,
     brief: answerableProjectionOf({ brief: briefResult.value }),
     decision: record.decision,
-    worker: {
-      host: record.session.host,
-      sessionKey: dispatchSessionName({
-        askChannel: record.channel,
-        askMessageTs: record.messageTs,
-        role: "ask",
-      }),
-      session: record.session,
-    },
+    worker: dispatchedWorkerOf({ record }),
   });
+}
+
+/**
+ * The {@link DispatchedWorker} a dispatch record names: its host, its session-ledger key and its locator, all read
+ * off the record rather than the current process's environment. Pure.
+ *
+ * @param record the current-generation dispatch record
+ * @returns the worker that composed the dispatched answer
+ */
+function dispatchedWorkerOf({ record }: { record: FreshDispatchRecord }): DispatchedWorker {
+  return {
+    host: record.session.host,
+    sessionKey: dispatchSessionName({ askChannel: record.channel, askMessageTs: record.messageTs, role: "ask" }),
+    session: record.session,
+  };
 }
 
 /**

@@ -274,6 +274,25 @@ export function runMirrorPass({
 }
 
 /**
+ * The pass's pacer: free disk against the prune floor, `df` read afresh each time, exactly as `worktree prune --apply`
+ * paces. The owner's setting is read from the store once, before the synchronous pass, an outage carried as unreadable.
+ *
+ * @param home the state home whose disk-limit setting and volume are read
+ * @returns the pressure-aware pacer
+ */
+async function diskPacer({ home }: { home: string }): Promise<Pacer> {
+  const setting = await diskLimitSettingRead({ home, limits: diskLimitPort() });
+  return machinePacer({
+    diskPressureNow: pressureCheckSayingWhy({
+      read: () => diskPressureFrom({ setting, volume: volumeKib({ path: home }) }),
+      warn: (line) => {
+        logger.error({ msg: line });
+      },
+    }),
+  });
+}
+
+/**
  * `worktree mirror-prune` — plan, and with `--apply` free, the plugin mirrors whose worktree is gone.
  *
  * @param argv the full process argv
@@ -314,18 +333,7 @@ export async function runWorktreeMirrorPrune(argv: readonly string[]): Promise<n
     logger.error({ msg: refused.line });
     return refused.exitCode;
   }
-  const home = slopweaverHome();
-  // Free disk against the prune floor, `df` read afresh each time, exactly as `worktree prune --apply` paces; the
-  // owner's setting is read from the store once, before the synchronous pass, an outage carried as unreadable.
-  const setting = await diskLimitSettingRead({ home, limits: diskLimitPort() });
-  const pace = machinePacer({
-    diskPressureNow: pressureCheckSayingWhy({
-      read: () => diskPressureFrom({ setting, volume: volumeKib({ path: home }) }),
-      warn: (line) => {
-        logger.error({ msg: line });
-      },
-    }),
-  });
+  const pace = await diskPacer({ home: slopweaverHome() });
   const pass = runMirrorPass({
     apply,
     budgetMs: budget.value,
