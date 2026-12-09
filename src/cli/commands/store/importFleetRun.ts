@@ -72,7 +72,7 @@ import { autonomyImportStoreOver, runAutonomyLeg } from "./importAutonomyLeg.js"
 import { captureWriterFor, runCodexMessagesLeg, runDictationsLeg } from "./importCaptureLegs.js";
 import { runCodexLeg } from "./importCodexLeg.js";
 import { doorImportStoreOver, runDoorLeg } from "./importDoorLeg.js";
-import { type ImportFleetArgs, parseImportFleetArgs } from "./importFleetArgs.js";
+import { type ImportFleetArgs, parseImportFleetArgs, storeConnectOptions } from "./importFleetArgs.js";
 import { importFleetLines, type LegOutcome, newTally, outcomeOf } from "./importFleetCore.js";
 import { type FleetLeg, IMPORT_FLEET_USAGE } from "./importFleetUsage.js";
 import { HOME_ROOTED_LEGS } from "./importHomeRootedLegs.js";
@@ -259,7 +259,7 @@ export async function runImportFleet(argv: readonly string[]): Promise<number> {
   const args = parsed.value;
   let client: StoreClient | undefined;
   if (!args.dryRun) {
-    const opened = await connectStore(args.home === undefined ? {} : { home: args.home });
+    const opened = await connectStore(storeConnectOptions({ args }));
     if (opened.isErr()) {
       logger.error({ msg: opened.error.message });
       return EXIT_ERROR;

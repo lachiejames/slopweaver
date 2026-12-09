@@ -7,10 +7,13 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { parseImportFleetArgs } from "../../../../cli/commands/store/importFleetArgs.js";
+import { parseImportFleetArgs, storeConnectOptions } from "../../../../cli/commands/store/importFleetArgs.js";
 import { FLEET_LEGS, importFleetLines } from "../../../../cli/commands/store/importFleetCore.js";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { FleetImportErrors } from "../../../../store/fleet/errors.js";
+
+const ONLY_CODEX =
+  "--expect-retired needs --only codex and no other leg: any other leg would commit before the count could refuse";
 
 /** One leg's outcome, with the fields a case does not care about defaulted. */
 function outcome(over: Partial<Parameters<typeof importFleetLines>[0]["report"]["legs"][number]> = {}) {
@@ -168,11 +171,38 @@ describe("parseImportFleetArgs", () => {
       "--expect-retired needs a whole number of rows",
     ]);
     expect(unwrapErr(parseImportFleetArgs({ argv: ["--only", "board", "--expect-retired", "1"] }))).toEqual([
-      "--expect-retired counts what the codex leg retires, and that leg is not running",
+      ONLY_CODEX,
     ]);
     expect(
       unwrapErr(parseImportFleetArgs({ argv: ["--only", "codex", "--dry-run", "--expect-retired", "1"] })),
     ).toEqual(["--expect-retired cannot run with --dry-run, which opens no connection to count the rows"]);
+  });
+
+  it("refuses --expect-retired beside any leg but codex, every leg included, so no other leg commits first", () => {
+    expect(unwrapErr(parseImportFleetArgs({ argv: ["--expect-retired", "1"] }))).toEqual([ONLY_CODEX]);
+    expect(
+      unwrapErr(parseImportFleetArgs({ argv: ["--only", "board", "--only", "codex", "--expect-retired", "1"] })),
+    ).toEqual([ONLY_CODEX]);
+    expect(
+      unwrap(parseImportFleetArgs({ argv: ["--only", "codex", "--only", "codex", "--expect-retired", "1"] })).legs,
+    ).toEqual(["codex"]);
+  });
+
+  it("refuses --expect-retired given twice, rather than letting the last count win", () => {
+    expect(
+      unwrapErr(parseImportFleetArgs({ argv: ["--only", "codex", "--expect-retired", "1", "--expect-retired", "2"] })),
+    ).toEqual(["--expect-retired was given twice; name one count"]);
+  });
+
+  it("never migrates a behind store on a run given an expected count, and does on any other run", () => {
+    const counted = unwrap(
+      parseImportFleetArgs({ argv: ["--only", "codex", "--expect-retired", "1", "--home", "/h/x"] }),
+    );
+    const ordinary = unwrap(parseImportFleetArgs({ argv: ["--only", "codex"] }));
+    expect([storeConnectOptions({ args: counted }), storeConnectOptions({ args: ordinary })]).toEqual([
+      { catchUp: false, home: "/h/x" },
+      { catchUp: true },
+    ]);
   });
 });
 

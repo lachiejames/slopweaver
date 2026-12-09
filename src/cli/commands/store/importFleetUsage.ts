@@ -63,5 +63,6 @@ export const IMPORT_FLEET_USAGE =
   `  ${ADOPT_FLAG} (with --only door, never --dry-run): once the door import is marked, insert the file lines\n` +
   "  that have no row, but only when every other comparison is clean; nothing stored is ever overwritten.\n" +
   `  codex: a byte-less pass row whose state:orchestration/<id>/ directory is gone is RETIRED as source-gone, as main\n` +
-  `  never counted a removed directory; the scan skips it. ${EXPECT_RETIRED_FLAG} <n> (codex leg, never --dry-run)\n` +
-  "  makes the run retire-only: it fills nothing, and stamps exactly n rows in one transaction or writes nothing.";
+  `  never counted a removed directory; the scan skips it. ${EXPECT_RETIRED_FLAG} <n> (--only codex alone, once,\n` +
+  "  never --dry-run) makes the run retire-only: it fills nothing, migrates nothing, and stamps exactly n rows in\n" +
+  "  one transaction or writes nothing.";

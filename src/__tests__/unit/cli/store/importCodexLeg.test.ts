@@ -64,6 +64,24 @@ describe("runCodexLeg, dry", () => {
     expect([outcome.absentSource, outcome.projected, outcome.refused]).toEqual([missing, 0, []]);
   });
 
+  it("refuses an expected count over a tree that was never written, before any write: it judges nothing", async () => {
+    const missing = join(tmpdir(), "codex-leg-no-such-tree");
+    const outcome = await runCodexLeg({
+      client: undefined,
+      expectRetired: 3,
+      home: "/h/leg",
+      orchestrationDir: missing,
+    });
+    expect([outcome.written, outcome.refused.map((refusal) => refusal.message)]).toEqual([
+      0,
+      [
+        expect.stringContaining(
+          "--expect-retired 3, but there is no legacy tree to judge against; nothing was written",
+        ),
+      ],
+    ]);
+  });
+
   it("projects a well-formed pass, refuses a malformed one by id and holds it as a sentinel, and skips a scratch sibling", async () => {
     const good = fixtureCodexRecord({ artifactId: ID.good });
     const root = preStoreTree({

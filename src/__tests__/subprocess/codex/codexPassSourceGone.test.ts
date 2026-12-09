@@ -25,9 +25,11 @@ import { runCodexLeg } from "../../../cli/commands/store/importCodexLeg.js";
 import { passRecordText, storeCodexPassPort } from "../../../codex/passStorePort.js";
 import { codexPassRowsOver } from "../../../codex/passStoreRows.js";
 import type { CodexArtifactRecord } from "../../../codex/types.js";
-import { ok, unwrap, unwrapErr } from "../../../lib/result.js";
+import { ok, type Result, unwrap, unwrapErr } from "../../../lib/result.js";
 import { openStore, type StoreClient } from "../../../store/client.js";
+import type { StoreError } from "../../../store/errors.js";
 import { projectCodexPass } from "../../../store/fleet/codexPass.js";
+import { retireSourceGone, type SourceGoneRetirement } from "../../../store/fleet/codexPassImport.js";
 import { CLEAR_SOURCE_GONE_STAMPS_SQL, SOURCE_GONE_KEY } from "../../../store/fleet/codexPassSourceGone.js";
 import { codexPassTable } from "../../../store/schema/runs.js";
 import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../proofDatabase.js";
@@ -338,5 +340,46 @@ describe.skipIf(ADMIN_URL === undefined)(
       expect([Object.keys(stamp).toSorted(), stamp.home]).toEqual([["home", "judgedAtIso"], HOME]);
       expect(unwrap(await passPort().scan({ home: HOME })).records.map((read) => read.artifactId)).toEqual([ID.back]);
     });
+
+    it("stamps nothing when another import fills a counted row while the retirement waits on it", async () => {
+      await client.db.insert(codexPassTable).values([bytelessRow({ artifactId: ID.gone, summary: "gone" })]);
+      const filled = legacyRow({ artifactId: ID.gone, summary: "gone" });
+      const filler = openStore({ url: database.storeUrl });
+      const watcher = openStore({ url: database.storeUrl });
+      try {
+        const retirements: Promise<Result<SourceGoneRetirement, StoreError>>[] = [];
+        await filler.db.transaction(async (tx) => {
+          await tx
+            .update(codexPassTable)
+            .set({ artifactBytes: filled.artifactBytes, recordBytes: filled.recordBytes })
+            .where(eq(codexPassTable.id, ID.gone));
+          // Counted from a snapshot that cannot see the uncommitted fill, then blocked on its row lock.
+          retirements.push(
+            retireSourceGone({ client, expected: 1, home: HOME, judgedAtIso: "2026-12-10T00:00:00.000Z", present: [] }),
+          );
+          await untilBlockedOnALock({ watcher });
+        });
+        const retired = unwrapErr(await retirements[0]!);
+        expect([retired.code, retired.message.includes("could not serialize")]).toEqual(["STORE_QUERY_FAILED", true]);
+        expect(await stampOf({ artifactId: ID.gone })).toBe(undefined);
+      } finally {
+        await filler.close();
+        await watcher.close();
+      }
+    });
   },
 );
+
+/** Wait until some session on this database is waiting on a lock, bounded so a missed wait fails rather than hangs. */
+async function untilBlockedOnALock({ watcher }: { watcher: StoreClient }): Promise<void> {
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const [row] = await watcher.db.execute<{ waiting: number }>(
+      sql`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    if (row!.waiting > 0) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("the retirement never blocked on the uncommitted fill");
+}
