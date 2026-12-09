@@ -39,6 +39,7 @@ import { storeTablePolicies } from "./rls.js";
  * - `claude-plan-probes` — each Claude plan's latest gauge probe (`src/claude/planProbesStore.ts`).
  * - `alignment-board-projection` — every board row's placement fields, the console's Alignment count's cache
  *   (`src/handover/alignmentBoardProjectionStore.ts`).
+ * - `claude-watch-state` — `claude watch`'s rotation record and every store's last-known account (`src/claude/watchState.ts`).
  */
 export const SINGLETON_REGISTER_IDS = [
   "browser-profile",
@@ -47,6 +48,7 @@ export const SINGLETON_REGISTER_IDS = [
   "identity-roster",
   "claude-plan-probes",
   "alignment-board-projection",
+  "claude-watch-state",
 ] as const;
 
 /**

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ClaudeAccount, ClaudeAccountGauge } from "../../../../../claude/contracts.js";
 import { ClaudeRotationErrors } from "../../../../../claude/errors.js";
 import type { ClaudeProbeResult } from "../../../../../claude/probeStore.js";
-import { foldSweep, STATE_FILE } from "../../../../../cli/commands/claude/watchSweep.js";
+import { foldSweep } from "../../../../../cli/commands/claude/watchSweep.js";
 import { err, ok } from "../../../../../lib/result.js";
 
 const NOW = "2026-11-11T08:00:00.000Z";
@@ -48,16 +48,12 @@ describe("foldSweep", () => {
 
   it("records each answering store's account and carries a refused store's previous one", () => {
     home = mkdtempSync(join(tmpdir(), "watch-sweep-"));
-    mkdirSync(join(home, "claude-accounts"), { recursive: true });
-    writeFileSync(
-      join(home, STATE_FILE),
-      JSON.stringify({ identities: [{ alias: "plan-three", observedAtIso: EARLIER, organizationId: "org-three" }] }),
-    );
     const read = foldSweep({
       accounts: [TWO, THREE],
       active: { organizationId: "org-two" },
       home,
       nowIso: NOW,
+      previous: [{ alias: "plan-three", observedAtIso: EARLIER, organizationId: "org-three" }],
       results: [healthy({ alias: "plan-two", organizationId: "org-two" }), refused({ alias: "plan-three" })],
     });
     expect(read.identities.toSorted((a, b) => a.alias.localeCompare(b.alias))).toEqual([
@@ -72,13 +68,36 @@ describe("foldSweep", () => {
     ]);
   });
 
-  it("reads an empty home as no previous identities and leaves the active slot's fields absent", () => {
+  // The rotation record moved into the store: a retired file left in the home is never read by the sweep.
+  it("ignores a retired rotation-state.json in the home, carrying only the identities it is handed", () => {
+    home = mkdtempSync(join(tmpdir(), "watch-sweep-"));
+    mkdirSync(join(home, "claude-accounts"), { recursive: true });
+    writeFileSync(
+      join(home, "claude-accounts", "rotation-state.json"),
+      JSON.stringify({
+        identities: [{ alias: "plan-two", observedAtIso: EARLIER, organizationId: "org-two" }],
+        unavailable: [],
+      }),
+    );
+    const read = foldSweep({
+      accounts: [TWO],
+      active: {},
+      home,
+      nowIso: NOW,
+      previous: [],
+      results: [refused({ alias: "plan-two" })],
+    });
+    expect(read.identities).toEqual([]);
+  });
+
+  it("reads no previous identities as none and leaves the active slot's fields absent", () => {
     home = mkdtempSync(join(tmpdir(), "watch-sweep-"));
     const read = foldSweep({
       accounts: [TWO],
       active: {},
       home,
       nowIso: NOW,
+      previous: [],
       results: [refused({ alias: "plan-two" })],
     });
     expect(read.identities).toEqual([]);

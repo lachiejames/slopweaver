@@ -1,6 +1,7 @@
 /**
  * `claude forecast`: its argument parse, and the exit a journal-less install gets.
  */
+
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { claudeCommandErrorLines } from "../../../../../cli/commands/claude/erro
 import { parseClaudeForecastArgs, runClaudeForecast } from "../../../../../cli/commands/claude/forecastRun.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { memoryClaudeDrawdownJournalPort } from "../../../../claudeDrawdownJournalFixture.js";
 import { memoryPlanRegisterPort, unavailablePlanRegisterPort } from "../../../../planRegisterFixture.js";
 
 describe("parseClaudeForecastArgs", () => {
@@ -57,6 +59,7 @@ describe("runClaudeForecast", () => {
     const code = await runClaudeForecast({
       deps: {
         defaultHome: () => "/nonexistent",
+        drawdownPort: memoryClaudeDrawdownJournalPort(),
         now: () => "2026-10-01T00:00:00.000Z",
         port: unavailablePlanRegisterPort(),
         writeDiagnostic: (line) => diagnostics.push(line),
@@ -76,6 +79,7 @@ describe("runClaudeForecast", () => {
     const code = await runClaudeForecast({
       deps: {
         defaultHome: () => "/nonexistent",
+        drawdownPort: memoryClaudeDrawdownJournalPort(),
         now: () => "2026-10-01T00:00:00.000Z",
         port: unavailablePlanRegisterPort(),
         writeDiagnostic: (line) => diagnostics.push(line),
@@ -96,6 +100,7 @@ describe("runClaudeForecast", () => {
     const code = await runClaudeForecast({
       deps: {
         defaultHome: () => "/nonexistent",
+        drawdownPort: memoryClaudeDrawdownJournalPort(),
         now: () => "2026-10-01T00:00:00.000Z",
         port: memoryPlanRegisterPort(),
         writeDiagnostic: () => undefined,

@@ -7,11 +7,7 @@
  * performs what was decided, in the order its guards assume, and reports it.
  */
 import { readAssertions } from "../../../claude/assertionStore.js";
-import {
-  type ClaudeStoreIdentity,
-  parseStoreIdentities,
-  recordStoreIdentity,
-} from "../../../claude/checkoutIdentity.js";
+import { type ClaudeStoreIdentity, recordStoreIdentity } from "../../../claude/checkoutIdentity.js";
 import { pinnedAccountAlias } from "../../../claude/config.js";
 import type { ClaudeAccount, ClaudeAccountGauge, ClaudePlanSpend } from "../../../claude/contracts.js";
 import type { ClaudeGaugeOutcome } from "../../../claude/gaugeRender.js";
@@ -30,34 +26,17 @@ import {
   probePlan,
 } from "../../../claude/probeStore.js";
 import type { SweptPlanProbe } from "../../../claude/recordPlanProbes.js";
-import { type ClaudeRotationState, expireUnavailability, parseRotationState } from "../../../claude/rotationState.js";
+import { type ClaudeRotationState, expireUnavailability } from "../../../claude/rotationState.js";
 import { readClaudePlanSpends } from "../../../claude/spendBudgets.js";
 import { watchIdentityAlarms } from "../../../claude/watchIdentity.js";
+import type { ClaudeWatchStateDocument } from "../../../claude/watchState.js";
 import { planWatchTick, type WatchTickPlan } from "../../../claude/watchTick.js";
 import { storesClearedForRepair, touchesHeldByBothDecisions } from "../../../claude/watchTouchGuard.js";
-import { readJsonFile } from "../../../lib/jsonFile.js";
 import type { ClaudeThresholds } from "../../../plans/thresholds.js";
 import { pinnedActiveAlias, readActiveSlot, storesSharingActiveCredential } from "./watchSlotReads.js";
 
-/** Where the rotation record lives, relative to the Slopweaver home. */
-export const STATE_FILE = "claude-accounts/rotation-state.json";
-
 /** One store's first probe this tick, beside the plan it probed. */
 type FirstProbe = { account: ClaudeAccount; result: ClaudeProbeResult };
-
-/**
- * The accounts each store was last known to hold.
- *
- * A store the provider could not answer for this tick — expired, revoked, or simply unreachable — keeps its
- * previous identity rather than losing it. That is what stops one failed probe blinding the loop to which
- * plan is active and sending it straight back to touching nothing.
- *
- * @param home the Slopweaver home the record lives under
- * @returns every identity the record carries, empty when there is none
- */
-function storedIdentities({ home }: { home: string }): readonly ClaudeStoreIdentity[] {
-  return parseStoreIdentities({ value: readJsonFile({ path: `${home}/${STATE_FILE}` }) });
-}
 
 /**
  * Decide one tick from what the machine currently reads.
@@ -66,10 +45,10 @@ function storedIdentities({ home }: { home: string }): readonly ClaudeStoreIdent
  * @param activeOrganizationId the organisation the ACTIVE credential belongs to, when the provider named it
  * @param activeSlotGauge what the ACTIVE slot itself read, which is the active plan's real budget
  * @param gauges every plan's reading this tick took
- * @param home the Slopweaver home the rotation record lives under
  * @param identities every store's account, as this tick's probes found them
  * @param monthly every unpaused monthly-spend plan, never probed, read here only for the pin and the watch's own store
  * @param nowIso this tick's instant, ISO-8601
+ * @param rotation the rotation record as the start-of-tick read returned it
  * @param sharesActiveCredential every store observed holding the active slot's own credential, read ONCE per tick
  *   so the repair guard and the touch guard judge the same observation
  * @param spends every unpaused monthly-spend plan's spend verdict at this instant, off the local ledger
@@ -82,10 +61,10 @@ function decideTick({
   activeOrganizationId,
   activeSlotGauge,
   gauges,
-  home,
   identities,
   monthly,
   nowIso,
+  rotation,
   sharesActiveCredential,
   spends,
   thresholds,
@@ -95,19 +74,16 @@ function decideTick({
   activeOrganizationId?: string;
   activeSlotGauge?: ClaudeAccountGauge;
   gauges: readonly ClaudeAccountGauge[];
-  home: string;
   identities: readonly ClaudeStoreIdentity[];
   monthly: readonly ClaudeAccount[];
   nowIso: string;
+  rotation: ClaudeRotationState;
   sharesActiveCredential: readonly string[];
   spends: readonly ClaudePlanSpend[];
   thresholds: ClaudeThresholds;
   touches: readonly StoreTouch[];
 }): { plan: WatchTickPlan; state: ClaudeRotationState; touches: readonly StoreTouch[] } {
-  const state = expireUnavailability({
-    nowIso,
-    state: parseRotationState({ value: readJsonFile({ path: `${home}/${STATE_FILE}` }) }),
-  });
+  const state = expireUnavailability({ nowIso, state: rotation });
   // The pin and the watch's own store may sit on a monthly-spend plan, which is never probed and so not in
   // `accounts`: both are read across every unpaused plan, or a pinned monthly plan would never be reserved.
   const everyPlan = [...accounts, ...monthly];
@@ -169,8 +145,11 @@ async function probeSweep({
  *
  * @param accounts the configured plans
  * @param active the active slot's reading
- * @param home the Slopweaver home the previous accounts are read from
+ * @param home the Slopweaver home whose enrollments the identity alarms compare against
  * @param nowIso this tick's instant, ISO-8601
+ * @param previous the accounts each store was last known to hold, as the start-of-tick state read returned them. A
+ *   store the provider could not answer for this tick keeps its previous identity rather than losing it, which is
+ *   what stops one failed probe blinding the loop to which plan is active
  * @param results each store's reading, in configured order — the effective one, once a repair ran
  * @returns the active slot's account and reading, every store's account, each store's reading, and the
  *   WRONG ACCOUNT / DUPLICATE alarms comparing those accounts with their enrollments
@@ -180,12 +159,14 @@ export function foldSweep({
   active,
   home,
   nowIso,
+  previous,
   results,
 }: {
   accounts: readonly ClaudeAccount[];
   active: ClaudeActiveProbe;
   home: string;
   nowIso: string;
+  previous: readonly ClaudeStoreIdentity[];
   results: readonly ClaudeProbeResult[];
 }): {
   activeOrganizationId?: string;
@@ -205,7 +186,7 @@ export function foldSweep({
       observedAtIso: nowIso,
       organizationId: result.organizationId,
     });
-  }, storedIdentities({ home }));
+  }, previous);
   return {
     // Read-only, so `--dry-run` compares too: each store's enrollment against the account it named THIS tick.
     identityAlarms: watchIdentityAlarms({ accounts, assertions: readAssertions({ home }), probes: results }),
@@ -284,9 +265,10 @@ async function repairSweep({
  *
  * @param accounts the configured plans
  * @param dryRun whether this tick writes nothing, and so repairs nothing
- * @param home the Slopweaver home every record is read from
+ * @param home the Slopweaver home the enrollments and spend ledger are read from
  * @param monthly the unpaused monthly-spend plans, judged on their recorded spend and never probed
  * @param nowIso this tick's instant, ISO-8601
+ * @param previous the watch's state as the start-of-tick read returned it — the empty state on a degraded tick
  * @param thresholds the install's Claude thresholds, which set the trigger's rotation bar
  * @param touches when each store was last refreshed, read by the shell from the runtime keep-alive record
  * @returns the decided plan, the readings it rests on, the records it decided against, and one line per repair
@@ -297,6 +279,7 @@ export async function sweepTick({
   home,
   monthly,
   nowIso,
+  previous,
   thresholds,
   touches: recorded,
 }: {
@@ -305,6 +288,7 @@ export async function sweepTick({
   home: string;
   monthly: readonly ClaudeAccount[];
   nowIso: string;
+  previous: ClaudeWatchStateDocument;
   thresholds: ClaudeThresholds;
   touches: readonly StoreTouch[];
 }): Promise<{
@@ -322,15 +306,15 @@ export async function sweepTick({
   const sharesActiveCredential = storesSharingActiveCredential({ accounts });
   const spends = readClaudePlanSpends({ accounts: monthly, home, nowIso });
   const decide = ({ results }: { results: readonly ClaudeProbeResult[] }) => {
-    const read = foldSweep({ accounts, active, home, nowIso, results });
+    const read = foldSweep({ accounts, active, home, nowIso, previous: previous.identities, results });
     const gauges = read.outcomes.flatMap((outcome) => (outcome.gauge === undefined ? [] : [outcome.gauge]));
     const decided = decideTick({
       accounts,
       gauges,
-      home,
       identities: read.identities,
       monthly,
       nowIso,
+      rotation: previous.rotation,
       sharesActiveCredential,
       spends,
       thresholds,

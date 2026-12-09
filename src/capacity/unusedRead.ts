@@ -1,7 +1,7 @@
 /**
  * The effectful half of `./unused.ts`: read the three histories a seven-day "what went unused" needs.
  *
- * - **Claude** — `claude watch`'s drawdown journal (`$SLOPWEAVER_HOME/claude-accounts/drawdown.jsonl`), one
+ * - **Claude** — `claude watch`'s drawdown journal (the store's `claude_drawdown_event` table), one
  *   sample per plan, window and watch pass.
  * - **Codex** — every registered Codex destination's own rollout logs, through `../codex/gaugeSeries.ts` with its
  *   bounds widened to the span: a Codex budget is only ever written down by Codex itself.
@@ -13,7 +13,7 @@
 import { existsSync } from "node:fs";
 import { cpus } from "node:os";
 
-import { readDrawdownJournal } from "../claude/drawdownJournalStore.js";
+import type { ClaudeDrawdownJournalPort } from "../claude/drawdownJournalStore.js";
 import { scanCodexGaugeSeries } from "../codex/gaugeSeries.js";
 import { readJsonlLines } from "../corpus/corpusStore.js";
 import { isRecord } from "../lib/parsers.js";
@@ -40,8 +40,16 @@ export interface UnusedHistories {
 }
 
 /** Claude's journalled samples, scaled from a 0..1 fraction to a percentage. */
-function claudeSamples({ home, problems }: { home: string; problems: string[] }): readonly PlanWindowSample[] {
-  const read = readDrawdownJournal({ home });
+async function claudeSamples({
+  drawdownPort,
+  home,
+  problems,
+}: {
+  drawdownPort: ClaudeDrawdownJournalPort;
+  home: string;
+  problems: string[];
+}): Promise<readonly PlanWindowSample[]> {
+  const read = await drawdownPort.read({ home });
   if (read.isErr()) {
     problems.push(`claude: the drawdown journal could not be read — ${read.error.message}`);
     return [];
@@ -177,19 +185,22 @@ function machineTicks({ home, problems }: { home: string; problems: string[] }):
  * @param days how many days back the Codex walk must reach
  * @param port where the plan register naming the Codex destinations is read; a store outage is a named
  *   problem on the report, never an empty Codex history passed off as idle
+ * @param drawdownPort where Claude's drawdown journal is read; an outage is a named problem, never idle Claude plans
  * @returns every sample found, today's load hold, and every problem met
  */
 export async function readUnusedHistories({
   home,
   days,
+  drawdownPort,
   port,
 }: {
   home: string;
   days: number;
+  drawdownPort: ClaudeDrawdownJournalPort;
   port: PlanRegisterPort;
 }): Promise<UnusedHistories> {
   const problems: string[] = [];
-  const claude = claudeSamples({ home, problems });
+  const claude = await claudeSamples({ drawdownPort, home, problems });
   const codex = await codexSamples({ days, home, port, problems });
   const samples = [...claude, ...codex];
   const ticks = machineTicks({ home, problems });

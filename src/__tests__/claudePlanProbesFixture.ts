@@ -2,10 +2,12 @@
  * The Claude plan probes over an in-memory store, for unit tests: the REAL port and register orchestration with the
  * real decoder, the database alone swapped (`./singletonRegisterFixture.ts`).
  */
+import type { ClaudeDrawdownJournalPort } from "../claude/drawdownJournalStore.js";
 import { type ClaudePlanProbesPort, claudePlanProbesDomainSeams } from "../claude/planProbes.js";
 import { claudePlanProbesPortOver } from "../claude/planProbesStore.js";
 import type { CodexSignInPort } from "../codex/signInPort.js";
 import { singletonRegister } from "../store/singletonRegister.js";
+import { memoryClaudeDrawdownJournalPort } from "./claudeDrawdownJournalFixture.js";
 import { memoryCodexSignInPort } from "./codexSignInFixture.js";
 import {
   type MemorySingletonStore,
@@ -29,16 +31,21 @@ export function memoryClaudePlanProbesPort({
 }
 
 /**
- * Both plan-health ports a monitor pass reads, each over a fresh in-memory store — for a fixture that spreads them
- * into its inputs and seeds neither.
+ * The plan-health ports a monitor pass reads, each over a fresh in-memory store — for a fixture that spreads them
+ * into its inputs and seeds none.
  *
- * @returns the Claude probes port and the Codex sign-in port
+ * @returns the Claude probes port, the Claude drawdown journal port and the Codex sign-in port
  */
 export function memoryPlanHealthPorts(): {
   readonly claudeProbesPort: ClaudePlanProbesPort;
+  readonly drawdownPort: ClaudeDrawdownJournalPort;
   readonly signInPort: CodexSignInPort;
 } {
-  return { claudeProbesPort: memoryClaudePlanProbesPort(), signInPort: memoryCodexSignInPort() };
+  return {
+    claudeProbesPort: memoryClaudePlanProbesPort(),
+    drawdownPort: memoryClaudeDrawdownJournalPort(),
+    signInPort: memoryCodexSignInPort(),
+  };
 }
 
 /**

@@ -129,6 +129,7 @@ const UNCLASSIFIED_TABLE_GROUPS: readonly UnclassifiedTableGroup[] = [
     tables: [
       "authored_absent",
       "autonomy_register",
+      "claude_drawdown_event",
       "cmux_event_state",
       "codex_fleet_cap",
       "codex_sign_in_observation",

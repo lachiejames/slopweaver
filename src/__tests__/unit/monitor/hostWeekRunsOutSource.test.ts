@@ -3,12 +3,11 @@
  * filed across a day projects the plans out before their resets and fires, an unread register or no reading is
  * unmeasurable.
  */
+
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { afterEach, describe, expect, it } from "vitest";
-
 import type { Ceiling } from "../../../capacity/ceilings.js";
 import { ok, unwrap } from "../../../lib/result.js";
 import { readHostWeekRunsOut } from "../../../monitor/hostWeekRunsOutSource.js";
@@ -16,6 +15,7 @@ import type { PlanRegisterPort } from "../../../plans/port.js";
 import { DEFAULT_THRESHOLDS } from "../../../plans/thresholds.js";
 import type { RegisteredPlan } from "../../../plans/types.js";
 import { recordReading } from "../../../readings/store.js";
+import { memoryClaudeDrawdownJournalPort } from "../../claudeDrawdownJournalFixture.js";
 import { unavailablePlanRegisterPort } from "../../planRegisterFixture.js";
 
 import { OPEN_MACHINE, readingOf, registered } from "./fleetRunsDryFixtures.js";
@@ -105,6 +105,7 @@ describe("readHostWeekRunsOut", () => {
     const reading = await readHostWeekRunsOut({
       home: dir,
       nowIso: NOW,
+      drawdownPort: memoryClaudeDrawdownJournalPort(),
       port: registerOf({ plans: CODEX_ONLY }),
       stepPrefix: STEP_PREFIX,
     });
@@ -121,6 +122,7 @@ describe("readHostWeekRunsOut", () => {
       readHostWeekRunsOut({
         home: dir,
         nowIso: NOW,
+        drawdownPort: memoryClaudeDrawdownJournalPort(),
         port: registerOf({ plans: CODEX_ONLY }),
         stepPrefix: STEP_PREFIX,
       }),
@@ -152,6 +154,7 @@ describe("readHostWeekRunsOut", () => {
     const reading = await readHostWeekRunsOut({
       home: dir,
       nowIso: NOW,
+      drawdownPort: memoryClaudeDrawdownJournalPort(),
       port: registerOf({ plans: CODEX_ONLY }),
       stepPrefix: STEP_PREFIX,
     });
@@ -165,6 +168,7 @@ describe("readHostWeekRunsOut", () => {
     const none = await readHostWeekRunsOut({
       home: dir,
       nowIso: NOW,
+      drawdownPort: memoryClaudeDrawdownJournalPort(),
       port: registerOf({ plans: CODEX_ONLY }),
       stepPrefix: STEP_PREFIX,
     });
@@ -172,6 +176,7 @@ describe("readHostWeekRunsOut", () => {
     const unread = await readHostWeekRunsOut({
       home: dir,
       nowIso: NOW,
+      drawdownPort: memoryClaudeDrawdownJournalPort(),
       port: unavailablePlanRegisterPort(),
       stepPrefix: STEP_PREFIX,
     });

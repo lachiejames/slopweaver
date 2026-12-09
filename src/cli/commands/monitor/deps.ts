@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 import { openInWorkChrome } from "../../../browser/openInWorkChrome.js";
 import { recordedProfilePort } from "../../../browser/recordedProfile.js";
+import { type ClaudeDrawdownJournalPort, claudeDrawdownJournalPort } from "../../../claude/drawdownJournalStore.js";
 import { type ClaudePlanProbesPort, claudePlanProbesPort } from "../../../claude/planProbes.js";
 import { type CodexFleetCapPort, codexFleetCapPort } from "../../../codex/fleetCapPort.js";
 import { type CodexSignInPort, codexSignInPort } from "../../../codex/signInPort.js";
@@ -54,6 +55,8 @@ export interface MonitorDeps {
   readonly signInPort: CodexSignInPort;
   /** Where a pass reads each Claude plan's last probe — a seam for the same reason. */
   readonly claudeProbesPort: ClaudePlanProbesPort;
+  /** Where `host-week-runs-out` reads the Claude drawdown journal. */
+  readonly drawdownPort: ClaudeDrawdownJournalPort;
   /** Where `org-health` reads the incident snapshot — a seam so a test never reads, or imports into, a real store. */
   readonly orgHealthPort: OrgHealthPort;
   /** Where `meeting-prep-due` asks whether a page is published — a seam so a test never reads a real store. */
@@ -74,6 +77,7 @@ export function productionMonitorDeps(): MonitorDeps {
   const profiles = recordedProfilePort();
   return {
     claudeProbesPort: claudePlanProbesPort(),
+    drawdownPort: claudeDrawdownJournalPort(),
     claudeProjectsDir: claudeProjectsDir(),
     cmuxConfigPath: join(homedir(), ".config", "cmux", "cmux.json"),
     fleetCapPort: codexFleetCapPort(),

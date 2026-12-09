@@ -15,8 +15,9 @@ import { isRecord } from "#lib/parsers.js";
 import { ceilingsReadingSchema } from "../capacity/ceilingsSchema.js";
 import { type DemandPoint, trailingWeekDemand } from "../capacity/weekDemand.js";
 import type { HostWeekProjection, WeekRiskCriterion } from "../capacity/weekRisk.js";
+import type { DrawdownJournalRead } from "../claude/drawdownJournal.js";
 import { samplesOf } from "../claude/drawdownJournal.js";
-import { readDrawdownJournal } from "../claude/drawdownJournalStore.js";
+import type { ClaudeDrawdownError, ClaudeDrawdownJournalPort } from "../claude/drawdownJournalStore.js";
 import { readClaudeFleet } from "../claude/spawnAccounts.js";
 import { forecastSurvival } from "../claude/survivalForecast.js";
 import { survivalPlansOf } from "../claude/survivalPlanState.js";
@@ -24,6 +25,7 @@ import { claudeWeekProjection, journalSpanHours } from "../claude/weekRisk.js";
 import { codexWeekProjection } from "../codex/weekRisk.js";
 import { openHandSteps } from "../hand/row.js";
 import { handRegisterPath, readHandRows } from "../hand/store.js";
+import type { Result } from "../lib/result.js";
 import type { PlanRegisterPort } from "../plans/port.js";
 import type { CodexThresholds } from "../plans/thresholds.js";
 import type { RegisteredPlan } from "../plans/types.js";
@@ -118,12 +120,14 @@ function codexProjection({
 async function claudeProjection({
   criterion,
   home,
+  journal,
   nowIso,
   port,
   registered,
 }: {
   criterion: WeekRiskCriterion;
   home: string;
+  journal: Result<DrawdownJournalRead, ClaudeDrawdownError>;
   nowIso: string;
   port: PlanRegisterPort;
   registered: readonly RegisteredPlan[];
@@ -132,7 +136,6 @@ async function claudeProjection({
   if (fleet.isErr()) {
     return { kind: "unmeasurable", why: `the Claude plans could not be read: ${fleet.error.message}` };
   }
-  const journal = readDrawdownJournal({ home });
   if (journal.isErr()) {
     return { kind: "unmeasurable", why: `the Claude drawdown journal could not be read: ${journal.error.message}` };
   }
@@ -177,6 +180,7 @@ function heldRevisions({
 async function projectBoth({
   criterion,
   home,
+  journal,
   nowIso,
   port,
   registered,
@@ -184,13 +188,14 @@ async function projectBoth({
 }: {
   criterion: WeekRiskCriterion;
   home: string;
+  journal: Result<DrawdownJournalRead, ClaudeDrawdownError>;
   nowIso: string;
   port: PlanRegisterPort;
   registered: readonly RegisteredPlan[];
   thresholds: CodexThresholds;
 }): Promise<PlanWeekProjections> {
   const codex = codexProjection({ criterion, home, nowIso, registered, thresholds });
-  const claude = await claudeProjection({ criterion, home, nowIso, port, registered });
+  const claude = await claudeProjection({ criterion, home, journal, nowIso, port, registered });
   return { claude, codex };
 }
 
@@ -200,15 +205,18 @@ async function projectBoth({
  * @param home the state home every source lives under
  * @param nowIso the instant to judge at — `--now` replays a past pass against the ledger and journal as of then
  * @param port where the plan register is read
+ * @param drawdownPort where the Claude drawdown journal is read — once per pass, shared by both criteria
  * @param stepPrefix the id prefix this monitor's cards carry, so an open one is held on the looser criterion
  * @returns firing on an at-risk model host, clear, or unmeasurable naming each gap
  */
 export async function readHostWeekRunsOut({
+  drawdownPort,
   home,
   nowIso,
   port,
   stepPrefix,
 }: {
+  drawdownPort: ClaudeDrawdownJournalPort;
   home: string;
   nowIso: string;
   port: PlanRegisterPort;
@@ -218,7 +226,9 @@ export async function readHostWeekRunsOut({
   if (register.isErr()) {
     return unmeasurable({ because: `the plan register could not be read: ${register.error.message}` });
   }
-  const shared = { home, nowIso, port, registered: register.value.plans, thresholds: register.value.thresholds.codex };
+  const journal = await drawdownPort.read({ home });
+  const registered = register.value.plans;
+  const shared = { home, journal, nowIso, port, registered, thresholds: register.value.thresholds.codex };
   const opening = await projectBoth({ ...shared, criterion: PLAN_WEEK_OPENING });
   const held = heldRevisions({ home, nowIso, stepPrefix });
   if (held.length === 0) {

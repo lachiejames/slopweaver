@@ -30,6 +30,8 @@ describe("home register categories", () => {
       "gmail triage rules",
       "recorded browser profile",
       "Alignment board projection",
+      "claude watch state",
+      "claude drawdown journal",
       "stale-seat notices",
       "Codex sign-in observations",
       "cmux session-watch fold",
@@ -95,6 +97,6 @@ describe("home register categories", () => {
       ...CORPUS_REGISTERS,
       ...DECLARED_ONLY_REGISTERS,
     ]);
-    expect(HOME_REGISTERS.length).toBe(39);
+    expect(HOME_REGISTERS.length).toBe(41);
   });
 });

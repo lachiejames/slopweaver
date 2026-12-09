@@ -88,15 +88,20 @@ export interface AccountsStateHomePaths {
    */
   readonly claudeAccountsJson: string;
   /**
-   * `$home/claude-accounts/drawdown.jsonl` — every plan-limit reading the watch has taken, and every
-   * investigation it opened off one. The detector's baseline IS this history: a gauge probe answers what the
-   * utilization is now, and until this journal existed nothing remembered the answer, so there was no way to
-   * ask whether the current pace is unusual (`claude/drawdownAnomaly.ts`).
+   * `$home/claude-accounts/drawdown.jsonl` — IMPORT SOURCE ONLY: the drawdown journal's retired file, read once
+   * into the store's `claude_drawdown_event` table and never written again (`claude/drawdownJournalStoreRows.ts`).
+   * The table holds every plan-limit reading the watch has taken and every investigation it opened off one.
    */
-  readonly drawdownJsonl: string;
+  readonly claudeDrawdownImportJsonl: string;
+  /**
+   * `$home/claude-accounts/rotation-state.json` — IMPORT SOURCE ONLY: `claude watch`'s retired rotation record
+   * and store identities, read once into the store's `claude-watch-state` register row and never written again
+   * (`claude/watchState.ts`).
+   */
+  readonly claudeRotationStateImportJson: string;
   /**
    * `$home/codex-burn/drawdown.jsonl` — every Codex rate-limit reading the burn watch has taken, and every
-   * investigation it opened off one. The Codex twin of {@link drawdownJsonl}, and a SEPARATE journal rather
+   * investigation it opened off one. The Codex twin of {@link claudeDrawdownImportJsonl}'s table, and a SEPARATE journal rather
    * than a source field on that one: the two carry different scales (Codex's 0..100 against Claude's 0..1)
    * and different series identities, so one file would mean every reader of either had to filter first
    * (`codex/drawdownAnomaly.ts`).
@@ -151,7 +156,8 @@ export function accountsStateHomePaths({ home }: { home: string }): AccountsStat
     codexSupersessionsJsonl: join(home, "codex-supersessions.jsonl"),
     codexFallback: join(home, "codex-fallback"),
     codexAccountsDir: join(home, "codex-accounts"),
-    drawdownJsonl: join(home, "claude-accounts", "drawdown.jsonl"),
+    claudeDrawdownImportJsonl: join(home, "claude-accounts", "drawdown.jsonl"),
+    claudeRotationStateImportJson: join(home, "claude-accounts", "rotation-state.json"),
     codexBurnJsonl: join(home, "codex-burn", "drawdown.jsonl"),
     codexBurnClaims: join(home, "codex-burn", "claims"),
   };

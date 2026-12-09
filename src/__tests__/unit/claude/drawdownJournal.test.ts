@@ -1,13 +1,12 @@
 /**
  * The drawdown journal.
  *
- * The parse tests are in-memory lines only. The store tests do a genuine round trip through a `mkdtempSync`
- * directory passed as an explicit `home`, which is the one filesystem shape `.claude/rules/testing.md`
- * allows — and never the ambient `$SLOPWEAVER_HOME`.
+ * The parse tests are in-memory lines only. The store tests run the real port over an in-memory table, importing
+ * the retired file from a `mkdtempSync` home passed explicitly — never the ambient `$SLOPWEAVER_HOME`.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { claudeErrorLines } from "../../../claude/claudeErrors.js";
 import type { DrawdownIncident, DrawdownSample, DrawdownTrigger } from "../../../claude/drawdownAnomaly.js";
@@ -17,12 +16,13 @@ import {
   parseDrawdownJournalLine,
   samplesOf,
 } from "../../../claude/drawdownJournal.js";
-import {
-  appendDrawdownJournal,
-  drawdownJournalPath,
-  readDrawdownJournal,
-} from "../../../claude/drawdownJournalStore.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
+import {
+  DRAWDOWN_FIXTURE_OUTAGE,
+  memoryClaudeDrawdownJournalPort,
+  memoryDrawdownStore,
+  unavailableClaudeDrawdownJournalPort,
+} from "../../claudeDrawdownJournalFixture.js";
 
 const SAMPLE: DrawdownSample = {
   kind: "sample",
@@ -200,7 +200,7 @@ describe("admitDrawdownInvestigation", () => {
   });
 });
 
-describe("the store, round-tripped through a temp home", () => {
+describe("the store, with the retired file imported once", () => {
   const homes: string[] = [];
 
   function home(): string {
@@ -209,43 +209,109 @@ describe("the store, round-tripped through a temp home", () => {
     return dir;
   }
 
+  /** Write the retired journal under a home, exactly as the watch used to append it. */
+  function writeRetired({ dir, text }: { dir: string; text: string }): void {
+    mkdirSync(join(dir, "claude-accounts"), { recursive: true });
+    writeFileSync(join(dir, "claude-accounts", "drawdown.jsonl"), text, "utf8");
+  }
+
   afterEach(() => {
     while (homes.length > 0) {
       rmSync(homes.pop()!, { force: true, recursive: true });
     }
   });
 
-  it("reads an absent journal as empty rather than as a failure", () => {
-    const read = unwrap(readDrawdownJournal({ home: home() }));
-    expect(read.events).toEqual([]);
-    expect(read.unreadable).toBe(0);
+  it("reads an empty store with no retired file as empty rather than as a failure", async () => {
+    const read = unwrap(await memoryClaudeDrawdownJournalPort().read({ home: home() }));
+    expect(read).toEqual({ events: [], unreadable: 0 });
   });
 
-  it("appends and reads back in order", () => {
+  it("appends and reads back in order", async () => {
     const dir = home();
-    expect(appendDrawdownJournal({ events: [SAMPLE], home: dir }).isOk()).toBe(true);
+    const port = memoryClaudeDrawdownJournalPort();
     const second: DrawdownSample = { ...SAMPLE, observedAtIso: "2026-09-10T12:30:00.000Z", utilization: 0.5 };
-    expect(appendDrawdownJournal({ events: [second], home: dir }).isOk()).toBe(true);
-    expect(unwrap(readDrawdownJournal({ home: dir })).events).toEqual([SAMPLE, second]);
+    expect(unwrap(await port.append({ events: [SAMPLE], home: dir }))).toBe(undefined);
+    expect(unwrap(await port.append({ events: [second], home: dir }))).toBe(undefined);
+    expect(unwrap(await port.read({ home: dir })).events).toEqual([SAMPLE, second]);
   });
 
-  it("writes nothing at all when handed no events", () => {
+  it("writes nothing at all when handed no events", async () => {
     const dir = home();
-    expect(appendDrawdownJournal({ events: [], home: dir }).isOk()).toBe(true);
-    expect(unwrap(readDrawdownJournal({ home: dir })).events).toEqual([]);
+    const store = memoryDrawdownStore();
+    expect(unwrap(await memoryClaudeDrawdownJournalPort({ store }).append({ events: [], home: dir }))).toBe(undefined);
+    expect(store.rows).toEqual([]);
   });
 
-  it("counts an unparseable line rather than dropping it silently", () => {
+  it("imports the retired file in its line order, keeping a malformed line as unreadable and skipping a blank one", async () => {
     const dir = home();
-    const path = drawdownJournalPath({ home: dir });
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(SAMPLE)}\n{not json\n`, "utf8");
-    const read = unwrap(readDrawdownJournal({ home: dir }));
-    expect(read.events).toEqual([SAMPLE]);
-    expect(read.unreadable).toBe(1);
+    const later: DrawdownSample = { ...SAMPLE, observedAtIso: "2026-09-10T12:30:00.000Z" };
+    writeRetired({ dir, text: `${JSON.stringify(SAMPLE)}\n\n{not json\n${JSON.stringify(later)}\n` });
+    const store = memoryDrawdownStore();
+    const read = unwrap(await memoryClaudeDrawdownJournalPort({ store }).read({ home: dir }));
+    expect(read).toEqual({ events: [SAMPLE, later], unreadable: 1 });
+    expect(store.rows.map((row) => row.importKey.slice(0, 16))).toEqual([
+      "import:000000001",
+      "import:000000003",
+      "import:000000004",
+    ]);
   });
 
-  it("puts the journal under claude-accounts, beside the gauge's own state", () => {
-    expect(drawdownJournalPath({ home: "/tmp/h" })).toBe("/tmp/h/claude-accounts/drawdown.jsonl");
+  it("keeps two identical lines as two readings, each with its own key", async () => {
+    const dir = home();
+    writeRetired({ dir, text: `${JSON.stringify(SAMPLE)}\n${JSON.stringify(SAMPLE)}\n` });
+    const read = unwrap(await memoryClaudeDrawdownJournalPort().read({ home: dir }));
+    expect(read.events).toEqual([SAMPLE, SAMPLE]);
+  });
+
+  it("imports once: a later change to the retired file is never read, and a live append follows the import", async () => {
+    const dir = home();
+    writeRetired({ dir, text: `${JSON.stringify(SAMPLE)}\n` });
+    const port = memoryClaudeDrawdownJournalPort();
+    const live: DrawdownSample = { ...SAMPLE, observedAtIso: "2026-09-10T13:00:00.000Z" };
+    expect(unwrap(await port.append({ events: [live], home: dir }))).toBe(undefined);
+    writeRetired({ dir, text: "" });
+    expect(unwrap(await port.read({ home: dir })).events).toEqual([SAMPLE, live]);
+  });
+
+  it("imports two attempts for one incident and still lets a live claim of that incident in once", async () => {
+    const dir = home();
+    const attempt = {
+      attemptedAtIso: "2026-09-10T12:05:00.000Z",
+      incidentId: "plan-a:five-hour:reset",
+      kind: "investigation-attempted" as const,
+      schemaVersion: 1 as const,
+      triggers: [],
+    };
+    writeRetired({ dir, text: `${JSON.stringify(attempt)}\n${JSON.stringify(attempt)}\n` });
+    const port = memoryClaudeDrawdownJournalPort();
+    expect(unwrap(await port.read({ home: dir })).events).toEqual([attempt, attempt]);
+    expect(unwrap(await port.claimInvestigation({ event: attempt, home: dir }))).toBe("claimed");
+    expect(unwrap(await port.claimInvestigation({ event: attempt, home: dir }))).toBe("already-claimed");
+  });
+
+  it("refuses a retired line carrying U+0000, raw or escaped, rather than storing changed text", async () => {
+    const dir = home();
+    writeRetired({ dir, text: `${JSON.stringify(SAMPLE)}\n{\u0000}\n` });
+    const store = memoryDrawdownStore();
+    const refused = unwrapErr(await memoryClaudeDrawdownJournalPort({ store }).read({ home: dir }));
+    expect([refused.code, refused.message]).toEqual([
+      "CLAUDE_DRAWDOWN_IMPORT_UNREADABLE",
+      expect.stringContaining("line 2 carries U+0000"),
+    ]);
+    expect([store.marker, store.rows.length]).toEqual([undefined, 0]);
+    writeRetired({ dir, text: `${JSON.stringify({ ...SAMPLE, planAlias: "a\u0000b" })}\n` });
+    expect(unwrapErr(await memoryClaudeDrawdownJournalPort().read({ home: dir })).message).toContain(
+      "line 1 carries U+0000",
+    );
+  });
+
+  it("refuses an outage rather than reading the retired file", async () => {
+    const dir = home();
+    writeRetired({ dir, text: `${JSON.stringify(SAMPLE)}\n` });
+    const refused = unwrapErr(await unavailableClaudeDrawdownJournalPort().read({ home: dir }));
+    expect([refused.code, refused.message]).toEqual([
+      "CLAUDE_DRAWDOWN_STORE_UNAVAILABLE",
+      expect.stringContaining(DRAWDOWN_FIXTURE_OUTAGE),
+    ]);
   });
 });
