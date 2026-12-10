@@ -103,13 +103,56 @@ describe("the store-backed Codex pass register", () => {
     const store = memoryCodexPassStore();
     const port = memoryCodexPassPort({ store });
     unwrap(await port.publish({ home: HOME, record: reviewRecord({ artifactId: "pass-a", summary: "a" }) }));
-    store.rows.set("pass-legacy", { artifactBytes: null, id: "pass-legacy", recordBytes: null, unprojectable: false });
+    store.rows.set("pass-legacy", {
+      artifactBytes: null,
+      id: "pass-legacy",
+      recordBytes: null,
+      unprojectable: false,
+    });
     const scan = await port.scan({ home: HOME });
     expect(scan.isErr()).toBe(true);
     expect(unwrapErr(scan).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
     expect(unwrapErr(scan).message).toContain(CODEX_PASS_IMPORT_COMMAND);
     const read = await port.read({ artifactId: "pass-legacy", home: HOME });
     expect(unwrapErr(read).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
+  });
+
+  it("skips a byte-less row stamped source-gone, and refuses a read of it naming no command", async () => {
+    const store = memoryCodexPassStore();
+    const port = memoryCodexPassPort({ store });
+    unwrap(await port.publish({ home: HOME, record: reviewRecord({ artifactId: "pass-a", summary: "a" }) }));
+    store.rows.set("pass-gone", {
+      artifactBytes: null,
+      id: "pass-gone",
+      recordBytes: null,
+      sourceGone: true,
+      unprojectable: false,
+    });
+
+    const scan = unwrap(await port.scan({ home: HOME }));
+    expect([scan.records.map((record) => record.artifactId), scan.unreadable]).toEqual([["pass-a"], 0]);
+    const read = unwrapErr(await port.read({ artifactId: "pass-gone", home: HOME }));
+    expect([read.code, read.message.includes(CODEX_PASS_IMPORT_COMMAND)]).toEqual(["CODEX_PASS_SOURCE_GONE", false]);
+    expect(unwrapErr(await port.readArtifact({ artifactId: "pass-gone", home: HOME })).code).toBe(
+      "CODEX_PASS_SOURCE_GONE",
+    );
+  });
+
+  it("still refuses on an unstamped byte-less row, beside a stamped one", async () => {
+    const store = memoryCodexPassStore();
+    const port = memoryCodexPassPort({ store });
+    store.rows.set("pass-gone", {
+      artifactBytes: null,
+      id: "pass-gone",
+      recordBytes: null,
+      sourceGone: true,
+      unprojectable: false,
+    });
+    store.rows.set("pass-owed", { artifactBytes: null, id: "pass-owed", recordBytes: null, unprojectable: false });
+
+    const scan = await port.scan({ home: HOME });
+    expect(unwrapErr(scan).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
+    expect(unwrapErr(scan).message).toContain("pass-owed");
   });
 
   it("counts a record whose bytes are not UTF-8 as unreadable rather than dropping it", async () => {

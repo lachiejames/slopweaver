@@ -10,7 +10,9 @@
  * as U+FFFD for search (`../store/fleet/codexPass.ts`). Every read here decodes the bytes and never the copy. A row
  * whose bytes are NULL was imported before the column existed, so it refuses with `CODEX_PASS_IMPORT_REQUIRED`
  * naming the import that fills it, and a scan holding one refuses whole. Reading it as no pass would be the
- * false "no passes ran" this register exists to prevent.
+ * false "no passes ran" this register exists to prevent — UNLESS it
+ * carries a source-gone stamp (`../store/fleet/codexPassSourceGone.ts`): main never counted a removed directory, so
+ * neither does the scan.
  *
  * Every operation opens one connection and always closes it. A seam that rejects rather than answering a Result is
  * still a step that did not finish, so it is `CODEX_PASS_STORE_UNAVAILABLE`, never an empty ledger.
@@ -40,6 +42,13 @@ export interface StoredPassRow {
    * project (`../store/fleet/codexPassSentinel.ts`): unreadable whatever its bytes say, for any id.
    */
   readonly unprojectable: boolean;
+  /**
+   * Whether this byte-less row carries a source-gone stamp, marking its `state:orchestration/<id>/` directory gone
+   * (`../store/fleet/codexPassSourceGone.ts`): a pass main never counted, so the scan skips it and a read refuses
+   * with `CODEX_PASS_SOURCE_GONE`, naming no command. Set only on a row whose byte columns are BOTH NULL
+   * (`./passStoreRows.ts` decides it in SQL): a stamp on a byte-bearing row never hides it.
+   */
+  readonly sourceGone?: true;
 }
 
 /** The row operations one open connection offers, and the handle that closes it. */
@@ -106,7 +115,9 @@ async function withRows<T>({
 
 /**
  * Every stored pass folded into the ledger's scan: a record that will not decode, and every unreadable sentinel, is
- * counted unreadable, and a row awaiting import refuses the whole scan.
+ * counted unreadable, a byte-less row stamped source-gone (stamped by nothing in this repository) is skipped as main
+ * skipped a removed directory, and any other byte-less row refuses the whole scan. The sentinel check comes first:
+ * a sentinel row is unreadable even if it carries a stamp.
  *
  * @param rows every stored pass
  * @returns the scan, or the first row that still needs the pre-store import
@@ -117,6 +128,9 @@ function scanStoredPasses({ rows }: { rows: readonly StoredPassRow[] }): Result<
   for (const row of rows) {
     if (row.unprojectable) {
       unreadable += 1;
+      continue;
+    }
+    if (row.recordBytes === null && row.sourceGone === true) {
       continue;
     }
     if (row.recordBytes === null) {
@@ -151,6 +165,9 @@ async function recordRow({
   if (found.value.unprojectable) {
     return err(CodexPassStoreErrors.recordUnreadable({ artifactId }));
   }
+  if (found.value.recordBytes === null && found.value.sourceGone === true) {
+    return err(CodexPassStoreErrors.sourceGone({ artifactId }));
+  }
   if (found.value.recordBytes === null) {
     return err(CodexPassStoreErrors.importRequired({ artifactId }));
   }
@@ -179,6 +196,9 @@ async function artifactRow({
   }
   if (found.value.unprojectable) {
     return err(CodexPassStoreErrors.recordUnreadable({ artifactId }));
+  }
+  if (found.value.recordBytes === null && found.value.sourceGone === true) {
+    return err(CodexPassStoreErrors.sourceGone({ artifactId }));
   }
   if (found.value.recordBytes === null) {
     return err(CodexPassStoreErrors.importRequired({ artifactId }));

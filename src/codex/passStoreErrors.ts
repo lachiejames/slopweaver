@@ -29,6 +29,16 @@ export interface CodexPassImportRequiredError {
   readonly artifactId: string;
 }
 
+/**
+ * A byte-less row stamped source-gone, its `state:orchestration/<id>/` directory gone: no command can fill it, so
+ * the refusal names none (`../store/fleet/codexPassSourceGone.ts`).
+ */
+export interface CodexPassSourceGoneError {
+  readonly code: "CODEX_PASS_SOURCE_GONE";
+  readonly message: string;
+  readonly artifactId: string;
+}
+
 /** A record this register cannot turn into a row: it names no instant or no outcome. */
 export interface CodexPassUnprojectableError {
   readonly code: "CODEX_PASS_UNPROJECTABLE";
@@ -49,6 +59,7 @@ export type CodexPassStoreError =
   | CodexPassIdTakenError
   | CodexPassImportRequiredError
   | CodexPassRecordUnreadableError
+  | CodexPassSourceGoneError
   | CodexPassUnprojectableError;
 
 /** The legacy import that fills a row's exact bytes, named in every refusal that needs it. */
@@ -70,6 +81,11 @@ export const CodexPassStoreErrors = {
     artifactId,
     code: "CODEX_PASS_RECORD_UNREADABLE",
     message: `Codex pass ${artifactId} is in the store but its record does not read as one`,
+  }),
+  sourceGone: ({ artifactId }: { artifactId: string }): CodexPassSourceGoneError => ({
+    artifactId,
+    code: "CODEX_PASS_SOURCE_GONE",
+    message: `Codex pass ${artifactId} has no exact bytes and is stamped source-gone, its legacy directory removed, so nothing can fill it; no scan counts it`,
   }),
   storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): CodexPassStoreUnavailableError => ({
     code: "CODEX_PASS_STORE_UNAVAILABLE",
