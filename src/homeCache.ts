@@ -65,6 +65,12 @@ export interface HomeCachePaths {
   readonly machineSeriesJsonl: string;
   /** `outlook-attachments/` — one directory per message `outlook attachment` fetched. PRIVATE and UNREDACTED. */
   readonly outlookAttachments: string;
+  /**
+   * `talk/pack.json` — the console voice's context pack, rebuilt whole from the board, cmux, the chair's transcript,
+   * git and the registers by `talk pack --write` and read by `talk offer` at mint (`./talk/packCache.ts`). PRIVATE: the
+   * owner's own words and asks.
+   */
+  readonly talkPackJson: string;
   /** What a Slack read fetched, and the worklists recomputed from Slack and the store on every `--write`. */
   readonly slack: {
     /** `slack/channel-media/` — media a channel read fetched, fetched again on every read. */
@@ -113,6 +119,7 @@ export function homeCachePathsUnder({ directory }: { directory: string }): HomeC
       owedJson: join(directory, "slack", "owed.json"),
       threadFiles: join(directory, "slack", "thread-files"),
     },
+    talkPackJson: join(directory, "talk", "pack.json"),
   };
 }
 

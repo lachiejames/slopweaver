@@ -68,6 +68,7 @@ describe("homeCachePathsUnder", () => {
         owedJson: "/c/h/slack/owed.json",
         threadFiles: "/c/h/slack/thread-files",
       },
+      talkPackJson: "/c/h/talk/pack.json",
     });
   });
 });

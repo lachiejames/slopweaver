@@ -565,6 +565,7 @@ describe("the per-source tables are pinned to one source each", () => {
       ["home_file_import.home_file_import_witness_required"],
       ["home_file_import.home_file_import_witness_required", "singleton_register.singleton_register_known_id"],
       ["singleton_register.singleton_register_known_id"],
+      ["keyed_register.keyed_register_known_register"],
     ]);
     const replacements = [
       [{ kind: "CHECK", name: "memories_kind_facets", table: "memories" }],
@@ -586,6 +587,7 @@ describe("the per-source tables are pinned to one source each", () => {
         { kind: "CHECK", name: "singleton_register_known_id", table: "singleton_register" },
       ],
       [{ kind: "CHECK", name: "singleton_register_known_id", table: "singleton_register" }],
+      [{ kind: "CHECK", name: "keyed_register_known_register", table: "keyed_register" }],
     ];
     expect(
       replacements.flatMap((adds, at) =>

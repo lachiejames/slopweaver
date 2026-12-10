@@ -113,11 +113,11 @@ export interface WorkstreamsStateHomePaths {
    */
   readonly talkCourier: string;
   /**
-   * `$home/talk/pack.json` — the console voice's context pack, rewritten whole by `slopweaver talk pack
-   * --write` and read by `talk offer` at mint: the asks waiting on the owner with their words, the live seats, the owner's
-   * last day of supervisor turns, the day's landings and where the last calls left off (`src/talk/contextPack.ts`).
+   * `$home/talk/boot-refusals` — RETIRED: one empty file per register card the courier's boot-refusal wake claimed.
+   * Read once, for the import into the store's `talk-boot-refusal-claims` register, and never written or read again
+   * (`src/talk/bootRefusalClaimHomeImport.ts`).
    */
-  readonly talkPackJson: string;
+  readonly talkBootRefusalClaims: string;
   /**
    * `$home/talk/attachments` — one `<uuid>/<name>` (`0700` directory, `0600` file) per file the owner attached in the
    * console's Messenger, written by `slopweaver talk attach` and read by the thinking model's `file_read` through the
@@ -176,7 +176,7 @@ export function workstreamsStateHomePaths({ home }: { home: string }): Workstrea
     talkTurns: join(home, "talk", "turns"),
     talkRelaysJsonl: join(home, "talk", "relays.jsonl"),
     talkCourier: join(home, "talk", "courier"),
-    talkPackJson: join(home, "talk", "pack.json"),
+    talkBootRefusalClaims: join(home, "talk", "boot-refusals"),
     talkAttachments: join(home, "talk", "attachments"),
     talkRunningListJson: join(home, "talk", "running-list.json"),
     talkRunningListRemovalsJsonl: join(home, "talk", "running-list-removals.jsonl"),

@@ -87,6 +87,7 @@ export type HomeRegisterPathKey =
   | "handNoteMutesDir"
   | "handEscalationHoldsDir"
   | "fleetHealthShownJson"
+  | "talkBootRefusalClaims"
   | "fleetConfigJson"
   | "fleetResumeJsonl"
   | "cmuxReviveJsonl"

@@ -45,6 +45,7 @@ describe("home register categories", () => {
       "monitor note mutes",
       "escalation holds",
       "fleet-health note memory",
+      "talk boot-refusal claims",
       "fleet capacity",
       "fleet recovery journal",
       "cmux revive journal",
@@ -106,6 +107,6 @@ describe("home register categories", () => {
       ...CORPUS_REGISTERS,
       ...DECLARED_ONLY_REGISTERS,
     ]);
-    expect(HOME_REGISTERS.length).toBe(50);
+    expect(HOME_REGISTERS.length).toBe(51);
   });
 });

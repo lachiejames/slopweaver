@@ -77,7 +77,7 @@ function isHandPathKey(key: HomeRegisterPathKey): key is HandPathKey {
   return (HAND_PATH_KEYS as readonly string[]).includes(key);
 }
 
-/** The path keys {@link fleetPathOf} resolves: the cmux, fleet, org-health and singleton record files. */
+/** The path keys {@link fleetPathOf} resolves: the cmux, fleet, org-health and singleton record files, and the talk claims directory. */
 type FleetPathKey =
   | "cmuxSessionActivityJson"
   | "cmuxEventCursorJson"
@@ -91,7 +91,8 @@ type FleetPathKey =
   | "browserJson"
   | "alignmentBoardJson"
   | "staleSeatNoticesJson"
-  | "browserBreakGlassJsonl";
+  | "browserBreakGlassJsonl"
+  | "talkBootRefusalClaims";
 
 /**
  * Resolve a register's absolute path through the one state-home contract.
@@ -159,6 +160,7 @@ export function registerPathOf({
     case "alignmentBoardJson":
     case "staleSeatNoticesJson":
     case "browserBreakGlassJsonl":
+    case "talkBootRefusalClaims":
       return fleetPathOf({ pathKey, paths });
     default: {
       const exhaustive: never = pathKey;
@@ -254,6 +256,8 @@ function fleetPathOf({ pathKey, paths }: { pathKey: FleetPathKey; paths: ReturnT
       return paths.staleSeatNoticesJson;
     case "browserBreakGlassJsonl":
       return paths.browserBreakGlassJsonl;
+    case "talkBootRefusalClaims":
+      return paths.talkBootRefusalClaims;
     default: {
       const exhaustive: never = pathKey;
       return exhaustive;

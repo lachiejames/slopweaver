@@ -49,6 +49,8 @@ import { storeTablePolicies } from "./rls.js";
  *   the automation state that was one file per recipe, firing or day.
  * - `recipe-propagation-records`, `recipe-propagation-batches` — what each corpus sync re-derived, and its batches.
  * - `recipe-finding-debts` — each finding whose board row is still owed.
+ * - `talk-boot-refusal-claims` — each register card the courier has woken the chair for, keyed by the card's id
+ *   (`src/talk/bootRefusalClaimStore.ts`).
  */
 export const KEYED_REGISTER_IDS = [
   "supervisor-event-cursors",
@@ -72,6 +74,7 @@ export const KEYED_REGISTER_IDS = [
   "recipe-propagation-records",
   "recipe-propagation-batches",
   "recipe-finding-debts",
+  "talk-boot-refusal-claims",
 ] as const;
 
 /** One per-key register's id. */

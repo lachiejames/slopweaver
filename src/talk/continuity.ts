@@ -125,7 +125,7 @@ export interface TalkContinuity {
 /**
  * The lessons half of a read, which is all of it the pack stores: the mint reads every other half fresh, and
  * storing them anyway is what took the pack past the bound the mint reads it under — 1,213,551 of its 1,443,970
- * bytes in a measured pack (`jq '.continuity|tostring|length' $SLOPWEAVER_HOME/talk/pack.json` on a pack written
+ * bytes in a measured pack (`jq '.continuity|tostring|length' <home cache>/talk/pack.json`, then `$SLOPWEAVER_HOME/talk/pack.json`, on a pack written
  * before this change), so every call was minted without it.
  */
 export interface StoredLessons {

@@ -8,14 +8,13 @@
  * clock — comes through {@link OfferCompositionReads}, so the report is proved over injected reads and the production
  * reads are one function, {@link productionOfferReads}.
  */
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { err, ok, type Result } from "#lib/result.js";
 import { cachePaths } from "../../../cacheHome.js";
 import type { CodexSeatRoute } from "../../../cmux/seatRoute.js";
 import { decodeUpdateOutcome, openerAfterUpdate, updateOpenerLines } from "../../../desktop/updateOutcome.js";
 import { loadVoiceRuleBrief } from "../../../outbound/voice/briefStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { CONTINUITY_LOOKBACK_MS, type TalkContinuity, withStoredKnowledge } from "../../../talk/continuity.js";
 import { newestSpokenOf } from "../../../talk/continuityCalls.js";
 import { readContinuity, readTestCalls } from "../../../talk/continuityRead.js";
@@ -25,11 +24,12 @@ import { type TestInstanceMint, testInstanceMint } from "../../../talk/mintConte
 import { type MintMode, mintOpener } from "../../../talk/mintOpener.js";
 import { type MintVoiceBrief, mintVoiceBriefOf } from "../../../talk/mintVoiceBrief.js";
 import { readOwnerMintState } from "../../../talk/ownerMintReads.js";
+import { readStoredPack } from "../../../talk/packCache.js";
 import { type PlanLaunchFacts, planLaunchFacts, readMcpListLive } from "../../../talk/planLaunch.js";
 import type { PlanLaunchError } from "../../../talk/planLaunchErrors.js";
 import { type PlanOfferComposition, planOfferComposition } from "../../../talk/planSession.js";
 import { type ReopenReminder, reopenReminderFrom, reopenReminderOf } from "../../../talk/reopenReminder.js";
-import { type PackAtMint, packForMint, packPastBound } from "../../../talk/storedPack.js";
+import type { PackAtMint } from "../../../talk/storedPack.js";
 import { typedConversationOf } from "../../../talk/typedConversation.js";
 import { resolveHandoverDir } from "../handover/commandSupport.js";
 import type { OfferArgs } from "./args.js";
@@ -337,29 +337,12 @@ function continuityReport({ mint }: { mint: OwnerMint }): ContinuityReport {
  * @returns the block to carry, or why none rides in
  */
 function storedPack({ home }: { home: string }): PackAtMint {
-  const path = stateHomePaths({ home }).talkPackJson;
-  const nowIso = new Date().toISOString();
-  // Stat before reading, and read only a regular file of a sane size: a FIFO at this path would block a
-  // synchronous read forever, and this read sits in front of the mint.
-  let size: number;
-  try {
-    const stat = statSync(path);
-    if (!stat.isFile()) {
-      return { kind: "left-out", why: `${path} is not a regular file` };
-    }
-    size = stat.size;
-  } catch {
-    return packForMint({ nowIso, text: undefined });
+  const read = readStoredPack({ home, nowIso: new Date().toISOString() });
+  if (read.isErr()) {
+    // The cache directory itself cannot be resolved: said in the report's `leftOut`, never read from the home.
+    return { kind: "left-out", why: read.error.message };
   }
-  const pastBound = packPastBound({ bytes: size, path });
-  if (pastBound !== undefined) {
-    return { kind: "left-out", why: pastBound };
-  }
-  try {
-    return packForMint({ nowIso, text: readFileSync(path, "utf8") });
-  } catch (cause) {
-    return { kind: "left-out", why: `could not read ${path}: ${String(cause)}` };
-  }
+  return read.value;
 }
 
 /**

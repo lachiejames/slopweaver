@@ -17,11 +17,13 @@ refusal also said no hatch existed, which was false for a stale store.
 ## How it reaches the chair now
 
 - **The courier wakes it within seconds.** Every pass, before its batch pass, `talk courier` looks for an open
-  `mon-claude-register-<digest>` card in the hand register. That register is a file, readable while the store is
-  down. It re-reads the plans register, claims the card under `$SLOPWEAVER_HOME/talk/boot-refusals/`, then types ONE
-  `[boots refused <card>] …` line. The claim stops a second courier, or a `--once` backstop, typing it again. A
-  claim is released only when nothing was typed (the owner's words in the composer, cmux unreachable), so the next pass
-  retries. The code is `src/talk/bootRefusalWakeShell.ts`, and the line itself is `src/transcripts/bootRefusalWake.ts`.
+  `mon-claude-register-<digest>` card in the hand register. It claims the card as a row in the store's
+  `talk-boot-refusal-claims` register, re-reads the plans register, then types ONE `[boots refused <card>] …` line.
+  The claim stops a second courier, a restarted one, or a `--once` backstop, typing it again. A claim is released only
+  when nothing was typed (the owner's words in the composer, cmux unreachable), so the next pass retries. The hand
+  register and the claims are both store reads: a store they cannot reach types nothing, and the tick below is the
+  backstop. The code is `src/talk/bootRefusalWakeShell.ts` and `src/talk/bootRefusalClaimStore.ts`, and the line
+  itself is `src/transcripts/bootRefusalWake.ts`.
 - **The tick leads with it.** `tick open`'s digest prints `BOOTS REFUSED — …` straight after the Queue leader
   whenever its own `claude-plans` pass carries the register subject (`src/supervisor/digestBootsRefused.ts`).
   It prints `boots refused: UNKNOWN` when that reading could not say, and nothing at all when the register reads.
