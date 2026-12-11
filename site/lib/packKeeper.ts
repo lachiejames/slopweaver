@@ -6,7 +6,8 @@
  * keeper the only writer is the chair's sweep, so a pack built hours earlier stays the stored one. MEASURED: a pack was still the stored one
  * 2h28m after it was built, so the two calls minted in that time both rode with no pack, and across 62 calls no first
  * delegated step carried more than 30.1k input tokens, the no-pack baseline. Repro:
- * `jq -r .builtIso ~/.slopweaver/talk/pack.json`.
+ * `slopweaver talk pack --write --if-older-than 60` prints the stored pack's age (kept under the home's OS cache
+ * directory, `src/talk/packCache.ts`), or rebuilds it.
  *
  * Every {@link PACK_KEEPER_TICK_MS} it runs `talk pack --write --if-older-than` {@link PACK_KEEPER_REFRESH_MINUTES},
  * half the mint's bound, so a mint finds a pack at most about forty minutes old. The verb decides freshness, so this

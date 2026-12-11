@@ -239,6 +239,19 @@ export const RUNTIME_REGISTERS: readonly HomeRegister[] = [
   },
   ...HAND_SINGLETON_REGISTERS,
   {
+    // The courier's boot-refusal claims, one empty file per card: imported once by name into the keyed register
+    // (`src/talk/bootRefusalClaimHomeImport.ts`), then the rows are the authority; nothing writes the directory again.
+    kind: "talk boot-refusal claims",
+    measure: "walk",
+    pathKey: "talkBootRefusalClaims",
+    relativePath: "talk/boot-refusals",
+    rowFilter: { column: "register", value: "talk-boot-refusal-claims" },
+    shape: "directory",
+    table: "keyed_register",
+    tier: "durable",
+    unmirroredBecause: undefined,
+  },
+  {
     // The three fleet registers are pre-store files: the store rows are the authority, the two journals imported once
     // and the capacity file never read, and nothing projects back (`src/fleet/port.ts`). Still measured, because a
     // home that predates the store holds them.

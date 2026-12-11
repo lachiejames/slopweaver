@@ -38,7 +38,7 @@ and is not made here. The courier is a process cmux did start — a background t
   had claimed is left on the board, untyped.
 - **Before each batch pass it checks whether boots are refused.** An open `mon-claude-register-…` card means every new
   Claude seat refuses; the courier re-reads the register and types ONE `[boots refused <card>]` line per card,
-  never waiting on the owner's quiet, claimed under `talk/boot-refusals/` before the keystroke
+  never waiting on the owner's quiet, claimed in the store's `talk-boot-refusal-claims` register before the keystroke
   ([boots refused](boots-refused.md), `src/talk/bootRefusalWakeShell.ts`).
 - It refuses anywhere but the chair the supervisor pin record names (`src/cli/commands/talk/courierAdmission.ts`),
   never cmux's pinned flag: a cmux chair's recorded session, inside the record's workspace (`CMUX_WORKSPACE_ID`

@@ -1,6 +1,7 @@
 /**
  * `slopweaver talk pack` — gather the console voice's context pack, and with `--write` keep it where
- * `talk offer` reads it at mint.
+ * `talk offer` reads it at mint: the home's OS cache directory (`src/talk/packCache.ts`), never `$SLOPWEAVER_HOME`.
+ * A cache directory that cannot be resolved refuses the write before the gather, exit 1.
  *
  * What the pack holds and why is `src/talk/contextPack.ts`. This file is the reading: the board as
  * `handover list --json` composes it, cmux's workspace list, the pinned supervisor's transcript tail, the
@@ -18,7 +19,8 @@
  * (`skills/supervisor/reference/sweep-contract.md`), and `talk offer` reads the file.
  *
  * `--if-older-than` is the keeper's half: the age is decided here, so the console never parses the pack. A pack
- * older than its bound that stays the stored one means every call minted meanwhile rides with no pack at all. Repro: `jq -r .builtIso ~/.slopweaver/talk/pack.json`.
+ * older than its bound that stays the stored one means every call minted meanwhile rides with no pack at all. Repro:
+ * `slopweaver talk pack --write --if-older-than 30` prints the stored pack's age, or rebuilds it and prints where.
  */
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 
@@ -27,7 +29,6 @@ import { foldAutonomy } from "../../../autonomy/query.js";
 import { logger } from "../../../lib/logger.js";
 import { botSelfHandlesFromProfile } from "../../../profileStore.js";
 import { listLiveCmuxWorkspaces } from "../../../sessionHarness/cmuxHost.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
 import { resolveTalkCheckout } from "../../../talk/checkout.js";
 import {
@@ -41,6 +42,7 @@ import {
 import { CONTINUITY_LOOKBACK_MS, lessonsForStorage } from "../../../talk/continuity.js";
 import { readContinuity } from "../../../talk/continuityRead.js";
 import { installGlossary } from "../../../talk/glossary.js";
+import { talkPackCachePath } from "../../../talk/packCache.js";
 import { type PackCheckIn, packCheckInsOf } from "../../../talk/packCheckIns.js";
 import { readLandingsSince } from "../../../talk/packLandings.js";
 import { PACK_LOOKBACK_MS, withinLookback } from "../../../talk/packText.js";
@@ -255,6 +257,61 @@ export async function gatherContextPack({
 }
 
 /**
+ * Where `--write` keeps the pack, decided before the gather: resolved first, so a cache that cannot be resolved costs
+ * no 19s gather and is never answered with the retired `$SLOPWEAVER_HOME/talk/pack.json` (`../../../talk/packCache.ts`),
+ * then the `--if-older-than` freshness check against it.
+ *
+ * @param home the state home the pack answers for
+ * @param write whether `--write` was passed
+ * @param ifOlderThanMinutes the freshness bound, when `--if-older-than` was passed
+ * @returns the path to write (`undefined` without `--write`), or the exit code the verb ends with now
+ */
+function packWriteTarget({
+  home,
+  write,
+  ifOlderThanMinutes,
+}: {
+  home: string;
+  write: boolean;
+  ifOlderThanMinutes: number | undefined;
+}): { readonly path: string | undefined } | number {
+  if (!write) {
+    return { path: undefined };
+  }
+  const resolved = talkPackCachePath({ home });
+  if (resolved.isErr()) {
+    logger.error({ msg: `talk pack: not written — ${resolved.error.message}` });
+    return EXIT_ERROR;
+  }
+  if (storedPackStillFresh({ olderThanMinutes: ifOlderThanMinutes, path: resolved.value })) {
+    return EXIT_OK;
+  }
+  return { path: resolved.value };
+}
+
+/**
+ * Write the pack, refusing one past the mint's bound: a pack every call leaves out would only hide that it grew.
+ *
+ * @param path where the pack is kept
+ * @param text the pack as stored
+ * @returns whether it was written; every refusal is already said on stderr
+ */
+function writePack({ path, text }: { path: string; text: string }): boolean {
+  const pastBound = packPastBound({ bytes: Buffer.byteLength(text, "utf8"), path });
+  if (pastBound !== undefined) {
+    logger.error({ msg: `talk pack: not written — ${pastBound}, so every call would leave it out` });
+    return false;
+  }
+  try {
+    writeFileAtomic({ contents: text, fileMode: 0o600, path });
+    return true;
+  } catch (cause) {
+    logger.error({ msg: `talk pack: could not write ${path}: ${String(cause)}` });
+    return false;
+  }
+}
+
+/**
  * Run the `talk pack` verb.
  *
  * @param argv the full process argv
@@ -280,25 +337,15 @@ export async function runTalkPack(argv: readonly string[]): Promise<number> {
   if (args.base !== undefined) {
     base = args.base;
   }
-  if (storedPackStillFresh({ home, olderThanMinutes: args.ifOlderThanMinutes })) {
-    return EXIT_OK;
+  const target = packWriteTarget({ home, ifOlderThanMinutes: args.ifOlderThanMinutes, write: args.write });
+  if (typeof target === "number") {
+    return target;
   }
+  const path = target.path;
   const pack = packForStorage({ pack: await gatherContextPack({ base, dir: args.dir, home }) });
   const text = JSON.stringify(pack);
-  if (args.write) {
-    const path = stateHomePaths({ home }).talkPackJson;
-    // A pack past the mint's bound is left out of every call, so writing it would only hide that it grew.
-    const pastBound = packPastBound({ bytes: Buffer.byteLength(text, "utf8"), path });
-    if (pastBound !== undefined) {
-      logger.error({ msg: `talk pack: not written — ${pastBound}, so every call would leave it out` });
-      return EXIT_ERROR;
-    }
-    try {
-      writeFileAtomic({ contents: text, fileMode: 0o600, path });
-    } catch (cause) {
-      logger.error({ msg: `talk pack: could not write ${path}: ${String(cause)}` });
-      return EXIT_ERROR;
-    }
+  if (path !== undefined && !writePack({ path, text })) {
+    return EXIT_ERROR;
   }
   if (args.json) {
     logger.out({ line: text });
@@ -310,8 +357,8 @@ export async function runTalkPack(argv: readonly string[]): Promise<number> {
   pack.unread.forEach((half) => {
     logger.out({ line: `  not read — ${half.section}: ${half.why}` });
   });
-  if (args.write) {
-    logger.out({ line: `  written to ${stateHomePaths({ home }).talkPackJson}` });
+  if (path !== undefined) {
+    logger.out({ line: `  written to ${path}` });
   }
   return EXIT_OK;
 }

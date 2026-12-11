@@ -8,7 +8,6 @@
 import { readFileSync, statSync } from "node:fs";
 
 import { logger } from "../../../lib/logger.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { type PackRefresh, packPastBound, packRefreshDue } from "../../../talk/storedPack.js";
 
 /**
@@ -43,21 +42,21 @@ export function storedPackRefresh({ path, olderThanMinutes }: { path: string; ol
 /**
  * Say whether the stored pack is fresh enough to skip the build, and why, on stdout.
  *
- * @param home the state home whose pack is read
+ * @param path where the pack is kept, already resolved under the home's cache directory (`src/talk/packCache.ts`)
  * @param olderThanMinutes the flag's bound, `undefined` when it was not passed and the build always runs
  * @returns `true` when the stored pack is within the bound and nothing should be rebuilt
  */
 export function storedPackStillFresh({
-  home,
+  path,
   olderThanMinutes,
 }: {
-  home: string;
+  path: string;
   olderThanMinutes: number | undefined;
 }): boolean {
   if (olderThanMinutes === undefined) {
     return false;
   }
-  const refresh = storedPackRefresh({ olderThanMinutes, path: stateHomePaths({ home }).talkPackJson });
+  const refresh = storedPackRefresh({ olderThanMinutes, path });
   if (refresh.due) {
     logger.out({ line: `talk pack: rebuilding — ${refresh.why}` });
     return false;

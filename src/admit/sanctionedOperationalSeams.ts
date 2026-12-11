@@ -449,10 +449,6 @@ export const OPERATIONAL_SEAMS = {
   // The marks a failed card landing leaves, one empty `0600` file each under `$SLOPWEAVER_HOME/talk/sweep-owed/`. Local
   // state exclusively: they only say the next batch sweeps other calls again.
   "src/talk/sweepOwed.ts": "local-state",
-  // The boot-refusal wake's claims, one empty file per register card under `$SLOPWEAVER_HOME/talk/boot-refusals/`,
-  // created exclusively before the chair is woken and removed when nothing was typed. Local state exclusively: the
-  // keystroke itself is the courier's typist, never this file's, and nothing here reaches a provider.
-  "src/talk/bootRefusalWakeShell.ts": "local-state",
   // A file the owner attached in the Messenger, kept at `$SLOPWEAVER_HOME/talk/attachments/<uuid>/<name>`: the directory
   // `0700`, the file `0600` and created exclusively, the directory removed when its write fails. Local state
   // exclusively: the thinking model reads it with `file_read`, and nothing here reaches a provider.

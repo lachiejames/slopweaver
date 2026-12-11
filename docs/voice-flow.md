@@ -100,8 +100,8 @@ crosses to OpenAI, and nothing else in the product touches it but `codex`.
 
 The page sends nothing on the data channel: it answers tools over localhost to the Codex child.
 
-The mint carries the context pack as well. `slopweaver talk pack --write` stores it (`$SLOPWEAVER_HOME/talk/pack.json`,
-`0600`): the asks waiting on the owner with the owner's own words behind each, every cmux seat's title and last message, the owner's
+The mint carries the context pack as well. `slopweaver talk pack --write` stores it (`<home cache>/talk/pack.json` under the OS
+cache directory, `0600` — rebuilt whole on every write, so a cache, never `$SLOPWEAVER_HOME`; `src/talk/packCache.ts`): the asks waiting on the owner with the owner's own words behind each, every cmux seat's title and last message, the owner's
 last day of turns to the supervisor, the base branch's last day of commit subjects, and the fleet's glossary (`src/talk/glossary.ts`), each section cut to a byte budget (`src/talk/contextPack.ts`). `talk offer` appends the stored pack, rendered, to the delegated model's instructions
 rather than gathering it, so a connecting call does not wait on the board, and leaves out one older than 60
 minutes, saying so in its report (`src/talk/storedPack.ts`). The open console rewrites one past 30 minutes every 10, and at once after a call minted without it (`site/lib/packKeeper.ts`); the chair's sweep tick is a second writer (`skills/supervisor/reference/sweep-contract.md`).

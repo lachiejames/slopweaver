@@ -34,7 +34,7 @@ records share three generic tables, each row tagged with its register:
   `slack-worker-sessions`, `slack-checkpoint-drafts`, `slack-review-records`, `slack-review-packets`,
   `slack-review-verdicts`, `slack-reviewed-answers`, `slack-detective-waves` and the `recipe-definitions`,
   `-slot-attempts`, `-postings`, `-metrics-push`, `-resync-state`, `-propagation-records`, `-propagation-batches` and
-  `-finding-debts` registers.
+  `-finding-debts` registers, and `talk-boot-refusal-claims`.
 - `ledger_line`, append-only lines: `supervisor-events`, `sync-runs`, `console-sync-failures`, `machine-dispatches`,
   `github-hold-ledger`, `listener-arms`, `listener-captures`, `slack-asks`, `slack-ignored-asks`,
   `slack-ignored-conversations`, `slack-supersessions`, `slack-placements`, `slack-witness-outcomes`,

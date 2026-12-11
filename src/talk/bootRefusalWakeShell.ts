@@ -7,12 +7,14 @@
  *
  * A follower, a `talk courier --once` backstop and an old courier mid re-exec can all run this pass at once
  * (`skills/supervisor/reference/relay-courier.md`), so a record written AFTER the typing would let two of them type it.
- * The claim is one file per card under `$SLOPWEAVER_HOME/talk/boot-refusals/`, created with `O_EXCL` before anything is
- * typed: one creator wins. It is removed only after a delivery that provably typed nothing (`skipped`, `failed` — the
- * owner's own half-typed words in the composer, cmux unreachable), so the next pass tries again; it stays after `typed`,
- * `queued`, `stranded` or `unconfirmed`, because the keystroke may have landed. A process that dies between the claim
- * and the keystroke loses this one wake; the tick's own BOOTS REFUSED line is the backstop for that
- * (`../supervisor/digestBootsRefused.ts`).
+ * The claim is one row per card in the store's `talk-boot-refusal-claims` register (`./bootRefusalClaimStore.ts`),
+ * inserted create-once before anything is typed: one inserter wins. It is removed — a compare-and-delete at the
+ * revision this pass inserted, never retried — only after a delivery that provably typed nothing (`skipped`, `failed` —
+ * the owner's own half-typed words in the composer, cmux unreachable), so the next pass tries again; it stays after
+ * `typed`, `queued`, `stranded` or `unconfirmed`, because the keystroke may have landed. A process that dies between the
+ * claim and the keystroke loses this one wake; the tick's own BOOTS REFUSED line is the backstop for that
+ * (`../supervisor/digestBootsRefused.ts`). A claim register that cannot be read or written is `unreadable`, and nothing
+ * is typed: never a file in its place.
  *
  * The claim comes BEFORE the register read, so only one pass reads per card and two passes never act on two reads
  * taken at different moments. The register is read only while a register card is open and unclaimed,
@@ -32,17 +34,14 @@
  *
  * Never throws and never fails the courier's pass: every outcome is a value the follower prints.
  */
-import { closeSync, existsSync, mkdirSync, openSync, unlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
-
 import type { Result } from "#lib/result.js";
 
 import type { HandRegisterPort } from "../hand/registerPort.js";
 import { readOpenHandSteps } from "../hand/store.js";
 import type { PlanRegisterError } from "../plans/errors.js";
-import { stateHomePaths } from "../stateHome.js";
 import { type BootRefusalCause, bootRefusalWakeLine, nextUnwokenCard } from "../transcripts/bootRefusalWake.js";
 
+import type { BootRefusalClaimHandle, BootRefusalClaimPort } from "./bootRefusalClaimStore.js";
 import type { Delivery } from "./deliveryOutcome.js";
 
 /** What one pass did about boot refusals. */
@@ -59,22 +58,6 @@ export type BootRefusalWakeOutcome =
       /** Why a claim on a delivery that typed nothing could not be released, or `undefined` when none was owed or it was. */
       readonly unreleased: string | undefined;
     };
-
-/**
- * Where one card's claim is kept, under the state-home contract's `talk/` directory.
- *
- * @param home the Slopweaver home
- * @param cardId the register card's id, already validated by its grammar
- * @returns the path
- */
-export function bootRefusalClaimPath({ home, cardId }: { home: string; cardId: string }): string {
-  return join(dirname(stateHomePaths({ home }).talkTurns), "boot-refusals", cardId);
-}
-
-/** A caught value in words. */
-function describe({ cause }: { cause: unknown }): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
 
 /** Whether the line may have reached the chat, so typing it again would say it twice. */
 function mayHaveLanded({ delivery }: { delivery: Delivery }): boolean {
@@ -103,85 +86,86 @@ export function bootRefusalCauseOf({
 }
 
 /**
- * Create one card's claim, exclusively.
- *
- * @returns `claimed`, `taken` when another pass holds it, or the reason it could not be made
- */
-function claim({ path }: { path: string }): "claimed" | "taken" | { readonly why: string } {
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    closeSync(openSync(path, "wx"));
-    return "claimed";
-  } catch (cause) {
-    if (existsSync(path)) {
-      return "taken";
-    }
-    return { why: `${path} could not be created: ${describe({ cause })}` };
-  }
-}
-
-/**
  * One pass: wake the chair for the oldest open register card nobody has claimed yet.
  *
  * @param deliver types one line into the pinned chair — the courier's `chairDeliverer`
  * @param readRegister reads the plans register afresh — `planRegisterPort().read` from the verb
  * @param handRegister the hand register's door
- * @param home the Slopweaver home the hand register and the claims live under
+ * @param claimRegister the store's boot-refusal claims — `bootRefusalClaimPort()` from the verb
+ * @param nowIso the instant a claim records as taken
+ * @param home the Slopweaver home the hand register and the claims answer for
  * @returns what the pass did
  */
 export async function wakeChairForBootRefusal({
   deliver,
   readRegister,
   handRegister,
+  claimRegister,
+  nowIso,
   home,
 }: {
   deliver: (options: { line: string }) => Promise<Delivery>;
   readRegister: () => Promise<Result<unknown, PlanRegisterError>>;
   handRegister: HandRegisterPort;
+  claimRegister: BootRefusalClaimPort;
+  nowIso: () => string;
   home: string;
 }): Promise<BootRefusalWakeOutcome> {
   const register = await readOpenHandSteps({ home, register: handRegister });
   if (register.isErr()) {
     return { kind: "unreadable", why: `the hand register could not be read: ${register.error.message}` };
   }
-  const cardId = nextUnwokenCard({
-    claimed: (id) => existsSync(bootRefusalClaimPath({ cardId: id, home })),
-    openCardIds: register.value.steps.map((step) => step.id),
-  });
+  const openCardIds = register.value.steps.map((step) => step.id);
+  // Read only while a card that could be one is open, so a healthy pass costs no claim read.
+  if (nextUnwokenCard({ claimed: () => false, openCardIds }) === undefined) {
+    return { kind: "none" };
+  }
+  const claimedIds = await claimRegister.claimedCardIds({ home });
+  if (claimedIds.isErr()) {
+    return { kind: "unreadable", why: claimedIds.error.message };
+  }
+  const cardId = nextUnwokenCard({ claimed: (id) => claimedIds.value.has(id), openCardIds });
   if (cardId === undefined) {
     return { kind: "none" };
   }
-  const path = bootRefusalClaimPath({ cardId, home });
-  const claimed = claim({ path });
-  if (claimed === "taken") {
+  const claimed = await claimRegister.claim({ cardId, claimedAtIso: nowIso(), home });
+  if (claimed.isErr()) {
+    return { kind: "unreadable", why: claimed.error.message };
+  }
+  if (claimed.value.kind === "taken") {
     return { cardId, kind: "lost-race" };
   }
-  if (claimed !== "claimed") {
-    return { kind: "unreadable", why: claimed.why };
-  }
+  const { handle } = claimed.value;
   // Only the claimer reads, so two passes never act on two different reads of the same card.
   const cause = bootRefusalCauseOf({ read: await readRegister() });
   if (cause === undefined) {
-    const unreleased = release({ path });
+    const unreleased = await release({ claimRegister, handle, home });
     return unreleased === undefined ? { cardId, kind: "residue" } : { kind: "unreadable", why: unreleased };
   }
   const delivery = await deliver({ line: bootRefusalWakeLine({ cardId, cause })! });
-  const unreleased = mayHaveLanded({ delivery }) ? undefined : release({ path });
+  const unreleased = mayHaveLanded({ delivery }) ? undefined : await release({ claimRegister, handle, home });
   return { cardId, cause, delivery, kind: "woke", unreleased };
 }
 
 /**
- * Remove one card's claim, so a later pass may wake for it.
+ * Remove this pass's own claim, so a later pass may wake for its card. One compare-and-delete, never retried.
  *
  * @returns why it could not be removed, or undefined when it was
  */
-function release({ path }: { path: string }): string | undefined {
-  try {
-    unlinkSync(path);
+async function release({
+  claimRegister,
+  handle,
+  home,
+}: {
+  claimRegister: BootRefusalClaimPort;
+  handle: BootRefusalClaimHandle;
+  home: string;
+}): Promise<string | undefined> {
+  const released = await claimRegister.release({ handle, home });
+  if (released.isOk()) {
     return undefined;
-  } catch (failure) {
-    return `${path} could not be removed, so this card wakes nobody again: ${describe({ cause: failure })}`;
   }
+  return `the claim on ${handle.cardId} could not be released, so this card wakes nobody again: ${released.error.message}`;
 }
 
 /**

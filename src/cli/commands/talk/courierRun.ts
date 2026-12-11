@@ -31,6 +31,7 @@ import { APP_SOCKET_ROOT, socketAppTransport } from "../../../sessionHarness/app
 import { readSupervisorPinDisposition, type SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { isSupervisorSession } from "../../../supervisor/authority.js";
 import { detectSupervisorSession, supervisorSessionLabel } from "../../../supervisor/session.js";
+import { bootRefusalClaimPort } from "../../../talk/bootRefusalClaimStore.js";
 import { bootRefusalWakeReportLine, wakeChairForBootRefusal } from "../../../talk/bootRefusalWakeShell.js";
 import { chairHostOf } from "../../../talk/chairHost.js";
 import { type ChairWakeReport, wakeChair } from "../../../talk/chairWakeShell.js";
@@ -193,9 +194,11 @@ export function cmuxCourierAdmission({
  */
 async function bootRefusalPass({ home }: { home: string }): Promise<void> {
   const outcome = await wakeChairForBootRefusal({
+    claimRegister: bootRefusalClaimPort(),
     deliver: chairDeliverer({ home, via: "courier" }),
     handRegister: handRegisterPort(),
     home,
+    nowIso: () => new Date().toISOString(),
     readRegister: () => planRegisterPort().read({ home }),
   });
   const line = bootRefusalWakeReportLine({ outcome });

@@ -131,7 +131,7 @@ not prove about the remote side.
   (`site/lib/pageVoice.ts`), never as an instruction, because an instruction is read with the authority of the
   prompt and a card's text must never arrive dressed as one.
 - **The context pack crosses at mint, once per call.** `talk offer` appends the pack `talk pack --write`
-  stored (`$SLOPWEAVER_HOME/talk/pack.json`, `0600`) to the delegate's instructions: the asks waiting
+  stored (`<home cache>/talk/pack.json`, `0600`, `src/talk/packCache.ts`) to the delegate's instructions: the asks waiting
   on you with your own words behind each, every cmux seat's title and last message, your last day of turns to
   the supervisor, and the base branch's last day of commit subjects. It is the same class of data
   `board_row`, `action_items` and `read_supervisor` already send when asked, sent before the question
